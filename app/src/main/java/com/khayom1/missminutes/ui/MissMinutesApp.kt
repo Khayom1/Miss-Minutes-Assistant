@@ -88,6 +88,11 @@ import com.khayom1.missminutes.ai.AiProvider
 import com.khayom1.missminutes.ai.AiToolExecutionLoop
 import com.khayom1.missminutes.ai.AiToolExecutor
 import com.khayom1.missminutes.ai.AiToolExecutionResult
+import com.khayom1.missminutes.ai.AiToolDefinition
+import com.khayom1.missminutes.mcp.McpServerConfig
+import com.khayom1.missminutes.mcp.McpServerHealth
+import com.khayom1.missminutes.mcp.RemoteMcpDiscovery
+import com.khayom1.missminutes.mcp.RemoteMcpManager
 import com.khayom1.missminutes.ai.AiProviderException
 import com.khayom1.missminutes.ai.AiRequest
 import com.khayom1.missminutes.ai.AiRole
@@ -375,6 +380,12 @@ fun MissMinutesApp(
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val remoteMcpManager = remember(context) { RemoteMcpManager(context) }
+    var remoteMcpRevision by remember { mutableStateOf(0) }
+    var remoteMcpDiscovery by remember { mutableStateOf(RemoteMcpDiscovery(emptyList(), emptyList())) }
+    LaunchedEffect(remoteMcpManager, remoteMcpRevision) {
+        remoteMcpDiscovery = remoteMcpManager.discover()
+    }
     val lifecycleOwner = LocalLifecycleOwner.current
     val appSettingsStore = remember(context) { AndroidAppSettingsStore(context) }
     var selectedLanguageName by remember(context) {
@@ -1341,10 +1352,24 @@ fun MissMinutesApp(
                 includeSavedMemory = memoryContextEnabled
             )
 
+            val localToolDefinitions = PluginToolSchemaFactory.toAiToolDefinitions(
+                agentOrchestrator.availablePluginTools()
+            )
+            val selectedRemoteMcpTools = remoteMcpDiscovery.tools.take(
+                (16 - localToolDefinitions.size).coerceAtLeast(0)
+            )
+            val remoteToolDefinitions = selectedRemoteMcpTools.map { tool ->
+                AiToolDefinition(
+                    name = tool.callName,
+                    description = tool.description.take(512),
+                    parameters = tool.inputSchema,
+                    sideEffect = tool.requiresConfirmation
+                )
+            }
             val request = try {
                 AiRequest(
                     messages = requestMessages,
-                    tools = PluginToolSchemaFactory.toAiToolDefinitions(agentOrchestrator.availablePluginTools())
+                    tools = (localToolDefinitions + remoteToolDefinitions).take(16)
                 )
             } catch (_: IllegalArgumentException) {
                 chatError = copy.conversationTooLong
@@ -1385,38 +1410,67 @@ fun MissMinutesApp(
                         val completion: AiCompletion = AiToolExecutionLoop(
                             provider = aiProvider,
                             executor = AiToolExecutor { call ->
-                                val descriptor = agentOrchestrator.availablePluginTools()
-                                    .firstOrNull { it.toolName == call.name }
-                                val approved = if (
-                                    descriptor?.requiresConfirmation == true &&
-                                    requestGeneration == conversationGeneration
-                                ) {
-                                    val preview = approvalArgumentPreview(call.arguments, descriptor.arguments)
-                                    val userApproved = preview?.let { safePreview ->
-                                        val safePluginName = sanitizeApprovalDisplayText(descriptor.pluginName, 128)
-                                            .ifBlank { "Plugin" }
+                                val remoteTool = selectedRemoteMcpTools.firstOrNull { it.callName == call.name }
+                                if (remoteTool != null) {
+                                    val approved = if (remoteTool.requiresConfirmation &&
+                                        requestGeneration == conversationGeneration
+                                    ) {
                                         toolApprovalGate.awaitApproval(
                                             AiToolApprovalPrompt(
-                                                toolName = sanitizeApprovalDisplayText(descriptor.actionId, 64),
-                                                pluginName = safePluginName,
-                                                description = sanitizeApprovalDisplayText(descriptor.description, 512),
-                                                argumentPreview = safePreview
+                                                toolName = sanitizeApprovalDisplayText(remoteTool.sourceName, 64),
+                                                pluginName = sanitizeApprovalDisplayText(
+                                                    "MCP · " + remoteTool.serverName,
+                                                    128
+                                                ),
+                                                description = sanitizeApprovalDisplayText(remoteTool.description, 512),
+                                                argumentPreview = sanitizeApprovalDisplayText(call.arguments, 1_000)
                                             ),
                                             isCurrent = { requestGeneration == conversationGeneration }
-                                        )
-                                    } ?: false
-                                    userApproved && requestGeneration == conversationGeneration
+                                        ) && requestGeneration == conversationGeneration
+                                    } else {
+                                        !remoteTool.requiresConfirmation
+                                    }
+                                    val resultText = if (!approved && remoteTool.requiresConfirmation) {
+                                        "USER_DECLINED: The remote action was not executed."
+                                    } else {
+                                        runCatching { remoteMcpManager.call(remoteTool, call.arguments) }
+                                            .getOrElse { "MCP_CALL_FAILED: The remote tool could not be completed safely." }
+                                    }
+                                    AiToolExecutionResult(resultText)
                                 } else {
-                                    false
+                                    val descriptor = agentOrchestrator.availablePluginTools()
+                                        .firstOrNull { it.toolName == call.name }
+                                    val approved = if (
+                                        descriptor?.requiresConfirmation == true &&
+                                        requestGeneration == conversationGeneration
+                                    ) {
+                                        val preview = approvalArgumentPreview(call.arguments, descriptor.arguments)
+                                        val userApproved = preview?.let { safePreview ->
+                                            val safePluginName = sanitizeApprovalDisplayText(descriptor.pluginName, 128)
+                                                .ifBlank { "Plugin" }
+                                            toolApprovalGate.awaitApproval(
+                                                AiToolApprovalPrompt(
+                                                    toolName = sanitizeApprovalDisplayText(descriptor.actionId, 64),
+                                                    pluginName = safePluginName,
+                                                    description = sanitizeApprovalDisplayText(descriptor.description, 512),
+                                                    argumentPreview = safePreview
+                                                ),
+                                                isCurrent = { requestGeneration == conversationGeneration }
+                                            )
+                                        } ?: false
+                                        userApproved && requestGeneration == conversationGeneration
+                                    } else {
+                                        false
+                                    }
+                                    val result = withContext(Dispatchers.IO) {
+                                        agentOrchestrator.executePluginTool(
+                                            call.name,
+                                            call.arguments,
+                                            userConfirmed = approved
+                                        )
+                                    }
+                                    AiToolExecutionResult(result.status.name + ": " + result.message)
                                 }
-                                val result = withContext(Dispatchers.IO) {
-                                    agentOrchestrator.executePluginTool(
-                                        call.name,
-                                        call.arguments,
-                                        userConfirmed = approved
-                                    )
-                                }
-                                AiToolExecutionResult(result.status.name + ": " + result.message)
                             }
                         ).complete(request)
                         if (requestGeneration != conversationGeneration) return@launch
@@ -1784,6 +1838,20 @@ fun MissMinutesApp(
                                 agentTaskEnabled = androidPluginConsent &&
                                     deviceGrants[DeviceToolCapability.DEVICE_INFO] == true &&
                                     deviceGrants[DeviceToolCapability.BATTERY_STATUS] == true,
+                                mcpServers = remoteMcpManager.servers(),
+                                mcpHealth = remoteMcpDiscovery.servers,
+                                onAddMcpServer = { serverName, endpoint ->
+                                    val added = remoteMcpManager.addServer(serverName, endpoint)
+                                    if (added) remoteMcpRevision++
+                                    added
+                                },
+                                onToggleMcpServer = { serverId, enabled ->
+                                    if (remoteMcpManager.setServerEnabled(serverId, enabled)) remoteMcpRevision++
+                                },
+                                onRemoveMcpServer = { serverId ->
+                                    if (remoteMcpManager.removeServer(serverId)) remoteMcpRevision++
+                                },
+                                onRefreshMcp = { remoteMcpRevision++ },
                                 onDeviceGrantChange = { capability, granted ->
                                     deviceAuthorization.setGranted(capability, granted)
                                     deviceGrants = deviceGrants + (capability to granted)
@@ -2243,6 +2311,12 @@ private fun SettingsScreen(
     onRunPluginAction: (String) -> PluginExecutionResult,
     agentOrchestrator: AgentOrchestrator,
     agentTaskEnabled: Boolean,
+    mcpServers: List<McpServerConfig>,
+    mcpHealth: List<McpServerHealth>,
+    onAddMcpServer: (String, String) -> Boolean,
+    onToggleMcpServer: (String, Boolean) -> Unit,
+    onRemoveMcpServer: (String) -> Unit,
+    onRefreshMcp: () -> Unit,
     onDeviceGrantChange: (DeviceToolCapability, Boolean) -> Unit,
     onRunDeviceCommand: (DeviceToolCommand, Boolean) -> com.khayom1.missminutes.device.DeviceToolResult,
     onMemoryDraftChange: (String) -> Unit,
@@ -2497,6 +2571,15 @@ private fun SettingsScreen(
             language = language,
             enabled = accessibilityEnabled,
             onOpenSettings = onOpenAccessibilitySettings
+        )
+        McpSettingsPanel(
+            language = language,
+            servers = mcpServers,
+            health = mcpHealth,
+            onAddServer = onAddMcpServer,
+            onToggleServer = onToggleMcpServer,
+            onRemoveServer = onRemoveMcpServer,
+            onRefresh = onRefreshMcp
         )
         var pendingDeviceCommand by remember { mutableStateOf<DeviceToolCommand?>(null) }
         var deviceToolMessage by remember { mutableStateOf<String?>(null) }
