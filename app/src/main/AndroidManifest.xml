@@ -38,7 +38,8 @@
         android:label="Miss Minutes"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
-        android:usesCleartextTraffic="false">
+        android:usesCleartextTraffic="false"
+        android:networkSecurityConfig="@xml/network_security_config">
         <receiver
             android:name=".communication.sms.IncomingSmsReceiver"
             android:exported="true"
