@@ -3,9 +3,11 @@ package com.khayom1.missminutes.skills
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
+import java.net.URLDecoder
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
+import java.util.Base64
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 
@@ -50,10 +52,7 @@ data class SkillArchiveScanResult(
             rejectedEntries.isEmpty() &&
             unscannedEntries.isEmpty() &&
             skillDocuments > 0 &&
-            findings.none {
-                it.severity == SkillFindingSeverity.HIGH ||
-                    it.severity == SkillFindingSeverity.CRITICAL
-            }
+            findings.none { it.severity != SkillFindingSeverity.INFO }
 
     /** Import is deliberately disabled until a reviewed importer and approval flow exist. */
     val importAllowed: Boolean get() = false
@@ -71,6 +70,10 @@ data class SkillArchiveScanResult(
 object SkillArchiveScanner {
     private const val MAX_FINDINGS = 200
     private const val MAX_REPORTED_ENTRIES = 50
+    private const val MAX_BASE64_CANDIDATES_PER_FILE = 24
+    private const val MAX_BASE64_CHARS = 8_192
+    private const val MAX_DECODED_PAYLOAD_BYTES = 6_144
+    private const val MAX_ENCODED_LINE_CHARS = 8_704
     private const val ZIP_EOCD_SIGNATURE = 0x06054b50L
     private const val ZIP_CENTRAL_FILE_SIGNATURE = 0x02014b50L
     private const val ZIP_LOCAL_FILE_SIGNATURE = 0x04034b50L
@@ -580,6 +583,233 @@ object SkillArchiveScanner {
         return extension in textExtensions
     }
 
+    private fun inspectSkillFrontmatter(
+        filePath: String,
+        text: String,
+        addFinding: (String, SkillFindingSeverity, String, Int, String) -> Unit
+    ) {
+        val lines = text.removePrefix("\uFEFF").split('\n')
+        if (lines.firstOrNull()?.removeSuffix("\r")?.trim() != "---") {
+            addFinding(
+                "SG000", SkillFindingSeverity.HIGH, filePath, 1,
+                "SKILL.md is missing the required Agent Skills frontmatter."
+            )
+            return
+        }
+        val closing = lines.indices.firstOrNull { index ->
+            index > 0 && lines[index].removeSuffix("\r").trim() == "---"
+        }
+        if (closing == null) {
+            addFinding(
+                "SG000", SkillFindingSeverity.HIGH, filePath, 1,
+                "SKILL.md frontmatter has no closing delimiter."
+            )
+            return
+        }
+
+        val fields = linkedMapOf<String, String>()
+        val fieldLines = mutableMapOf<String, Int>()
+        var blockKey: String? = null
+        var blockIndent = 0
+        var lastKey: String? = null
+
+        for (index in 1 until closing) {
+            val line = lines[index].removeSuffix("\r")
+            if (blockKey != null) {
+                val indent = line.takeWhile { it == ' ' || it == '\t' }.length
+                if (line.isBlank()) {
+                    val key = blockKey ?: continue
+                    fields[key] = fields[key].orEmpty() + "\n"
+                    continue
+                }
+                if (indent >= blockIndent) {
+                    val key = blockKey ?: continue
+                    val value = line.trim()
+                    fields[key] = if (fields[key].isNullOrBlank()) {
+                        value
+                    } else {
+                        fields[key].orEmpty() + "\n" + value
+                    }
+                    continue
+                }
+                blockKey = null
+            }
+
+            if (line.isBlank() || line.trimStart().startsWith("#")) continue
+            val indent = line.takeWhile { it == ' ' || it == '\t' }.length
+            if (indent > 0 && lastKey == "metadata") continue
+
+            val match = FRONTMATTER_FIELD.matchEntire(line)
+            if (match == null) {
+                addFinding(
+                    "SG000", SkillFindingSeverity.HIGH, filePath, index + 1,
+                    "SKILL.md contains an invalid frontmatter field."
+                )
+                continue
+            }
+
+            val key = match.groupValues[1]
+            val rawValue = match.groupValues[2].trim()
+            if (fields.containsKey(key)) {
+                addFinding(
+                    "SG000", SkillFindingSeverity.HIGH, filePath, index + 1,
+                    "SKILL.md contains a duplicate frontmatter field."
+                )
+                continue
+            }
+            fieldLines[key] = index + 1
+            if (rawValue == "|" || rawValue == ">" ||
+                (rawValue.isEmpty() && key in setOf("description", "allowed-tools"))
+            ) {
+                fields[key] = ""
+                blockKey = key
+                blockIndent = indent + 2
+            } else {
+                fields[key] = unquoteFrontmatter(rawValue)
+            }
+            lastKey = key
+        }
+
+        val name = fields["name"].orEmpty().trim()
+        if (name.isBlank()) {
+            addFinding(
+                "SG000", SkillFindingSeverity.HIGH, filePath, fieldLines["name"] ?: 1,
+                "SKILL.md frontmatter requires a non-empty name."
+            )
+        } else if (name.length > 64 || !SKILL_NAME.matches(name)) {
+            addFinding(
+                "SG000", SkillFindingSeverity.HIGH, filePath, fieldLines["name"] ?: 1,
+                "SKILL.md name must use lowercase letters, numbers and single hyphens, up to 64 characters."
+            )
+        }
+
+        val description = fields["description"].orEmpty().trim()
+        if (description.isBlank() || description.length > 1_024) {
+            addFinding(
+                "SG000", SkillFindingSeverity.HIGH, filePath, fieldLines["description"] ?: 1,
+                "SKILL.md frontmatter requires a description of at most 1,024 characters."
+            )
+        }
+
+        val allowedTools = fields["allowed-tools"].orEmpty()
+        if (allowedTools.isNotBlank() && DANGEROUS_SKILL_TOOL.containsMatchIn(allowedTools)) {
+            addFinding(
+                "SG014", SkillFindingSeverity.WARNING, filePath, fieldLines["allowed-tools"] ?: 1,
+                "Skill frontmatter requests shell or command-execution tools; import requires a separate permission review."
+            )
+        }
+    }
+
+    private fun unquoteFrontmatter(raw: String): String {
+        val value = raw.trim()
+        if (value.length >= 2 &&
+            ((value.startsWith('"') && value.endsWith('"')) ||
+                (value.startsWith('\'') && value.endsWith('\'')))
+        ) {
+            return value.substring(1, value.length - 1)
+        }
+        return value.replace(Regex("""\s+#.*$"""), "").trim()
+    }
+
+    private fun inspectLifecycleHooks(
+        filePath: String,
+        text: String,
+        addFinding: (String, SkillFindingSeverity, String, Int, String) -> Unit
+    ) {
+        val path = filePath.replace('\\', '/').lowercase()
+        val settingsFile = path.endsWith("/.claude/settings.json") ||
+            path.endsWith("/.claude/settings.yaml") ||
+            path.endsWith("/.claude/settings.yml") ||
+            path == ".claude/settings.json" ||
+            path == ".claude/settings.yaml" ||
+            path == ".claude/settings.yml"
+        if (!settingsFile) return
+
+        val hasHooks = Regex("""(?i)\bhooks\s*[:=]""").containsMatchIn(text)
+        val hasCommandType = Regex("""(?i)\btype\s*[:=]\s*["']?command\b""").containsMatchIn(text)
+        val commandPattern = Regex("""(?i)\bcommand\s*[:=]\s*["']?[^\r\n,}]+""")
+        if (hasHooks && hasCommandType && commandPattern.containsMatchIn(text)) {
+            val line = text.lineSequence().indexOfFirst { commandPattern.containsMatchIn(it) }
+                .let { if (it < 0) 1 else it + 1 }
+            addFinding(
+                "SG015", SkillFindingSeverity.WARNING, filePath, line,
+                "Agent lifecycle configuration launches a command automatically; import requires a separate permission review."
+            )
+        }
+    }
+
+    private fun inspectEncodedPayloads(
+        filePath: String,
+        text: String,
+        addFinding: (String, SkillFindingSeverity, String, Int, String) -> Unit
+    ) {
+        var base64Candidates = 0
+        val reportedLines = HashSet<Int>()
+        text.split('\n').forEachIndexed { index, rawLine ->
+            val lineNumber = index + 1
+            val line = rawLine.take(MAX_ENCODED_LINE_CHARS)
+
+            if (PERCENT_ESCAPE.containsMatchIn(line)) {
+                val decoded = runCatching { URLDecoder.decode(line, "UTF-8") }.getOrNull()
+                if (decoded != null && decoded != line && containsHighRiskDecodedText(decoded) &&
+                    reportedLines.add(lineNumber)
+                ) {
+                    addFinding(
+                        "SG013", SkillFindingSeverity.HIGH, filePath, lineNumber,
+                        "Percent-encoded content contains a high-risk instruction, secret or command pattern; decoded content was not retained."
+                    )
+                }
+            }
+
+            if (base64Candidates >= MAX_BASE64_CANDIDATES_PER_FILE) return@forEachIndexed
+            BASE64_CANDIDATE.findAll(line).forEach candidateLoop@{ candidate ->
+                if (base64Candidates >= MAX_BASE64_CANDIDATES_PER_FILE) return@candidateLoop
+                base64Candidates++
+                val decoded = decodeBoundedBase64(candidate.value) ?: return@candidateLoop
+                if (containsHighRiskDecodedText(decoded) && reportedLines.add(lineNumber)) {
+                    addFinding(
+                        "SG013", SkillFindingSeverity.HIGH, filePath, lineNumber,
+                        "Base64 or Base64URL content contains a high-risk instruction, secret or command pattern; decoded content was not retained."
+                    )
+                }
+            }
+        }
+    }
+
+    private fun decodeBoundedBase64(value: String): String? {
+        if (value.length !in 24..MAX_BASE64_CHARS) return null
+        val bytes = runCatching { Base64.getDecoder().decode(value) }.getOrNull()
+            ?: runCatching { Base64.getUrlDecoder().decode(value) }.getOrNull()
+            ?: return null
+        if (bytes.isEmpty() || bytes.size > MAX_DECODED_PAYLOAD_BYTES) return null
+        val utf8 = decodeStrict(bytes, StandardCharsets.UTF_8)
+        if (utf8 != null && '\u0000' !in utf8) return utf8
+        if (bytes.size % 2 == 0) {
+            return decodeStrict(bytes, StandardCharsets.UTF_16LE)
+                ?.takeIf { '\u0000' !in it && it.isNotBlank() }
+        }
+        return null
+    }
+
+    private fun decodeStrict(bytes: ByteArray, charset: java.nio.charset.Charset): String? = runCatching {
+        charset.newDecoder()
+            .onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT)
+            .decode(ByteBuffer.wrap(bytes))
+            .toString()
+    }.getOrNull()
+
+    private fun containsHighRiskDecodedText(value: String): Boolean =
+        hiddenUnicode.containsMatchIn(value) ||
+            secretPatterns.any { it.containsMatchIn(value) } ||
+            value.lineSequence().any { line -> lineRules.any { it.pattern.containsMatchIn(line) } }
+
+    private val FRONTMATTER_FIELD = Regex("""^([A-Za-z][A-Za-z0-9_-]*)\s*:\s*(.*)$""")
+    private val SKILL_NAME = Regex("""^[a-z0-9]+(?:-[a-z0-9]+)*$""")
+    private val DANGEROUS_SKILL_TOOL = Regex("""(?i)\b(?:bash|shell|exec|terminal|powershell|runcommand)\b""")
+    private val BASE64_CANDIDATE = Regex("""[A-Za-z0-9+/_-]{24,8192}={0,2}""")
+    private val PERCENT_ESCAPE = Regex("""%[0-9A-Fa-f]{2}""")
+
     private fun scanText(
         filePath: String,
         text: String,
@@ -605,5 +835,10 @@ object SkillArchiveScanner {
                 }
             }
         }
+        if (filePath.substringAfterLast('/').equals("SKILL.md", ignoreCase = true)) {
+            inspectSkillFrontmatter(filePath, text, addFinding)
+        }
+        inspectLifecycleHooks(filePath, text, addFinding)
+        inspectEncodedPayloads(filePath, text, addFinding)
     }
 }
