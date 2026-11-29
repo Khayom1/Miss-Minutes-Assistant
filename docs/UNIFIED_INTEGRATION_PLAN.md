@@ -1,6 +1,6 @@
 # Miss Minutes — Unified Integration Plan
 
-Status: audit complete; source integration not yet merged  
+Status: staged implementation in PR #78; not merged or release-ready  
 Target: Khayom1/Miss-Minutes-Assistant  
 Working branch: integration/unified-engine-audit  
 Base: main at adf16cb10f0e65c7f203bbd2d7b27b342da4188d
@@ -147,3 +147,19 @@ Do not add a LICENSE or copy GPL source until this choice is made.
 ## Current status
 
 This branch contains the audit and implementation plan only. No third-party source code has been copied, no license has been changed, and main has not been modified. Next implementation step is gated by the licensing route above.
+
+## Integration progress (2026-11-29)
+
+- PR #78 adds a bounded Streamable HTTP MCP client, server management, encrypted bearer-token storage, closed-catalog tool dispatch, approval gating and schema-aware redacted previews. Work remains isolated on `integration/unified-engine-audit`.
+- The accessibility bridge now captures bounded, on-demand, redacted screen fingerprints around click, text-entry, scroll and Back actions. It polls the live accessibility tree for up to 750 ms and distinguishes an observed UI change, no visible change, and unavailable verification.
+- A changed accessibility tree is evidence of a UI response only; it is not proof that a payment, message, setting or other requested business outcome succeeded. No-change and unavailable results explicitly remain unverified, so the agent must inspect before retrying.
+- The screen-verification classifier has JVM tests. The full Android service path still requires API 34 instrumentation and physical-device validation.
+
+## Remaining capability gates
+
+- A2A agent-card discovery and task invocation are not integrated.
+- Skills import, validation, storage and a restricted runtime are not integrated.
+- Screen verification is currently a bounded accessibility-tree comparison; screenshot-assisted semantic verification, stable-node matching, repeat-action recovery and end-state assertions remain future work.
+- Gimi-style full-duplex audio, VAD/AEC and barge-in are not integrated.
+- A licensed, rigged 3D Miss Minutes avatar and animation runtime are not integrated.
+- No installable APK is reported as verified until the exact-head CI artifact is downloaded, checksum-checked and its package/signature metadata is inspected.

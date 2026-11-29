@@ -21,6 +21,22 @@ import java.util.concurrent.atomic.AtomicReference
  * It reads the active window only when an explicit assistant tool call asks it
  * to do so. Accessibility events are deliberately not collected or retained.
  */
+internal enum class ScreenActionVerification {
+    VISIBLE_CHANGE,
+    NO_VISIBLE_CHANGE,
+    UNAVAILABLE
+}
+
+/** A changed screen proves only that the UI responded, not that the requested business outcome succeeded. */
+internal fun classifyScreenActionVerification(
+    before: String?,
+    after: String?
+): ScreenActionVerification = when {
+    before.isNullOrBlank() || after.isNullOrBlank() -> ScreenActionVerification.UNAVAILABLE
+    before != after -> ScreenActionVerification.VISIBLE_CHANGE
+    else -> ScreenActionVerification.NO_VISIBLE_CHANGE
+}
+
 class AccessibilityAutomationService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -69,6 +85,36 @@ class AccessibilityAutomationService : AccessibilityService() {
         }
         if (included == 0) output.append("No readable controls were exposed by this app.")
         return success(output.toString().take(MAX_SCREEN_CHARACTERS))
+    }
+
+    /**
+     * Builds a bounded, on-demand fingerprint for post-action verification.
+     * Credential fields are represented only by a redacted marker; no screen text is retained.
+     */
+    private fun activeScreenFingerprint(): String? {
+        val root = activeRoot() ?: return null
+        val output = StringBuilder(root.packageName?.toString().orEmpty())
+        for (node in collectNodes(root)) {
+            if (output.length >= MAX_VERIFICATION_CHARACTERS) break
+            val bounds = Rect()
+            node.getBoundsInScreen(bounds)
+            val labels = if (isSensitiveField(node)) {
+                "[redacted]"
+            } else {
+                nodeLabels(node).map(::redactSensitiveScreenText).distinct().joinToString("|")
+            }
+            output.append('\n')
+                .append(node.className?.toString().orEmpty())
+                .append('@').append(bounds.toShortString())
+                .append('|').append(labels)
+                .append('|').append(node.isClickable)
+                .append('|').append(node.isEditable)
+                .append('|').append(node.isScrollable)
+                .append('|').append(node.isFocused)
+                .append('|').append(node.isChecked)
+                .append('|').append(node.isSelected)
+        }
+        return output.toString().take(MAX_VERIFICATION_CHARACTERS).takeIf(String::isNotBlank)
     }
 
     private fun clickVisibleText(requestedText: String, allowDangerousAction: Boolean): String {
@@ -256,6 +302,9 @@ class AccessibilityAutomationService : AccessibilityService() {
         private const val MAX_TYPED_CHARACTERS = 4_000
         private const val MAX_LABEL_CHARACTERS = 128
         private const val SERVICE_CALL_TIMEOUT_MS = 3_000L
+        private const val MAX_VERIFICATION_CHARACTERS = 6_000
+        private const val SCREEN_VERIFY_WINDOW_MS = 750L
+        private const val SCREEN_VERIFY_POLL_INTERVAL_MS = 150L
         private val mainHandler = Handler(Looper.getMainLooper())
 
         @Volatile
@@ -293,17 +342,77 @@ class AccessibilityAutomationService : AccessibilityService() {
         fun inspectScreen(): String = invokeService { it.inspectActiveWindow() }
 
         fun clickText(text: String, allowDangerousAction: Boolean = false): String =
-            invokeService { it.clickVisibleText(text, allowDangerousAction) }
+            invokeVerifiedAction { it.clickVisibleText(text, allowDangerousAction) }
 
         fun typeText(text: String, target: String?): String =
-            invokeService { it.enterText(text, target) }
+            invokeVerifiedAction { it.enterText(text, target) }
 
         fun scrollScreen(direction: String): String =
-            invokeService { it.scrollVisibleContent(direction) }
+            invokeVerifiedAction { it.scrollVisibleContent(direction) }
 
-        fun pressBack(): String = invokeService { service ->
+        fun pressBack(): String = invokeVerifiedAction { service ->
             if (service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)) success("Pressed Back.")
             else failure("Android did not accept the Back action.")
+        }
+
+        /**
+         * A successful AccessibilityNodeInfo action is not proof that the app reached the requested state.
+         * Compare bounded screen snapshots and report only an observed UI response, never business success.
+         */
+        private fun invokeVerifiedAction(action: (AccessibilityAutomationService) -> String): String {
+            val beforeResponse = invokeService { service ->
+                service.activeScreenFingerprint()?.let(::success)
+                    ?: failure("The foreground screen could not be captured.")
+            }
+            val before = beforeResponse.takeIf { it.startsWith("OK:") }?.removePrefix("OK: ") 
+            val actionResult = invokeService(action)
+            if (!actionResult.startsWith("OK:")) return actionResult
+
+            val after = awaitScreenFingerprint(before)
+            val summary = actionResult.removePrefix("OK:").trim()
+            return when (classifyScreenActionVerification(before, after)) {
+                ScreenActionVerification.VISIBLE_CHANGE -> success(
+                    "$summary A visible screen change was observed after the action; the requested end-state is not independently verified."
+                )
+                ScreenActionVerification.NO_VISIBLE_CHANGE -> success(
+                    "$summary Android accepted the action, but no visible screen change was detected within the verification window. Outcome is unverified; inspect the screen before retrying."
+                )
+                ScreenActionVerification.UNAVAILABLE -> success(
+                    "$summary Android accepted the action, but follow-up screen verification was unavailable. Inspect the screen before retrying."
+                )
+            }
+        }
+
+        /**
+         * Polls from the main thread without blocking it. This method is called from the tool worker;
+         * calls originating on the UI thread fail closed as unverified rather than blocking UI dispatch.
+         */
+        private fun awaitScreenFingerprint(before: String?): String? {
+            if (before == null || Looper.myLooper() == Looper.getMainLooper()) return null
+            val result = AtomicReference<String?>()
+            val finished = CountDownLatch(1)
+            val deadline = SystemClock.uptimeMillis() + SCREEN_VERIFY_WINDOW_MS
+            lateinit var poll: Runnable
+            poll = Runnable {
+                val current = connectedService?.activeScreenFingerprint()
+                if (current == null || current != before || SystemClock.uptimeMillis() >= deadline) {
+                    result.set(current)
+                    finished.countDown()
+                } else if (!mainHandler.postDelayed(poll, SCREEN_VERIFY_POLL_INTERVAL_MS)) {
+                    result.set(null)
+                    finished.countDown()
+                }
+            }
+            if (!mainHandler.postDelayed(poll, SCREEN_VERIFY_POLL_INTERVAL_MS)) return null
+            val completed = try {
+                finished.await(SCREEN_VERIFY_WINDOW_MS + 1_000L, TimeUnit.MILLISECONDS)
+            } catch (_: InterruptedException) {
+                mainHandler.removeCallbacks(poll)
+                Thread.currentThread().interrupt()
+                false
+            }
+            if (!completed) mainHandler.removeCallbacks(poll)
+            return if (completed) result.get() else null
         }
 
         private fun invokeService(action: (AccessibilityAutomationService) -> String): String {
