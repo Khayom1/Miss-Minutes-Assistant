@@ -7,6 +7,7 @@ import android.graphics.Rect
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -364,7 +365,7 @@ class AccessibilityAutomationService : AccessibilityService() {
                 service.activeScreenFingerprint()?.let(::success)
                     ?: failure("The foreground screen could not be captured.")
             }
-            val before = beforeResponse.takeIf { it.startsWith("OK:") }?.removePrefix("OK: ") 
+            val before = beforeResponse.takeIf { it.startsWith("OK:") }?.removePrefix("OK: ")
             val actionResult = invokeService(action)
             if (!actionResult.startsWith("OK:")) return actionResult
 
