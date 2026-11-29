@@ -147,7 +147,19 @@ internal fun A2aSettingsPanel(
                                     else if (russian) "Подключён · " + count + " навыков"
                                     else "Connected · " + count + " skills"
                                 }
-                                state != null -> if (tajik) "Пайваст нашуд" else if (russian) "Нет соединения" else "Connection failed"
+                                state != null -> when (state.status) {
+                                    "Retry delayed" -> when {
+                                        tajik -> "Кӯшиши навбатӣ баъдтар"
+                                        russian -> "Повторная проверка позже"
+                                        else -> "Retry delayed"
+                                    }
+                                    "Checking" -> when {
+                                        tajik -> "Санҷиш идома дорад"
+                                        russian -> "Проверка выполняется"
+                                        else -> "Checking"
+                                    }
+                                    else -> if (tajik) "Пайваст нашуд" else if (russian) "Нет соединения" else "Connection failed"
+                                }
                                 else -> if (tajik) "Санҷида нашудааст" else if (russian) "Не проверен" else "Not checked"
                             },
                             color = if (state?.connected == true) MaterialTheme.colorScheme.primary
