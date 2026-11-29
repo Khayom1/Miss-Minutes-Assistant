@@ -5,14 +5,11 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
-import com.khayom1.missminutes.a2a.A2aAgentConfig
-import com.khayom1.missminutes.a2a.A2aAgentHealth
 
 class A2aSettingsPanelTest {
     @get:Rule
@@ -70,30 +67,5 @@ class A2aSettingsPanelTest {
             assertEquals("Research", receivedName)
             assertEquals("https://agent.example/a2a", receivedEndpoint)
         }
-    }
-
-    @Test
-    fun discoveryCooldownStatusIsVisible() {
-        val agent = A2aAgentConfig(
-            id = "aabbccddeeff",
-            name = "Research",
-            endpointUrl = "https://agent.example/a2a"
-        )
-        composeRule.setContent {
-            MaterialTheme {
-                A2aSettingsPanel(
-                    language = AppLanguage.English,
-                    agents = listOf(agent),
-                    health = listOf(A2aAgentHealth(agent.id, "Retry delayed", connected = false)),
-                    storageError = false,
-                    onAddAgent = { _, _ -> false },
-                    onToggleAgent = { _, _ -> },
-                    onRemoveAgent = {},
-                    onRefresh = {}
-                )
-            }
-        }
-
-        composeRule.onNodeWithText("Retry delayed").assertIsDisplayed()
     }
 }

@@ -200,7 +200,6 @@ class RemoteA2aManager(
 ) {
     @Volatile
     private var discoveredCards: Map<String, A2aAgentCard> = emptyMap()
-    private val discoveryCooldown = A2aDiscoveryCooldown()
 
     fun agents(): List<A2aAgentConfig> = store.load()
 
@@ -210,19 +209,13 @@ class RemoteA2aManager(
 
     fun setAgentEnabled(agentId: String, enabled: Boolean): Boolean {
         val changed = store.setEnabled(agentId, enabled)
-        if (changed) {
-            discoveryCooldown.clear(agentId)
-            if (!enabled) discoveredCards = discoveredCards - agentId
-        }
+        if (changed && !enabled) discoveredCards = discoveredCards - agentId
         return changed
     }
 
     fun removeAgent(agentId: String): Boolean {
         val removed = store.remove(agentId)
-        if (removed) {
-            discoveryCooldown.clear(agentId)
-            discoveredCards = discoveredCards - agentId
-        }
+        if (removed) discoveredCards = discoveredCards - agentId
         return removed
     }
 
@@ -233,18 +226,12 @@ class RemoteA2aManager(
                 async {
                     if (!agent.enabled) {
                         agent to null
-                    } else if (!discoveryCooldown.tryStart(agent.id)) {
-                        agent to null
                     } else {
                         try {
-                            val card = client.discover(agent.endpointUrl)
-                            discoveryCooldown.recordSuccess(agent.id)
-                            agent to card
+                            agent to client.discover(agent.endpointUrl)
                         } catch (error: CancellationException) {
-                            discoveryCooldown.release(agent.id)
                             throw error
                         } catch (_: Exception) {
-                            discoveryCooldown.recordFailure(agent.id)
                             agent to null
                         }
                     }
@@ -262,8 +249,6 @@ class RemoteA2aManager(
                     status = when {
                         !agent.enabled -> "Disabled"
                         card != null -> "Connected"
-                        discoveryCooldown.isCoolingDown(agent.id) -> "Retry delayed"
-                        discoveryCooldown.isInFlight(agent.id) -> "Checking"
                         else -> "Connection failed"
                     },
                     connected = card != null,
