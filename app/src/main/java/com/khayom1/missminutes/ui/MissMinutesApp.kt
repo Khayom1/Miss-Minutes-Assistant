@@ -1840,8 +1840,8 @@ fun MissMinutesApp(
                                     deviceGrants[DeviceToolCapability.BATTERY_STATUS] == true,
                                 mcpServers = remoteMcpManager.servers(),
                                 mcpHealth = remoteMcpDiscovery.servers,
-                                onAddMcpServer = { serverName, endpoint ->
-                                    val added = remoteMcpManager.addServer(serverName, endpoint)
+                                onAddMcpServer = { serverName, endpoint, bearerToken ->
+                                    val added = remoteMcpManager.addServer(serverName, endpoint, bearerToken)
                                     if (added) remoteMcpRevision++
                                     added
                                 },
@@ -2313,7 +2313,7 @@ private fun SettingsScreen(
     agentTaskEnabled: Boolean,
     mcpServers: List<McpServerConfig>,
     mcpHealth: List<McpServerHealth>,
-    onAddMcpServer: (String, String) -> Boolean,
+    onAddMcpServer: (String, String, String) -> Boolean,
     onToggleMcpServer: (String, Boolean) -> Unit,
     onRemoveMcpServer: (String) -> Unit,
     onRefreshMcp: () -> Unit,
