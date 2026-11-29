@@ -320,6 +320,7 @@ class AccessibilityAutomationService : AccessibilityService() {
         private const val SCREEN_VERIFY_WINDOW_MS = 750L
         private const val SCREEN_VERIFY_POLL_INTERVAL_MS = 150L
         private val mainHandler = Handler(Looper.getMainLooper())
+        private val repeatActionGuard = AccessibilityActionRepeatGuard()
 
         @Volatile
         private var connectedService: AccessibilityAutomationService? = null
@@ -356,15 +357,21 @@ class AccessibilityAutomationService : AccessibilityService() {
         fun inspectScreen(): String = invokeService(action = { it.inspectActiveWindow() })
 
         fun clickText(text: String, allowDangerousAction: Boolean = false): String =
-            invokeVerifiedAction { it.clickVisibleText(text, allowDangerousAction) }
+            invokeVerifiedAction(actionFingerprint("click", text, allowDangerousAction.toString())) {
+                it.clickVisibleText(text, allowDangerousAction)
+            }
 
         fun typeText(text: String, target: String?): String =
-            invokeVerifiedAction { it.enterText(text, target) }
+            invokeVerifiedAction(actionFingerprint("type", target.orEmpty(), text)) {
+                it.enterText(text, target)
+            }
 
         fun scrollScreen(direction: String): String =
-            invokeVerifiedAction { it.scrollVisibleContent(direction) }
+            invokeVerifiedAction(actionFingerprint("scroll", direction)) {
+                it.scrollVisibleContent(direction)
+            }
 
-        fun pressBack(): String = invokeVerifiedAction { service ->
+        fun pressBack(): String = invokeVerifiedAction(actionFingerprint("back")) { service ->
             if (service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)) success("Pressed Back.")
             else failure("Android did not accept the Back action.")
         }
@@ -373,7 +380,7 @@ class AccessibilityAutomationService : AccessibilityService() {
          * A successful AccessibilityNodeInfo action is not proof that the app reached the requested state.
          * Compare bounded screen snapshots and report only an observed UI response, never business success.
          */
-        private fun invokeVerifiedAction(action: (AccessibilityAutomationService) -> String): String {
+        private fun invokeVerifiedAction(actionKey: String, action: (AccessibilityAutomationService) -> String): String {
             if (Looper.myLooper() == Looper.getMainLooper()) {
                 return unverified("GUI actions must run on a worker thread so screen verification never blocks the main thread.")
             }
@@ -388,12 +395,20 @@ class AccessibilityAutomationService : AccessibilityService() {
             val before = beforeResponse.takeIf { it.startsWith("OK:") }?.removePrefix("OK: ")
                 ?: return failure("The foreground screen could not be captured before the action; no action was attempted.")
 
+            val screenScopedActionKey = actionFingerprint("screen_action", actionKey, before)
+            if (!repeatActionGuard.tryBegin(screenScopedActionKey)) {
+                return unverified("The same GUI action was attempted twice on this unchanged screen. It was blocked to prevent a retry loop; inspect the screen before trying again.")
+            }
+
             val actionResult = invokeService(
                 action = action,
                 timeoutMillis = ACTION_PHASE_TIMEOUT_MS
             )
             if (actionResult.startsWith("UNVERIFIED:")) return actionResult
-            if (!actionResult.startsWith("OK:")) return actionResult
+            if (!actionResult.startsWith("OK:")) {
+                repeatActionGuard.abort(screenScopedActionKey)
+                return actionResult
+            }
 
             val elapsed = SystemClock.uptimeMillis() - startedAt
             val remaining = ACTION_VERIFICATION_BUDGET_MS - elapsed
@@ -402,7 +417,12 @@ class AccessibilityAutomationService : AccessibilityService() {
             }
             val after = awaitScreenFingerprint(before, minOf(SCREEN_VERIFY_WINDOW_MS, remaining))
             val summary = actionResult.removePrefix("OK:").trim()
-            return when (classifyScreenActionVerification(before, after)) {
+            val verification = classifyScreenActionVerification(before, after)
+            repeatActionGuard.complete(
+                screenScopedActionKey,
+                visibleChange = verification == ScreenActionVerification.VISIBLE_CHANGE
+            )
+            return when (verification) {
                 ScreenActionVerification.VISIBLE_CHANGE -> observed(
                     "$summary A visible screen change was observed; the requested business outcome is not independently verified."
                 )
@@ -419,6 +439,24 @@ class AccessibilityAutomationService : AccessibilityService() {
          * The worker waits on a bounded latch while the main handler performs short,
          * on-demand reads. The Android main thread is never blocked by this verification wait.
          */
+        /** Hash action inputs before they enter the in-memory retry guard; typed text is never retained. */
+        private fun actionFingerprint(vararg parts: String): String {
+            val digest = MessageDigest.getInstance("SHA-256")
+            parts.forEach { part ->
+                val bytes = part.toByteArray(Charsets.UTF_8)
+                digest.update(bytes.size.toString().toByteArray(Charsets.US_ASCII))
+                digest.update(0.toByte())
+                digest.update(bytes)
+            }
+            val output = StringBuilder()
+            digest.digest().forEach { byte ->
+                val value = byte.toInt() and 0xff
+                output.append(HEX_DIGITS[value ushr 4])
+                output.append(HEX_DIGITS[value and 0x0f])
+            }
+            return output.toString()
+        }
+
         private fun awaitScreenFingerprint(before: String?, timeoutMillis: Long): String? {
             if (before == null || timeoutMillis <= 0L || Looper.myLooper() == Looper.getMainLooper()) return null
             val result = AtomicReference<String?>()

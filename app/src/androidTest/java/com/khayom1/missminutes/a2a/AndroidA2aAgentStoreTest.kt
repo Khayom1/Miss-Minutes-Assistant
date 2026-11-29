@@ -53,4 +53,59 @@ class AndroidA2aAgentStoreTest {
             preferences.edit().clear().commit()
         }
     }
+
+    @Test
+    fun corruptMetadataIsNotOverwrittenByMutations() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val preferences = context.getSharedPreferences("remote_a2a_agents", Context.MODE_PRIVATE)
+        val corrupt = "{ not json"
+        preferences.edit().putString("agents_v1", corrupt).commit()
+        val store = AndroidA2aAgentStore(context)
+
+        try {
+            assertTrue(store.load().isEmpty())
+            assertTrue(store.hasStorageError)
+            assertFalse(store.add("Research", "https://agent.example/a2a"))
+            assertFalse(store.setEnabled("aabbccddeeff", true))
+            assertFalse(store.remove("aabbccddeeff"))
+            assertEquals(corrupt, preferences.getString("agents_v1", null))
+            assertTrue(store.hasStorageError)
+        } finally {
+            preferences.edit().clear().commit()
+        }
+    }
+
+    @Test
+    fun malformedEntriesFailClosedInsteadOfBeingSilentlyDropped() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val preferences = context.getSharedPreferences("remote_a2a_agents", Context.MODE_PRIVATE)
+        val malformed = """[{"id":"aabbccddeeff","name":"Research"}]"""
+        preferences.edit().putString("agents_v1", malformed).commit()
+        val store = AndroidA2aAgentStore(context)
+
+        try {
+            assertTrue(store.load().isEmpty())
+            assertTrue(store.hasStorageError)
+            assertFalse(store.add("Other", "https://other.example/a2a"))
+            assertEquals(malformed, preferences.getString("agents_v1", null))
+        } finally {
+            preferences.edit().clear().commit()
+        }
+    }
+
+    @Test
+    fun bidiAndControlCharactersAreRemovedFromAgentNames() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val preferences = context.getSharedPreferences("remote_a2a_agents", Context.MODE_PRIVATE)
+        preferences.edit().clear().commit()
+        val store = AndroidA2aAgentStore(context)
+
+        try {
+            assertTrue(store.add("Re\u202Esearch\u0007", "https://agent.example/a2a"))
+            assertEquals("Research", store.load().single().name)
+            assertFalse(preferences.getString("agents_v1", "").orEmpty().contains(0x202E.toChar()))
+        } finally {
+            preferences.edit().clear().commit()
+        }
+    }
 }

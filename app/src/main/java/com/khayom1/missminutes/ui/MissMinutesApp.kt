@@ -1945,6 +1945,7 @@ fun MissMinutesApp(
                                 mcpHealth = remoteMcpDiscovery.servers,
                                 a2aAgents = remoteA2aManager.agents(),
                                 a2aHealth = remoteA2aDiscovery.agents,
+                                a2aStorageError = remoteA2aManager.hasStorageError(),
                                 onAddA2aAgent = { agentName, endpoint ->
                                     val added = remoteA2aManager.addAgent(agentName, endpoint)
                                     if (added) remoteA2aRevision++
@@ -2432,6 +2433,7 @@ private fun SettingsScreen(
     mcpHealth: List<McpServerHealth>,
     a2aAgents: List<A2aAgentConfig>,
     a2aHealth: List<A2aAgentHealth>,
+    a2aStorageError: Boolean,
     onAddA2aAgent: (String, String) -> Boolean,
     onToggleA2aAgent: (String, Boolean) -> Unit,
     onRemoveA2aAgent: (String) -> Unit,
@@ -2708,6 +2710,7 @@ private fun SettingsScreen(
             language = language,
             agents = a2aAgents,
             health = a2aHealth,
+            storageError = a2aStorageError,
             onAddAgent = onAddA2aAgent,
             onToggleAgent = onToggleA2aAgent,
             onRemoveAgent = onRemoveA2aAgent,

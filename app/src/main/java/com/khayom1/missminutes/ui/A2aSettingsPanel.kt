@@ -30,6 +30,7 @@ internal fun A2aSettingsPanel(
     language: AppLanguage,
     agents: List<A2aAgentConfig>,
     health: List<A2aAgentHealth>,
+    storageError: Boolean,
     onAddAgent: (String, String) -> Boolean,
     onToggleAgent: (String, Boolean) -> Unit,
     onRemoveAgent: (String) -> Unit,
@@ -59,6 +60,18 @@ internal fun A2aSettingsPanel(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodySmall
         )
+        if (storageError) {
+            Text(
+                when {
+                    tajik -> "Маълумоти захирашудаи A2A хонда намешавад. Барои пешгирии гумшавии маълумот тағйирот баста шудааст."
+                    russian -> "Сохранённые данные A2A не читаются. Изменения заблокированы, чтобы не перезаписать данные."
+                    else -> "Saved A2A metadata is unreadable. Changes are disabled to avoid overwriting the stored data."
+                },
+                modifier = Modifier.testTag("a2a_storage_error"),
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
         OutlinedTextField(
             value = name,
             onValueChange = { name = it.take(48); addError = null },
@@ -89,7 +102,7 @@ internal fun A2aSettingsPanel(
                         }
                     }
                 },
-                enabled = name.isNotBlank() && endpoint.isNotBlank(),
+                enabled = !storageError && name.isNotBlank() && endpoint.isNotBlank(),
                 modifier = Modifier.testTag("a2a_agent_add")
             ) {
                 Text(if (tajik) "Илова кардан" else if (russian) "Добавить" else "Add agent")
@@ -101,7 +114,7 @@ internal fun A2aSettingsPanel(
         if (addError != null) {
             Text(addError.orEmpty(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         }
-        if (agents.isEmpty()) {
+        if (agents.isEmpty() && !storageError) {
             Text(
                 if (tajik) "Ҳоло агент илова нашудааст."
                 else if (russian) "Пока нет добавленных агентов."
@@ -143,6 +156,7 @@ internal fun A2aSettingsPanel(
                         )
                         TextButton(
                             onClick = { onRemoveAgent(agent.id) },
+                            enabled = !storageError,
                             modifier = Modifier.testTag("a2a_remove_" + agent.id)
                         ) {
                             Text(if (tajik) "Нест кардан" else if (russian) "Удалить" else "Remove")
@@ -151,6 +165,7 @@ internal fun A2aSettingsPanel(
                     Switch(
                         checked = agent.enabled,
                         onCheckedChange = { onToggleAgent(agent.id, it) },
+                        enabled = !storageError,
                         modifier = Modifier.testTag("a2a_enabled_" + agent.id)
                     )
                 }

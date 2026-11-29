@@ -6,15 +6,16 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.supervisorScope
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import java.io.IOException
+import java.text.Normalizer
+import java.util.Locale
 import java.util.UUID
 
 data class A2aAgentConfig(
@@ -39,36 +40,25 @@ class AndroidA2aAgentStore(context: Context) {
         "remote_a2a_agents",
         Context.MODE_PRIVATE
     )
-    private val json = Json { ignoreUnknownKeys = true }
+    private val json = Json {}
+
+    @Volatile
+    var hasStorageError: Boolean = false
+        private set
 
     @Synchronized
-    fun load(): List<A2aAgentConfig> {
-        val raw = preferences.getString(KEY_AGENTS, null) ?: return emptyList()
-        return runCatching {
-            json.parseToJsonElement(raw).jsonArray.mapNotNull { item ->
-                val value = item.jsonObject
-                val id = value["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
-                val name = value["name"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
-                val endpoint = value["endpoint"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
-                val enabled = value["enabled"]?.jsonPrimitive?.booleanOrNull ?: false
-                val normalized = normalizeA2aEndpoint(endpoint)
-                if (!id.matches(ID_PATTERN) || name.isBlank() || normalized == null) {
-                    null
-                } else {
-                    A2aAgentConfig(id, name.take(MAX_NAME_CHARS), normalized, enabled)
-                }
-            }.take(MAX_AGENTS)
-        }.getOrDefault(emptyList())
-    }
+    fun load(): List<A2aAgentConfig> = readAgents() ?: emptyList()
 
     @Synchronized
     fun add(name: String, endpoint: String): Boolean {
-        val safeName = name.trim().filter { it >= ' ' && it != '\u007f' }.take(MAX_NAME_CHARS)
+        val safeName = sanitizeAgentName(name)
         val safeEndpoint = normalizeA2aEndpoint(endpoint) ?: return false
         if (safeName.isBlank()) return false
-        val current = load()
+        val current = readAgents() ?: return false
         if (current.size >= MAX_AGENTS ||
-            current.any { it.name.equals(safeName, ignoreCase = true) || it.endpointUrl == safeEndpoint }
+            current.any {
+                it.name.equals(safeName, ignoreCase = true) || it.endpointUrl == safeEndpoint
+            }
         ) return false
         val updated = current + A2aAgentConfig(
             id = UUID.randomUUID().toString().replace("-", "").take(12),
@@ -81,7 +71,7 @@ class AndroidA2aAgentStore(context: Context) {
     @Synchronized
     fun setEnabled(agentId: String, enabled: Boolean): Boolean {
         if (!agentId.matches(ID_PATTERN)) return false
-        val current = load()
+        val current = readAgents() ?: return false
         if (current.none { it.id == agentId }) return false
         return persist(current.map { if (it.id == agentId) it.copy(enabled = enabled) else it })
     }
@@ -89,9 +79,88 @@ class AndroidA2aAgentStore(context: Context) {
     @Synchronized
     fun remove(agentId: String): Boolean {
         if (!agentId.matches(ID_PATTERN)) return false
-        val current = load()
+        val current = readAgents() ?: return false
         val updated = current.filterNot { it.id == agentId }
         return updated.size != current.size && persist(updated)
+    }
+
+    /**
+     * Returns null for unreadable or structurally invalid persisted state. Callers
+     * must not interpret that as an empty writable store: all mutations fail closed.
+     */
+    private fun readAgents(): List<A2aAgentConfig>? {
+        val raw = try {
+            preferences.getString(KEY_AGENTS, null)
+        } catch (_: Exception) {
+            hasStorageError = true
+            return null
+        }
+        if (raw == null) {
+            hasStorageError = false
+            return emptyList()
+        }
+
+        return try {
+            val entries = json.parseToJsonElement(raw) as? JsonArray
+                ?: throw IllegalArgumentException("A2A metadata root must be an array.")
+            if (entries.size > MAX_AGENTS) {
+                throw IllegalArgumentException("A2A metadata exceeds the configured agent limit.")
+            }
+            val agents = entries.map { item ->
+                val value = item as? JsonObject
+                    ?: throw IllegalArgumentException("A2A metadata entry must be an object.")
+                if (value.keys != REQUIRED_FIELDS) {
+                    throw IllegalArgumentException("A2A metadata entry has missing or unsupported fields.")
+                }
+                val id = requiredString(value, "id")
+                val storedName = requiredString(value, "name")
+                val endpoint = requiredString(value, "endpoint")
+                val enabled = (value["enabled"] as? JsonPrimitive)?.booleanOrNull
+                    ?: throw IllegalArgumentException("A2A enabled flag must be a boolean.")
+                val safeName = sanitizeAgentName(storedName)
+                val normalizedEndpoint = normalizeA2aEndpoint(endpoint)
+                    ?: throw IllegalArgumentException("A2A endpoint metadata is invalid.")
+                if (!id.matches(ID_PATTERN) || safeName.isBlank()) {
+                    throw IllegalArgumentException("A2A identity metadata is invalid.")
+                }
+                A2aAgentConfig(id, safeName, normalizedEndpoint, enabled)
+            }
+            if (agents.map { it.id }.distinct().size != agents.size ||
+                agents.map { it.name.lowercase(Locale.ROOT) }.distinct().size != agents.size ||
+                agents.map { it.endpointUrl }.distinct().size != agents.size
+            ) {
+                throw IllegalArgumentException("A2A metadata contains duplicate identities or endpoints.")
+            }
+            hasStorageError = false
+            agents
+        } catch (_: Exception) {
+            hasStorageError = true
+            null
+        }
+    }
+
+    private fun requiredString(value: JsonObject, key: String): String =
+        (value[key] as? JsonPrimitive)
+            ?.takeIf { it.isString }
+            ?.content
+            ?: throw IllegalArgumentException("A2A metadata field is invalid.")
+
+    /** Removes control and Unicode format characters (including bidi overrides) before display/storage. */
+    private fun sanitizeAgentName(raw: String): String {
+        val normalized = Normalizer.normalize(raw.trim(), Normalizer.Form.NFC)
+        val safe = buildString {
+            var offset = 0
+            while (offset < normalized.length) {
+                val codePoint = normalized.codePointAt(offset)
+                val type = Character.getType(codePoint)
+                if (!Character.isISOControl(codePoint) && type != Character.FORMAT.toInt()) {
+                    appendCodePoint(codePoint)
+                }
+                offset += Character.charCount(codePoint)
+            }
+        }
+        val count = safe.codePointCount(0, safe.length)
+        return safe.substring(0, safe.offsetByCodePoints(0, minOf(count, MAX_NAME_CHARS)))
     }
 
     private fun persist(agents: List<A2aAgentConfig>): Boolean {
@@ -105,7 +174,9 @@ class AndroidA2aAgentStore(context: Context) {
                 })
             }
         }
-        return preferences.edit().putString(KEY_AGENTS, payload.toString()).commit()
+        val saved = preferences.edit().putString(KEY_AGENTS, payload.toString()).commit()
+        hasStorageError = !saved
+        return saved
     }
 
     private companion object {
@@ -113,6 +184,7 @@ class AndroidA2aAgentStore(context: Context) {
         const val MAX_AGENTS = 4
         const val MAX_NAME_CHARS = 48
         val ID_PATTERN = Regex("^[a-f0-9]{12}$")
+        val REQUIRED_FIELDS = setOf("id", "name", "endpoint", "enabled")
     }
 }
 
@@ -130,6 +202,8 @@ class RemoteA2aManager(
     private var discoveredCards: Map<String, A2aAgentCard> = emptyMap()
 
     fun agents(): List<A2aAgentConfig> = store.load()
+
+    fun hasStorageError(): Boolean = store.hasStorageError
 
     fun addAgent(name: String, endpoint: String): Boolean = store.add(name, endpoint)
 

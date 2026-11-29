@@ -9,9 +9,9 @@
 
 This work keeps one Android application/APK and the existing shared agent/tool execution loop. It does not introduce a second assistant runtime, launcher, or application identity.
 
-**Validated parent head before this update:** `4dca8eb607a20fdc18593855f935f0d1da905ed8`. Exact-head run [46306777920](https://github.com/Khayom1/Miss-Minutes-Assistant/actions/runs/46306777920) completed successfully on 2026-11-29. The same run passed tracked-tree secret scanning, Kotlin formatting/reachability checks, JVM tests, debug/release builds, debug/release lint, dependency-lock verification, OSV scanning and API 34 instrumentation; checksum generation and release-evidence upload also succeeded. Its run `head_sha` matched the PR head. This commit adds a bounded A2A agent directory and Settings panel, then exposes one `a2a_send_message` side-effect tool through the existing shared AI execution loop. The new commit still requires its own exact-head CI; the green parent run does not validate these changes.
+**Latest validated PR head before this update:** `26b6f485c2ab40185d9b1147898d1dca3ad1149d`. Exact-head run [46316323594](https://github.com/Khayom1/Miss-Minutes-Assistant/actions/runs/46316323594) completed successfully on 2026-11-29, and its `head_sha` matched the PR head. It passed tracked-tree secret scanning, Kotlin formatting/reachability checks, JVM tests, debug/release builds, debug/release lint, dependency-lock verification, OSV scanning and API 34 instrumentation; SHA-256 generation and release-evidence upload also succeeded. Artifact [15332447733](https://github.com/Khayom1/Miss-Minutes-Assistant/actions/runs/46316323594) contains the installable debug APK; its verified SHA-256 is `601b7e41d8418069cde662d5cf9997c2ad93d3e9c21066085ffadaffd1c1fa5a`. This update adds fail-closed A2A metadata handling, visible corruption state, Unicode-format-character removal from agent names and a screen-scoped GUI repeat-action guard. Its own exact-head CI is required; run 46316323594 validates only `26b6f485`.
 
-### Most recent validation and historical APK evidence
+### Earlier historical APK evidence (927cb950)
 
 The previously validated source head was `927cb9500815563fcb23901ba408b64d16c258e6`. Its exact-head Android CI run [46296409676](https://github.com/Khayom1/Miss-Minutes-Assistant/actions/runs/46296409676) completed successfully on 2026-11-29: tracked-tree secret scan, Kotlin formatting/reachability checks, JVM tests, debug and release builds, debug/release lint, dependency-lock verification, OSV scan, API 34 instrumentation, SHA-256 generation and release-evidence upload all passed. The run's `head_sha` matched the PR head.
 
@@ -59,6 +59,7 @@ The workflow uses `concurrency.cancel-in-progress: true` for a ref. Do not push 
 - Visible UI change is reported as `ACTION_OBSERVED`; no change, unavailable verification or an action timeout after dispatch is reported as `ACTION_UNVERIFIED`. Both are non-success statuses and cannot become `PluginExecutionStatus.SUCCEEDED` merely because the Android API accepted the request.
 - The verification budget is 4,000 ms, below the accessibility plugin's 4,500 ms execution timeout. Pre-action capture and action dispatch each have bounded 1,500 ms waits; post-action polling is capped at 750 ms. The worker waits while the main handler performs short reads; the main thread is never blocked waiting for verification.
 - Sensitive/password fields and high-risk actions remain blocked by the existing policy.
+- A screen-scoped repeat-action guard blocks a third identical GUI action after two unchanged or uncertain outcomes. Action inputs are SHA-256 fingerprinted before entering the guard; typed text and labels are not retained. A new screen or different action gets a separate retry budget.
 
 A visible change is only an observation. The current screen bridge does not independently prove that a remote service committed a purchase, transfer, account change or other business outcome.
 
@@ -90,6 +91,7 @@ A bounded A2A client and directory now exist under `app/src/main/java/com/khayom
 
 - Discovers Agent Cards from the well-known path and enforces HTTPS or loopback-only HTTP, same-origin invocation URLs, bounded response sizes, disabled redirects and disabled automatic retries.
 - Settings can configure up to four named agents. Only endpoint metadata is persisted; this Settings integration currently supports unauthenticated agents only.
+- Persisted metadata is parsed strictly. Corrupt, incomplete, duplicate or unsupported records fail closed; add/enable/remove operations cannot overwrite the unreadable payload. Unicode format and control characters are removed from names before storage/display, and the Settings panel exposes a read-only warning.
 - Discovery runs off the main thread, is cancellation-aware through the HTTP client and records only connected status and bounded skill counts for the UI.
 - Only agents with a successfully discovered card are exposed to the model.
 - One `a2a_send_message` tool is added to the existing AI tool catalog. It is marked as a side effect, uses the existing bounded tool loop and approval gate, validates the exact argument shape, and cannot create a second agent runtime.
@@ -122,10 +124,13 @@ No third-party repository was bulk-merged. No GPL-3.0 MD3-Agent implementation w
 - `SkillArchiveScannerTest`: safe archive, central-directory symlink rejection, path traversal, bounded inflation, finding-cap fail-closed behavior, Agent Skills frontmatter validation, read-only versus shell `allowed-tools`, JSON/YAML command lifecycle hooks, bounded Base64/percent/UTF-16LE inspection, overlong encoded-line and candidate-flood fail-closed behavior, prompt injection, hidden Unicode, additional secret formats, dangerous commands, secret-redacted finding and unscanned paths, unsupported binary files and malformed/oversized archives.
 - `RemoteA2aClientTest`: endpoint policy, well-known path, same-origin card validation, JSON-RPC request/response validation, approval, bounded dispatch and text traversal, redirect rejection, cancellation and ambiguous-outcome/no-retry behavior.
 - `A2aToolAdapterTest`: side-effect tool definition, enabled-agent allowlist, strict argument parsing and message-size limits.
-- `AndroidA2aAgentStoreTest` (API 34 instrumentation): metadata-only persistence, duplicate and count limits, enable/disable/remove and non-loopback cleartext rejection.
-- `A2aSettingsPanelTest` (Compose instrumentation): name/endpoint-only add flow.
+- `AndroidA2aAgentStoreTest` (API 34 instrumentation): metadata-only persistence, duplicate and count limits, enable/disable/remove, non-loopback cleartext rejection, corrupt/incomplete metadata preservation and bidi/control-character sanitization.
+- `A2aSettingsPanelTest` (Compose instrumentation): name/endpoint-only add flow and visible fail-closed storage warning with mutation controls disabled.
+- `AccessibilityActionRepeatGuardTest`: two unchanged attempts are permitted, the third is blocked, and a new screen, different action, visible change or rejected dispatch resets the relevant retry budget.
 
 For commit `927cb9500815563fcb23901ba408b64d16c258e6`, exact-head run `46296409676` passed JVM tests, builds, lint, OSV and API 34 instrumentation. The subsequent `3d895f77` exact-head run `46300288609` failed one lifecycle-hook regression test after compilation; this update fixes the detector and adds encoded-content bound tests. None of these new changes are pass claims until the next exact-head run completes.
+
+The new fail-closed A2A store and screen-scoped repeat guard are source changes in the next commit; they are not validated by the green `26b6f485` run.
 
 ## Required exact-head validation
 
@@ -145,7 +150,7 @@ The workflow's release-evidence artifact contains the debug APK, unsigned releas
 
 - Before reporting status, inspect the latest workflow run and confirm its `head_sha` equals the PR head; a green run for an older commit does not validate the current branch. An APK is verified only when the same exact-head run publishes the artifact and its SHA-256 is read and checked.
 - Skill archive import UI, durable skill metadata, provenance/integrity policy and post-import permission review are not implemented. Import remains disabled.
-- A2A discovery and one-shot message/send are now connected to Settings and the shared AI tool catalog. Authenticated A2A configuration, task polling, subscriptions, push updates, persistent task state and remote failure recovery remain unimplemented.
+- A2A discovery and one-shot message/send are now connected to Settings and the shared AI tool catalog. Authenticated A2A configuration, task polling, subscriptions, push updates, persistent task state and remote failure recovery remain unimplemented. Corrupt saved A2A metadata is protected from overwrite and surfaced in Settings, but no in-app repair/export workflow exists.
 - Screen automation still depends on accessibility nodes exposed by the foreground app. Canvas/custom-rendered controls, stale-target re-resolution across multi-step plans, scroll continuation and full recovery from external app interruptions need more implementation and device testing.
 - Voice full-duplex streaming, VAD/AEC and the licensed rigged Miss Minutes 3D avatar are not completed by this integration batch.
 - ZIP64 and multi-disk archives are intentionally rejected. The Kotlin scanner implements a focused independent SkillGuard-style rule subset, not full parity. It does not yet validate arbitrary MCP-tool declarations, detect mixed-script homoglyphs, analyze sensitive-file access or unverified package installs, correlate secrets with network sinks, or provide full multilingual, provenance and integrity analysis. Those gaps keep skill import disabled until deliberately addressed and reviewed.
