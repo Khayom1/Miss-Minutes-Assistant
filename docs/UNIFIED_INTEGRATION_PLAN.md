@@ -59,7 +59,7 @@ The workflow uses `concurrency.cancel-in-progress: true` for a ref. Do not push 
 - Visible UI change is reported as `ACTION_OBSERVED`; no change, unavailable verification or an action timeout after dispatch is reported as `ACTION_UNVERIFIED`. Both are non-success statuses and cannot become `PluginExecutionStatus.SUCCEEDED` merely because the Android API accepted the request.
 - The verification budget is 4,000 ms, below the accessibility plugin's 4,500 ms execution timeout. Pre-action capture and action dispatch each have bounded 1,500 ms waits; post-action polling is capped at 750 ms. The worker waits while the main handler performs short reads; the main thread is never blocked waiting for verification.
 - Sensitive/password fields and high-risk actions remain blocked by the existing policy.
-- A repeat-action guard blocks a third identical GUI action after two no-visible-change or uncertain outcomes. A different action or a verified visible screen change resets the guard; action keys are SHA-256 fingerprints, not retained labels or typed text.
+- A repeat-action guard blocks a third identical GUI action after two no-visible-change or uncertain outcomes. A different action or a verified visible screen change resets the guard; action keys combine SHA-256 fingerprints of the action arguments and the pre-action screen, not retained labels or typed text.
 
 A visible change is only an observation. The current screen bridge does not independently prove that a remote service committed a purchase, transfer, account change or other business outcome.
 
@@ -120,7 +120,7 @@ No third-party repository was bulk-merged. No GPL-3.0 MD3-Agent implementation w
 - `AndroidMcpCredentialVaultTest` (API 34 instrumentation): ciphertext copied under a different server ID fails AES-GCM authentication.
 - `PluginRegistryTest`: optimistic handler booleans cannot turn observed/unverified action statuses into success, including a handler that incorrectly returns `success=true` with an `ACTION_OBSERVED` or `ACTION_UNVERIFIED` status.
 - `ScreenActionVerificationTest`: screen classification and verification-budget/plugin-timeout relationship.
-- `AccessibilityActionRepeatGuardTest`: blocks repeated unchanged/uncertain GUI actions and resets on a different action or visible change.
+- `AccessibilityActionRepeatGuardTest`: blocks repeated unchanged/uncertain GUI actions, scopes the retry budget to the pre-action screen, and resets on a different action or visible change.
 - `SkillArchiveScannerTest`: safe archive, central-directory symlink rejection, path traversal, bounded inflation, finding-cap fail-closed behavior, Agent Skills frontmatter validation, read-only versus shell `allowed-tools`, JSON/YAML command lifecycle hooks, bounded Base64/percent/UTF-16LE inspection, overlong encoded-line and candidate-flood fail-closed behavior, prompt injection, hidden Unicode, additional secret formats, dangerous commands, secret-redacted finding and unscanned paths, unsupported binary files and malformed/oversized archives.
 - `RemoteA2aClientTest`: endpoint policy, well-known path, same-origin card validation, JSON-RPC request/response validation, approval, bounded dispatch and text traversal, redirect rejection, cancellation and ambiguous-outcome/no-retry behavior.
 - `A2aToolAdapterTest`: side-effect tool definition, enabled-agent allowlist, strict argument parsing and message-size limits.

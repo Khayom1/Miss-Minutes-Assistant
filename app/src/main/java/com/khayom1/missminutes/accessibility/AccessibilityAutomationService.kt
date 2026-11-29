@@ -387,9 +387,6 @@ class AccessibilityAutomationService : AccessibilityService() {
             if (Looper.myLooper() == Looper.getMainLooper()) {
                 return unverified("GUI actions must run on a worker thread so screen verification never blocks the main thread.")
             }
-            if (repeatActionGuard.shouldBlock(actionKey)) {
-                return unverified("The same GUI action was attempted twice without a visible screen change. It was blocked to prevent a retry loop; inspect the screen before trying another action.")
-            }
             val startedAt = SystemClock.uptimeMillis()
             val beforeResponse = invokeService(
                 action = { service ->
@@ -400,13 +397,17 @@ class AccessibilityAutomationService : AccessibilityService() {
             )
             val before = beforeResponse.takeIf { it.startsWith("OK:") }?.removePrefix("OK: ")
                 ?: return failure("The foreground screen could not be captured before the action; no action was attempted.")
+            val screenScopedActionKey = actionFingerprint("screen_action", actionKey, before)
+            if (repeatActionGuard.shouldBlock(screenScopedActionKey)) {
+                return unverified("The same GUI action was attempted twice on this unchanged screen. It was blocked to prevent a retry loop; inspect the screen before trying another action.")
+            }
 
             val actionResult = invokeService(
                 action = action,
                 timeoutMillis = ACTION_PHASE_TIMEOUT_MS
             )
             if (actionResult.startsWith("UNVERIFIED:")) {
-                repeatActionGuard.record(actionKey, visibleChange = false)
+                repeatActionGuard.record(screenScopedActionKey, visibleChange = false)
                 return actionResult
             }
             if (!actionResult.startsWith("OK:")) return actionResult
@@ -414,13 +415,13 @@ class AccessibilityAutomationService : AccessibilityService() {
             val elapsed = SystemClock.uptimeMillis() - startedAt
             val remaining = ACTION_VERIFICATION_BUDGET_MS - elapsed
             if (remaining <= 0L) {
-                repeatActionGuard.record(actionKey, visibleChange = false)
+                repeatActionGuard.record(screenScopedActionKey, visibleChange = false)
                 return unverified("Android accepted the action, but the verification budget expired. Inspect the screen before retrying.")
             }
             val after = awaitScreenFingerprint(before, minOf(SCREEN_VERIFY_WINDOW_MS, remaining))
             val verification = classifyScreenActionVerification(before, after)
             repeatActionGuard.record(
-                actionKey,
+                screenScopedActionKey,
                 visibleChange = verification == ScreenActionVerification.VISIBLE_CHANGE
             )
             val summary = actionResult.removePrefix("OK:").trim()

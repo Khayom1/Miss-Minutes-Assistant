@@ -28,6 +28,16 @@ class AccessibilityActionRepeatGuardTest {
     }
 
     @Test
+    fun sameActionOnANewScreenHasAnIndependentRetryBudget() {
+        val guard = AccessibilityActionRepeatGuard()
+        guard.record("tap-save@screen-a", visibleChange = false)
+        guard.record("tap-save@screen-a", visibleChange = false)
+
+        assertTrue(guard.shouldBlock("tap-save@screen-a"))
+        assertFalse(guard.shouldBlock("tap-save@screen-b"))
+    }
+
+    @Test
     fun visibleChangeResetsTheLoopGuard() {
         val guard = AccessibilityActionRepeatGuard()
         guard.record("tap-save", visibleChange = false)
