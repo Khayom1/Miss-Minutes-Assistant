@@ -15,7 +15,7 @@ Three completed exact-head runs describe the prior committed source state:
 - Commit `b8b83fed8a2014d743241bfbca21e04ab5121482`, workflow [46292542513](https://github.com/Khayom1/Miss-Minutes-Assistant/actions/runs/46292542513), failed during Kotlin compilation. The two `invokeService` call sites used trailing lambdas although the final parameter is the timeout `Long`; the scanner's raw Kotlin string also interpolated `$HOME` instead of matching a literal shell variable. The subsequent `83ff8d0` commit named the `action` argument explicitly, bounded A2A result-text traversal and removed the post-verification wait grace.
 - Commit `83ff8d0805019ba0db92985fad11974885162f96`, workflow [46293537607](https://github.com/Khayom1/Miss-Minutes-Assistant/actions/runs/46293537607), completed with **failure** at `:app:compileDebugKotlin`. Kotlin reported an incorrect character literal and cascading syntax errors at `SkillArchiveScanner.kt:128`; the same malformed patch had also corrupted the home-directory regression test. The reachability analysis passed, but the debug build stopped before JVM tests, lint, OSV, API 34 instrumentation, checksum generation or release-evidence upload. No APK/checksum artifact exists for this head.
 
-The corrected literal-`$HOME` scanner/test patch was prepared on a non-PR scratch branch and is incorporated into this coherent source update. The new PR-head commit must be validated independently; no previous green or partial step is release evidence.
+The corrected literal-`$HOME` scanner/test patch was prepared on a non-PR scratch branch and incorporated into commit `99ce43f9bb6cfb129a54b03b2aa1d0e06e60edef`. Its exact-head workflow [46295796232](https://github.com/Khayom1/Miss-Minutes-Assistant/actions/runs/46295796232) completed with **failure** during Kotlin compilation: an orphaned duplicate scanner suffix remained after the closing object at line 609, producing top-level syntax errors from line 610 through the end of the file. The reachability step passed; JVM tests, lint, OSV, API 34 instrumentation and APK/checksum generation did not run. The follow-up source update removes that suffix, redacts secret-shaped paths in all scanner result lists and adds a regression test for unscanned path redaction. The latest exact-head workflow is the only release evidence; no previous green or partial step is sufficient.
 
 The workflow uses `concurrency.cancel-in-progress: true` for a ref. Do not push another commit to this branch while its exact-head CI run is active; doing so cancels the validation and can prevent the APK/checksum artifact from being uploaded. Every branch update must be validated as one exact head.
 
@@ -68,7 +68,7 @@ It performs bounded in-memory ZIP inspection only:
 - Unsupported or binary members keep the scan incomplete and import blocked.
 - `executionAllowed` is always false. The scanner has no interpreter, process launcher, dynamic loader or execution method.
 
-**Skill import is not enabled yet.** The scanner is a prerequisite gate, not an import UI or runtime. A future importer must require `scanPassed`, explicit symlink/central-directory validation and separate user consent; scanned content must remain data and must never be executed.
+**Skill import is not enabled yet.** The scanner is a prerequisite gate, not an import UI or runtime. A future importer must require `scanPassed`, explicit user consent, provenance/integrity verification and a separate permission review; it must re-scan the exact archive bytes being imported. Scanned content must remain data and must never be executed.
 
 ### A2A discovery/invocation seam
 
@@ -107,10 +107,10 @@ No third-party repository was bulk-merged. No GPL-3.0 MD3-Agent implementation w
 - `AndroidMcpCredentialVaultTest` (API 34 instrumentation): ciphertext copied under a different server ID fails AES-GCM authentication.
 - `PluginRegistryTest`: optimistic handler booleans cannot turn observed/unverified action statuses into success, including a handler that incorrectly returns `success=true` with an `ACTION_OBSERVED` or `ACTION_UNVERIFIED` status.
 - `ScreenActionVerificationTest`: screen classification and verification-budget/plugin-timeout relationship.
-- `SkillArchiveScannerTest`: safe archive, central-directory symlink rejection, path traversal, bounded inflation, finding-cap fail-closed behavior, prompt injection, hidden Unicode, additional secret formats, dangerous commands, unsupported binary files and malformed/oversized archives.
+- `SkillArchiveScannerTest`: safe archive, central-directory symlink rejection, path traversal, bounded inflation, finding-cap fail-closed behavior, prompt injection, hidden Unicode, additional secret formats, dangerous commands, secret-redacted finding and unscanned paths, unsupported binary files and malformed/oversized archives.
 - `RemoteA2aClientTest`: endpoint policy, well-known path, same-origin card validation, JSON-RPC request/response validation, approval, bounded dispatch and text traversal, redirect rejection, cancellation and ambiguous-outcome/no-retry behavior.
 
-These tests are source changes, not evidence that the new exact-head CI has passed. They still require execution by the workflow.
+These test cases are not pass claims. Only the latest workflow run for the exact current PR head is validation evidence; check PR #78's current Actions run before reporting a green build or APK.
 
 ## Required exact-head validation
 
@@ -133,7 +133,7 @@ The workflow's release-evidence artifact contains the debug APK, unsigned releas
 - A2A discovery and invocation are not connected to Settings or the shared AI tool catalog. Task polling, subscriptions, push updates, persistent agent configuration and remote failure recovery remain unimplemented.
 - Screen automation still depends on accessibility nodes exposed by the foreground app. Canvas/custom-rendered controls, stale-target re-resolution across multi-step plans, scroll continuation and full recovery from external app interruptions need more implementation and device testing.
 - Voice full-duplex streaming, VAD/AEC and the licensed rigged Miss Minutes 3D avatar are not completed by this integration batch.
-- ZIP64 and multi-disk archives are intentionally rejected. The Kotlin scanner implements a focused SkillGuard-style rule subset rather than the upstream scanner's bounded encoded-payload decoding, multi-stage dataflow, full multilingual coverage and provenance/integrity analysis. Those gaps keep skill import disabled until they are deliberately addressed and reviewed.
+- ZIP64 and multi-disk archives are intentionally rejected. The Kotlin scanner implements a focused SkillGuard-style rule subset. It does not yet validate Agent Skills frontmatter/lifecycle-hook or MCP-tool declarations, decode bounded Base64/percent/UTF-16 payloads, detect mixed-script homoglyphs, analyze sensitive-file access or unverified package installs, correlate secrets with network sinks, or provide full multilingual, provenance and integrity analysis. Those gaps keep skill import disabled until deliberately addressed and reviewed.
 - No physical Samsung Galaxy A35 install/acceptance test has been recorded for this PR.
 - Android Keystore ciphertext from the pre-AAD format may require token re-entry as described above.
 

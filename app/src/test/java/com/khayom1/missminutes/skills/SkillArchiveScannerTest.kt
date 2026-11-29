@@ -187,8 +187,17 @@ class SkillArchiveScannerTest {
         val pypi = "pypi-" + "B".repeat(52)
         val awsSecret = "A".repeat(40)
         val content = "PyPI: $pypi\naws_secret_access_key=$awsSecret"
-        val result = SkillArchiveScanner.scan(zip("demo/$pypi/SKILL.md" to textBytes(content)))
-        val rendered = result.findings.joinToString(" ") { it.message + it.filePath }
+        val result = SkillArchiveScanner.scan(
+            zip(
+                "demo/$pypi/SKILL.md" to textBytes(content),
+                "demo/$pypi/asset.bin" to byteArrayOf(0x01, 0x02, 0x03)
+            )
+        )
+        val rendered = (
+            result.findings.map { it.message + it.filePath } +
+                result.rejectedEntries +
+                result.unscannedEntries
+            ).joinToString(" ")
 
         assertTrue(result.findings.count { it.ruleId == "SG005" } >= 2)
         assertFalse(rendered.contains(pypi))
