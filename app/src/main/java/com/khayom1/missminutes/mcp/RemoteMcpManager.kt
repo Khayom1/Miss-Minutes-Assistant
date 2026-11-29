@@ -158,7 +158,7 @@ internal fun normalizeMcpEndpoint(raw: String): String? = runCatching {
     require(uri.port in -1..65_535)
     when (scheme) {
         "https" -> Unit
-        "http" -> require(host == "localhost" || host == "127.0.0.1" || host == "::1") {
+        "http" -> require(host == "localhost" || host == "127.0.0.1") {
             "Plain HTTP is permitted only for loopback MCP servers."
         }
         else -> throw IllegalArgumentException("Only HTTPS or loopback HTTP is supported.")
