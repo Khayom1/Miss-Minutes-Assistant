@@ -277,6 +277,9 @@ class RemoteMcpManager(
         val knownTool = lastDiscovery.tools.firstOrNull {
             it.serverId == tool.serverId && it.callName == tool.callName && it.sourceName == tool.sourceName
         } ?: throw SecurityException("MCP tool is not in the current approved catalog.")
+        require(remoteMcpArgumentPreview(argumentsJson, knownTool.inputSchema) != null) {
+            "MCP arguments do not match the safe input schema."
+        }
         var session = sessions[current.id] ?: initialize(current)
         var response = try {
             rpc(
