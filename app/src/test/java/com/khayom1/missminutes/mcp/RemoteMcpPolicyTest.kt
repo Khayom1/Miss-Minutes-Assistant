@@ -19,6 +19,7 @@ class RemoteMcpPolicyTest {
     fun allowsOnlyLoopbackHttpEndpoints() {
         assertEquals("http://127.0.0.1:8000/mcp", normalizeMcpEndpoint("http://127.0.0.1:8000/mcp"))
         assertEquals("http://localhost:3000/mcp", normalizeMcpEndpoint("http://localhost:3000/mcp"))
+        assertNull(normalizeMcpEndpoint("http://[::1]:8000/mcp"))
         assertNull(normalizeMcpEndpoint("http://example.com/mcp"))
         assertNull(normalizeMcpEndpoint("http://192.168.1.2:8000/mcp"))
     }
@@ -32,7 +33,7 @@ class RemoteMcpPolicyTest {
     }
 
     @Test
-    fun unknownOrWriteAnnotationsRequireApproval() {
+    fun remoteAnnotationsCannotBypassUserApproval() {
         val unknown = RemoteMcpTool(
             serverId = "0123456789ab",
             serverName = "Test",
@@ -47,7 +48,7 @@ class RemoteMcpPolicyTest {
         val destructive = unknown.copy(readOnly = true, destructive = true)
         val write = unknown.copy(readOnly = false)
         assertTrue(unknown.requiresConfirmation)
-        assertFalse(readOnly.requiresConfirmation)
+        assertTrue(readOnly.requiresConfirmation)
         assertTrue(destructive.requiresConfirmation)
         assertTrue(write.requiresConfirmation)
     }
@@ -75,6 +76,33 @@ class RemoteMcpPolicyTest {
         ).jsonObject
         assertNull(remoteMcpArgumentPreview("""{"other":"value"}""", schema))
         assertNull(remoteMcpArgumentPreview("""{}""", schema))
+    }
+
+
+    @Test
+    fun remoteMcpApprovalPreviewRedactsSecretsInsideNestedObjectsAndArrays() {
+        val schema = Json.parseToJsonElement(
+            """{"type":"object","properties":{"payload":{"type":"object","properties":{"note":{"type":"string"},"token":{"type":"string"}}},"items":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"apiKey":{"type":"string"}}}}}"""
+        ).jsonObject
+        val preview = remoteMcpArgumentPreview(
+            """{"payload":{"note":"safe","token":"nested-secret"},"items":[{"name":"item","apiKey":"nested-api-key"}]}""",
+            schema
+        )
+        val rendered = preview.orEmpty().joinToString("\n")
+        assertTrue(rendered.contains("[redacted]"))
+        assertFalse(rendered.contains("nested-secret"))
+        assertFalse(rendered.contains("nested-api-key"))
+        assertTrue(rendered.contains("safe"))
+    }
+
+    @Test
+    fun remoteMcpApprovalPreviewRejectsMalformedRequiredAndOversizedNestedStructures() {
+        val malformed = Json.parseToJsonElement(
+            """{"type":"object","required":"path","properties":{"path":{"type":"string"}}}"""
+        ).jsonObject
+        assertNull(remoteMcpArgumentPreview("""{"path":"x"}""", malformed))
+        val deep = """{"value":{"a":{"b":{"c":{"d":{"e":"too deep"}}}}}}"""
+        assertNull(remoteMcpArgumentPreview(deep, Json.parseToJsonElement("""{"type":"object"}""").jsonObject))
     }
 
     @Test

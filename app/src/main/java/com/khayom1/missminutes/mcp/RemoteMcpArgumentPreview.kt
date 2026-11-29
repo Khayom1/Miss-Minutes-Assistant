@@ -3,6 +3,7 @@ package com.khayom1.missminutes.mcp
 import com.khayom1.missminutes.ai.sanitizeApprovalDisplayText
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -10,10 +11,11 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 
 /**
- * Validates the bounded top-level MCP argument envelope and creates a UI-safe preview.
- * Secret-like field names are redacted before their values can reach an approval dialog.
+ * Validates a bounded MCP argument envelope and creates a UI-safe preview.
+ * Secret-like names are redacted recursively before values can reach an approval dialog.
  */
 internal fun remoteMcpArgumentPreview(
     argumentsJson: String,
@@ -24,59 +26,169 @@ internal fun remoteMcpArgumentPreview(
         ?: return null
     if (values.size > MAX_PREVIEW_FIELDS) return null
 
-    val properties = runCatching { schema["properties"]?.jsonObject }.getOrNull().orEmpty()
-    val required = runCatching {
-        schema["required"] as? JsonArray
-    }.getOrNull().orEmpty().mapNotNull { item ->
-        runCatching { item.jsonPrimitive.contentOrNull }.getOrNull()
-    }.toSet()
+    val properties = schema["properties"]?.let { it as? JsonObject ?: return null } ?: EMPTY_SCHEMA
+    val required = readRequired(schema) ?: return null
     if (!values.keys.containsAll(required)) return null
-
-    val additionalProperties = runCatching {
-        schema["additionalProperties"]?.jsonPrimitive?.booleanOrNull
-    }.getOrNull()
-    if (additionalProperties == false && values.keys.any { it !in properties }) return null
+    val additionalSchema = schema["additionalProperties"] as? JsonObject
+    val additionalAllowed = when (val additional = schema["additionalProperties"]) {
+        null -> true
+        is JsonObject -> true
+        is JsonPrimitive -> additional.booleanOrNull ?: return null
+        else -> return null
+    }
+    if (!additionalAllowed && values.keys.any { it !in properties }) return null
 
     val preview = values.toSortedMap().map { (name, value) ->
-        val fieldSchema = runCatching { properties[name]?.jsonObject }.getOrNull()
-        val expectedType = runCatching {
-            fieldSchema?.get("type")?.jsonPrimitive?.contentOrNull
-        }.getOrNull()
-        if (!matchesSupportedType(value, expectedType)) return null
-
-        val safeValue = if (SENSITIVE_FIELD.containsMatchIn(name)) {
-            "[redacted]"
-        } else {
-            val raw = value.toString()
-            val maxLength = runCatching {
-                fieldSchema?.get("maxLength")?.jsonPrimitive?.content?.toIntOrNull()
-            }.getOrNull()
-            if (maxLength != null && value is JsonPrimitive && value.isString &&
-                value.content.length > maxLength
-            ) return null
-            sanitizeApprovalDisplayText(raw, MAX_PREVIEW_VALUE_CHARS)
-        }
+        val fieldSchema = (properties[name] as? JsonObject) ?: additionalSchema ?: EMPTY_SCHEMA
+        val safeValue = previewJsonValue(name, value, fieldSchema, depth = 0) ?: return null
         val safeName = sanitizeApprovalDisplayText(name, 40).ifBlank { return null }
         "$safeName: $safeValue".take(MAX_PREVIEW_LINE_CHARS)
     }
     return preview.takeIf { it.size <= MAX_PREVIEW_FIELDS }
 }
 
-private fun matchesSupportedType(value: kotlinx.serialization.json.JsonElement, expected: String?): Boolean =
-    when (expected) {
-        null -> true
-        "string" -> value is JsonPrimitive && value.isString
-        "boolean" -> value is JsonPrimitive && !value.isString && value.booleanOrNull != null
-        "integer", "number" -> value is JsonPrimitive && !value.isString && value.doubleOrNull != null
-        "object" -> value is JsonObject
-        "array" -> value is JsonArray
-        "null" -> value is JsonPrimitive && value.toString() == "null"
-        else -> false
+private fun previewJsonValue(
+    fieldName: String,
+    value: JsonElement,
+    schema: JsonObject,
+    depth: Int
+): String? {
+    if (depth > MAX_PREVIEW_DEPTH) return null
+    val expectedType = schema["type"]?.let {
+        (it as? JsonPrimitive)?.takeIf { primitive -> primitive.isString }?.contentOrNull ?: return null
     }
+    if (!matchesSupportedType(value, expectedType)) return null
+    if (schema["enum"] != null) {
+        val allowed = schema["enum"] as? JsonArray ?: return null
+        if (value !in allowed) return null
+    }
+    if (SENSITIVE_FIELD.containsMatchIn(fieldName)) return "[redacted]"
 
+    return when (value) {
+        is JsonObject -> {
+            if (value.size > MAX_PREVIEW_FIELDS) return null
+            val properties = schema["properties"]?.let { it as? JsonObject ?: return null } ?: EMPTY_SCHEMA
+            val required = readRequired(schema) ?: return null
+            if (!value.keys.containsAll(required)) return null
+            val additionalSchema = schema["additionalProperties"] as? JsonObject
+            val additionalAllowed = when (val additional = schema["additionalProperties"]) {
+                null -> true
+                is JsonObject -> true
+                is JsonPrimitive -> additional.booleanOrNull ?: return null
+                else -> return null
+            }
+            if (!additionalAllowed && value.keys.any { it !in properties }) return null
+            val fields = value.toSortedMap().map { (name, child) ->
+                val childSchema = (properties[name] as? JsonObject) ?: additionalSchema ?: EMPTY_SCHEMA
+                val safeName = sanitizeApprovalDisplayText(name, 40).ifBlank { return null }
+                val safeChild = previewJsonValue(name, child, childSchema, depth + 1) ?: return null
+                "$safeName: $safeChild"
+            }
+            "{${fields.joinToString(", ")}}"
+        }
+        is JsonArray -> {
+            if (value.size > MAX_PREVIEW_FIELDS) return null
+            val itemSchema = schema["items"]?.let { it as? JsonObject ?: return null } ?: EMPTY_SCHEMA
+            val items = value.map { item ->
+                previewJsonValue(fieldName, item, itemSchema, depth + 1) ?: return null
+            }
+            "[${items.joinToString(", ")}]"
+        }
+        is JsonPrimitive -> {
+            when (expectedType ?: inferPrimitiveType(value) ?: return null) {
+                "string" -> {
+                    if (!value.isString) return null
+                    val content = value.content
+                    if (schema.containsKey("maxLength")) {
+                        val max = schemaInt(schema, "maxLength") ?: return null
+                        if (content.length > max) return null
+                    }
+                    if (schema.containsKey("minLength")) {
+                        val min = schemaInt(schema, "minLength") ?: return null
+                        if (content.length < min) return null
+                    }
+                    sanitizeApprovalDisplayText(value.toString(), MAX_PREVIEW_VALUE_CHARS)
+                }
+                "boolean" -> {
+                    if (value.isString || value.booleanOrNull == null) return null
+                    value.toString()
+                }
+                "integer" -> {
+                    if (value.isString) return null
+                    val number = value.longOrNull ?: return null
+                    if (schema.containsKey("minimum")) {
+                        val minimum = schemaNumber(schema, "minimum") ?: return null
+                        if (number.toDouble() < minimum) return null
+                    }
+                    if (schema.containsKey("maximum")) {
+                        val maximum = schemaNumber(schema, "maximum") ?: return null
+                        if (number.toDouble() > maximum) return null
+                    }
+                    number.toString()
+                }
+                "number" -> {
+                    if (value.isString) return null
+                    val number = value.doubleOrNull ?: return null
+                    if (schema.containsKey("minimum")) {
+                        val minimum = schemaNumber(schema, "minimum") ?: return null
+                        if (number < minimum) return null
+                    }
+                    if (schema.containsKey("maximum")) {
+                        val maximum = schemaNumber(schema, "maximum") ?: return null
+                        if (number > maximum) return null
+                    }
+                    value.toString()
+                }
+                "null" -> if (value.toString() == "null") "null" else return null
+                else -> return null
+            }
+        }
+        else -> return null
+    }
+}
+
+private fun matchesSupportedType(value: JsonElement, expected: String?): Boolean = when (expected) {
+    null -> true
+    "string" -> value is JsonPrimitive && value.isString
+    "boolean" -> value is JsonPrimitive && !value.isString && value.booleanOrNull != null
+    "integer" -> value is JsonPrimitive && !value.isString && value.longOrNull != null
+    "number" -> value is JsonPrimitive && !value.isString && value.doubleOrNull != null
+    "object" -> value is JsonObject
+    "array" -> value is JsonArray
+    "null" -> value is JsonPrimitive && value.toString() == "null"
+    else -> false
+}
+
+private fun inferPrimitiveType(value: JsonPrimitive): String? = when {
+    value.isString -> "string"
+    value.booleanOrNull != null -> "boolean"
+    value.toString() == "null" -> "null"
+    value.longOrNull != null -> "integer"
+    value.doubleOrNull != null -> "number"
+    else -> null
+}
+
+private fun readRequired(schema: JsonObject): Set<String>? {
+    val required = schema["required"] ?: return emptySet()
+    val array = required as? JsonArray ?: return null
+    return array.map { item ->
+        val primitive = item as? JsonPrimitive ?: return null
+        if (!primitive.isString) return null
+        primitive.content
+    }.toSet()
+}
+
+private fun schemaInt(schema: JsonObject, key: String): Int? =
+    runCatching { schema[key]?.jsonPrimitive?.content?.toInt() }.getOrNull()
+
+private fun schemaNumber(schema: JsonObject, key: String): Double? =
+    runCatching { schema[key]?.jsonPrimitive?.doubleOrNull }.getOrNull()
+
+private val EMPTY_SCHEMA = JsonObject(emptyMap())
 private val SENSITIVE_FIELD = Regex(
-    "(?i)(password|passwd|secret|token|credential|api[_-]?key|authorization|otp|pin|one[_-]?time[_-]?code)"
+    "(?i)(password|passwd|secret|token|credential|api[_-]?key|private[_-]?key|authorization|otp|pin|one[_-]?time[_-]?code|cvv|cvc|card[_-]?number|account[_-]?number)"
 )
 private const val MAX_PREVIEW_FIELDS = 8
-private const val MAX_PREVIEW_VALUE_CHARS = 80
+private const val MAX_PREVIEW_DEPTH = 4
+private const val MAX_PREVIEW_VALUE_CHARS = 120
 private const val MAX_PREVIEW_LINE_CHARS = 140

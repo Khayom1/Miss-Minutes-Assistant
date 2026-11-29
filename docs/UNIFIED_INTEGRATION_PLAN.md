@@ -151,8 +151,9 @@ This branch contains the audit and implementation plan only. No third-party sour
 ## Integration progress (2026-11-29)
 
 - PR #78 adds a bounded Streamable HTTP MCP client, server management, encrypted bearer-token storage, closed-catalog tool dispatch, approval gating and schema-aware redacted previews. Work remains isolated on `integration/unified-engine-audit`.
-- The accessibility bridge now captures bounded, on-demand, redacted screen fingerprints around click, text-entry, scroll and Back actions. It polls the live accessibility tree for up to 750 ms and distinguishes an observed UI change, no visible change, and unavailable verification.
+- The accessibility bridge now captures bounded, on-demand, redacted screen fingerprints around click, text-entry, scroll and Back actions. It compares SHA-256 digests of transient snapshots, polls the live accessibility tree for up to 750 ms, and distinguishes an observed UI change, no visible change, and unavailable verification. Raw screen text is not returned or persisted.
 - A changed accessibility tree is evidence of a UI response only; it is not proof that a payment, message, setting or other requested business outcome succeeded. No-change and unavailable results explicitly remain unverified, so the agent must inspect before retrying.
+- MCP server annotations are treated as untrusted hints: every remote tool call requires user approval, and secret-like fields are redacted recursively in bounded approval previews. JSON-RPC responses must match the request ID and protocol version.
 - The screen-verification classifier has JVM tests. The full Android service path still requires API 34 instrumentation and physical-device validation.
 
 ## Remaining capability gates

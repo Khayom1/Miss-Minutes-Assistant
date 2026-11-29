@@ -11,6 +11,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import java.security.MessageDigest
 import java.util.ArrayDeque
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -90,7 +91,7 @@ class AccessibilityAutomationService : AccessibilityService() {
 
     /**
      * Builds a bounded, on-demand fingerprint for post-action verification.
-     * Credential fields are represented only by a redacted marker; no screen text is retained.
+     * Credential fields are represented only by a redacted marker; only a SHA-256 digest leaves this method.
      */
     private fun activeScreenFingerprint(): String? {
         val root = activeRoot() ?: return null
@@ -115,7 +116,16 @@ class AccessibilityAutomationService : AccessibilityService() {
                 .append('|').append(node.isChecked)
                 .append('|').append(node.isSelected)
         }
-        return output.toString().take(MAX_VERIFICATION_CHARACTERS).takeIf(String::isNotBlank)
+        val snapshot = output.toString().take(MAX_VERIFICATION_CHARACTERS)
+        if (snapshot.isBlank()) return null
+        val digest = MessageDigest.getInstance("SHA-256").digest(snapshot.toByteArray(Charsets.UTF_8))
+        return buildString(digest.size * 2) {
+            digest.forEach { byte ->
+                val value = byte.toInt() and 0xff
+                append(HEX_DIGITS[value ushr 4])
+                append(HEX_DIGITS[value and 0x0f])
+            }
+        }
     }
 
     private fun clickVisibleText(requestedText: String, allowDangerousAction: Boolean): String {
@@ -304,6 +314,7 @@ class AccessibilityAutomationService : AccessibilityService() {
         private const val MAX_LABEL_CHARACTERS = 128
         private const val SERVICE_CALL_TIMEOUT_MS = 3_000L
         private const val MAX_VERIFICATION_CHARACTERS = 6_000
+        private const val HEX_DIGITS = "0123456789abcdef"
         private const val SCREEN_VERIFY_WINDOW_MS = 750L
         private const val SCREEN_VERIFY_POLL_INTERVAL_MS = 150L
         private val mainHandler = Handler(Looper.getMainLooper())

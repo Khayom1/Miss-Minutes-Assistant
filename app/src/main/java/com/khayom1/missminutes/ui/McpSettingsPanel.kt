@@ -54,9 +54,9 @@ internal fun McpSettingsPanel(
         )
         Text(
             when {
-                tajik -> "Серверҳои MCP-ро илова кунед, то Miss Minutes абзорҳои онҳоро дар гуфтугӯ истифода барад. Амалҳои тағйирдиҳанда тасдиқи шуморо мепурсанд. Танҳо HTTPS ё HTTP-и маҳаллӣ қабул мешавад."
-                russian -> "Добавьте MCP-серверы, чтобы Miss Minutes мог использовать их инструменты в чате. Изменяющие действия требуют подтверждения. Поддерживаются HTTPS и локальный HTTP."
-                else -> "Add MCP servers so Miss Minutes can use their tools in chat. Actions that may change data require your confirmation. HTTPS and loopback HTTP only."
+                tajik -> "Серверҳои MCP-ро илова кунед, то Miss Minutes абзорҳои онҳоро дар гуфтугӯ истифода барад. Ҳар даъвати абзори дурдаст тасдиқи шуморо мепурсад. Танҳо HTTPS ё HTTP-и маҳаллӣ қабул мешавад."
+                russian -> "Добавьте MCP-серверы, чтобы Miss Minutes мог использовать их инструменты в чате. Каждый удалённый вызов инструмента требует вашего подтверждения. Поддерживаются HTTPS и локальный HTTP."
+                else -> "Add MCP servers so Miss Minutes can use their tools in chat. Every remote tool call requires your approval. HTTPS and loopback HTTP only."
             },
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodySmall

@@ -12,6 +12,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -23,6 +24,15 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
+
+
+/** Rejects stale, mismatched or malformed JSON-RPC responses before their result is trusted. */
+internal fun isValidMcpRpcResponse(payload: JsonObject, expectedId: Long): Boolean =
+    runCatching {
+        payload["jsonrpc"]?.jsonPrimitive?.contentOrNull == "2.0" &&
+            payload["id"]?.jsonPrimitive?.longOrNull == expectedId &&
+            (payload["result"] is JsonObject || payload["error"] is JsonObject)
+    }.getOrDefault(false)
 
 data class McpServerConfig(
     val id: String,
@@ -49,9 +59,9 @@ data class RemoteMcpTool(
     val readOnly: Boolean?,
     val destructive: Boolean?
 ) {
-    // Unknown annotations fail closed: remote writes require a visible user approval.
+    // MCP annotations are untrusted hints, not authorization. Every remote call requires user approval.
     val requiresConfirmation: Boolean
-        get() = readOnly != true || destructive == true
+        get() = true
 }
 
 data class RemoteMcpDiscovery(
@@ -397,8 +407,8 @@ class RemoteMcpManager(
             }
             if (source.buffer.size > MAX_RESPONSE_BYTES) throw IOException("MCP response is too large.")
             val raw = responseBody.string()
-            val payload = parseRpcPayload(raw, response.header("Content-Type").orEmpty())
-                ?: throw IOException("MCP response did not contain a JSON-RPC result.")
+            val payload = parseRpcPayload(raw, response.header("Content-Type").orEmpty(), id)
+                ?: throw IOException("MCP response did not contain a matching JSON-RPC response.")
             if (payload["error"] != null) throw IOException("MCP server reported a JSON-RPC error.")
             return McpRpcResponse(
                 payload = payload,
@@ -408,7 +418,7 @@ class RemoteMcpManager(
         }
     }
 
-    private fun parseRpcPayload(raw: String, contentType: String): JsonObject? {
+    private fun parseRpcPayload(raw: String, contentType: String, expectedId: Long): JsonObject? {
         if (raw.length > MAX_RESPONSE_BYTES) return null
         if (contentType.contains("text/event-stream", ignoreCase = true)) {
             return raw.lineSequence()
@@ -416,9 +426,11 @@ class RemoteMcpManager(
                 .map { it.removePrefix("data:").trim() }
                 .filter { it.isNotEmpty() && it != "[DONE]" }
                 .mapNotNull { line -> runCatching { json.parseToJsonElement(line).jsonObject }.getOrNull() }
-                .lastOrNull()
+                .lastOrNull { isValidMcpRpcResponse(it, expectedId) }
         }
-        return runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull()
+        return runCatching { json.parseToJsonElement(raw).jsonObject }
+            .getOrNull()
+            ?.takeIf { isValidMcpRpcResponse(it, expectedId) }
     }
 
     private data class McpSession(val sessionId: String?, val protocolVersion: String)
