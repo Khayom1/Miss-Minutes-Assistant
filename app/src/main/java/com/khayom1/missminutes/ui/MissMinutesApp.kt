@@ -93,6 +93,7 @@ import com.khayom1.missminutes.mcp.McpServerConfig
 import com.khayom1.missminutes.mcp.McpServerHealth
 import com.khayom1.missminutes.mcp.RemoteMcpDiscovery
 import com.khayom1.missminutes.mcp.RemoteMcpManager
+import com.khayom1.missminutes.mcp.remoteMcpArgumentPreview
 import com.khayom1.missminutes.ai.AiProviderException
 import com.khayom1.missminutes.ai.AiRequest
 import com.khayom1.missminutes.ai.AiRole
@@ -1412,29 +1413,35 @@ fun MissMinutesApp(
                             executor = AiToolExecutor { call ->
                                 val remoteTool = selectedRemoteMcpTools.firstOrNull { it.callName == call.name }
                                 if (remoteTool != null) {
-                                    val approved = if (remoteTool.requiresConfirmation &&
-                                        requestGeneration == conversationGeneration
-                                    ) {
-                                        toolApprovalGate.awaitApproval(
-                                            AiToolApprovalPrompt(
-                                                toolName = sanitizeApprovalDisplayText(remoteTool.sourceName, 64),
-                                                pluginName = sanitizeApprovalDisplayText(
-                                                    "MCP · " + remoteTool.serverName,
-                                                    128
+                                    val safePreview = remoteMcpArgumentPreview(call.arguments, remoteTool.inputSchema)
+                                    val approved = when {
+                                        safePreview == null -> false
+                                        remoteTool.requiresConfirmation &&
+                                            requestGeneration == conversationGeneration -> {
+                                            toolApprovalGate.awaitApproval(
+                                                AiToolApprovalPrompt(
+                                                    toolName = sanitizeApprovalDisplayText(remoteTool.sourceName, 64),
+                                                    pluginName = sanitizeApprovalDisplayText(
+                                                        "MCP · " + remoteTool.serverName,
+                                                        128
+                                                    ),
+                                                    description = sanitizeApprovalDisplayText(remoteTool.description, 512),
+                                                    argumentPreview = safePreview
                                                 ),
-                                                description = sanitizeApprovalDisplayText(remoteTool.description, 512),
-                                                argumentPreview = sanitizeApprovalDisplayText(call.arguments, 1_000)
-                                            ),
-                                            isCurrent = { requestGeneration == conversationGeneration }
-                                        ) && requestGeneration == conversationGeneration
-                                    } else {
-                                        !remoteTool.requiresConfirmation
+                                                isCurrent = { requestGeneration == conversationGeneration }
+                                            ) && requestGeneration == conversationGeneration
+                                        }
+                                        remoteTool.requiresConfirmation -> false
+                                        else -> true
                                     }
-                                    val resultText = if (!approved && remoteTool.requiresConfirmation) {
-                                        "USER_DECLINED: The remote action was not executed."
-                                    } else {
-                                        runCatching { remoteMcpManager.call(remoteTool, call.arguments) }
-                                            .getOrElse { "MCP_CALL_FAILED: The remote tool could not be completed safely." }
+                                    val resultText = when {
+                                        safePreview == null ->
+                                            "INVALID_ARGUMENTS: Remote MCP arguments do not match a safe preview schema."
+                                        !approved && remoteTool.requiresConfirmation ->
+                                            "USER_DECLINED: The remote action was not executed."
+                                        else ->
+                                            runCatching { remoteMcpManager.call(remoteTool, call.arguments) }
+                                                .getOrElse { "MCP_CALL_FAILED: The remote tool could not be completed safely." }
                                     }
                                     AiToolExecutionResult(resultText)
                                 } else {
