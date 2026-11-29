@@ -62,7 +62,7 @@ class RemoteMcpPolicyTest {
             schema
         )
         assertEquals(
-            listOf('repository: "Khayom1/Miss-Minutes-Assistant"', "token: [redacted]"),
+            listOf("repository: \"Khayom1/Miss-Minutes-Assistant\"", "token: [redacted]"),
             preview
         )
         assertFalse(preview.orEmpty().joinToString().contains("very-secret-token"))
