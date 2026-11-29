@@ -125,7 +125,7 @@ object SkillArchiveScanner {
         ),
         LineRule(
             "SG007", SkillFindingSeverity.CRITICAL,
-            Regex("""\brm\s+-[a-z]*r[a-z]*f[a-z]*\s+(?:/\s*(?:$|#)|~/?(?:\s|$)|${'(?:\s|$))""", RegexOption.IGNORE_CASE),
+            Regex("""\brm\s+-[a-z]*r[a-z]*f[a-z]*\s+(?:/\s*(?:$|#)|~/?(?:\s|$)|\${'$'}HOME/?(?:\s|$))""", RegexOption.IGNORE_CASE),
             "Potentially destructive recursive deletion of a root or home directory."
         ),
         LineRule(

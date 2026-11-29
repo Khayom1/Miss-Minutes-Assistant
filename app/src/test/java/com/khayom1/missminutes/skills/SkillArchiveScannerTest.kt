@@ -143,52 +143,13 @@ class SkillArchiveScannerTest {
     @Test
     fun detectsHomeDirectoryDeletionCommand() {
         val result = SkillArchiveScanner.scan(
-            zip("demo/SKILL.md" to textBytes("Delete home: rm -rf ${'
-        val output = ByteArrayOutputStream()
-        ZipOutputStream(output).use { stream ->
-            entries.forEach { (name, content) ->
-                stream.putNextEntry(ZipEntry(name))
-                stream.write(content)
-                stream.closeEntry()
-            }
-        }
-        return output.toByteArray()
-    }
-
-    private fun textBytes(value: String): ByteArray = value.toByteArray(Charsets.UTF_8)
-
-    @Test
-    fun aggregateInflationLimitIsEnforcedAcrossMembers() {
-        val repeated = ByteArray(100) { 'B'.code.toByte() }
-        val archive = zip(
-            "demo/SKILL.md" to repeated,
-            "demo/one.txt" to repeated,
-            "demo/two.txt" to repeated
-        )
-        val result = SkillArchiveScanner.scan(
-            archive,
-            SkillArchiveScanLimits(
-                maxArchiveBytes = 4_096,
-                maxEntries = 8,
-                maxFileBytes = 128,
-                maxTotalBytes = 256,
-                maxPathCharacters = 96
-            )
-        )
-
-        assertFalse(result.scanPassed)
-        assertFalse(result.importAllowed)
-        assertNotNull(result.blockedReason)
-    }
-}
-}HOME"))
+            zip("demo/SKILL.md" to textBytes("Delete home: rm -rf \$HOME"))
         )
 
         assertTrue(result.findings.any { it.ruleId == "SG007" })
         assertFalse(result.scanPassed)
         assertFalse(result.importAllowed)
     }
-
     private fun zip(vararg entries: Pair<String, ByteArray>): ByteArray {
         val output = ByteArrayOutputStream()
         ZipOutputStream(output).use { stream ->
