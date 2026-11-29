@@ -1,6 +1,10 @@
 package com.khayom1.missminutes.a2a
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -294,6 +298,22 @@ class RemoteA2aClientTest {
         release.countDown()
         job.join()
         assertTrue(job.isCancelled)
+    }
+
+    @Test
+    fun responseTextTraversalIsBoundedByDepthAndPartCount() {
+        var nested: JsonElement = Json.parseToJsonElement("""{"parts":[{"text":"too deep"}]}""")
+        repeat(12) { nested = JsonObject(mapOf("message" to nested)) }
+        assertTrue(extractA2aText(nested).isEmpty())
+
+        val manyParts = JsonObject(
+            mapOf(
+                "parts" to JsonArray(
+                    (1..100).map { JsonObject(mapOf("text" to JsonPrimitive("part-$it"))) }
+                )
+            )
+        )
+        assertEquals(64, extractA2aText(manyParts).size)
     }
 
     @Test

@@ -23,6 +23,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import java.io.IOException
 import java.net.URI
+import java.util.ArrayDeque
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import java.util.UUID
@@ -368,20 +369,53 @@ internal fun requireA2aApproval(userApproved: Boolean) {
 private fun stringValue(element: JsonElement?): String? =
     (element as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
 
-private fun extractA2aText(element: JsonElement?): List<String> = when (element) {
-    is JsonObject -> {
-        val direct = (element["parts"] as? JsonArray).orEmpty().mapNotNull { part ->
-            stringValue((part as? JsonObject)?.get("text"))
-                ?.takeIf { it.isNotBlank() }
+internal fun extractA2aText(element: JsonElement?): List<String> {
+    if (element == null) return emptyList()
+    val pending = ArrayDeque<Pair<JsonElement, Int>>()
+    pending.addLast(element to 0)
+    var scheduled = 1
+    val output = mutableListOf<String>()
+
+    fun enqueue(child: JsonElement, depth: Int) {
+        if (depth <= MAX_A2A_RESULT_DEPTH && scheduled < MAX_A2A_RESULT_NODES) {
+            pending.addLast(child to depth)
+            scheduled++
         }
-        direct +
-            extractA2aText(element["message"]) +
-            extractA2aText(element["status"]) +
-            extractA2aText(element["artifacts"])
     }
-    is JsonArray -> element.flatMap(::extractA2aText)
-    else -> emptyList()
+
+    while (pending.isNotEmpty() && output.size < MAX_A2A_RESULT_PARTS) {
+        val (current, depth) = pending.removeFirst()
+        when (current) {
+            is JsonObject -> {
+                (current["parts"] as? JsonArray).orEmpty().forEach { part ->
+                    if (output.size >= MAX_A2A_RESULT_PARTS) return@forEach
+                    val value = stringValue((part as? JsonObject)?.get("text"))
+                        ?.takeIf { it.isNotBlank() }
+                    if (value != null) output += value.take(MAX_A2A_TEXT_PART_CHARS)
+                }
+                if (depth < MAX_A2A_RESULT_DEPTH) {
+                    listOf("message", "status", "artifacts").forEach { key ->
+                        current[key]?.let { enqueue(it, depth + 1) }
+                    }
+                }
+            }
+            is JsonArray -> {
+                if (depth < MAX_A2A_RESULT_DEPTH) {
+                    for (child in current) {
+                        if (scheduled >= MAX_A2A_RESULT_NODES) break
+                        enqueue(child, depth + 1)
+                    }
+                }
+            }
+            else -> Unit
+        }
+    }
+    return output
 }
 
 private const val MAX_CARD_INTERFACES = 8
 private const val MAX_CARD_SKILLS = 32
+private const val MAX_A2A_RESULT_NODES = 256
+private const val MAX_A2A_RESULT_DEPTH = 8
+private const val MAX_A2A_RESULT_PARTS = 64
+private const val MAX_A2A_TEXT_PART_CHARS = 5_000

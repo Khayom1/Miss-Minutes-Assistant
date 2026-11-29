@@ -327,11 +327,11 @@ class AccessibilityAutomationService : AccessibilityService() {
         fun isConnected(): Boolean = connectedService != null
 
         fun currentForegroundPackage(): String? {
-            val result = invokeService { service ->
+            val result = invokeService(action = { service ->
                 val packageName = service.activeRoot()?.packageName?.toString().orEmpty()
                 if (packageName.isBlank()) failure("No foreground package is available.")
                 else success(packageName)
-            }
+            })
             return result.takeIf { it.startsWith("OK:") }?.removePrefix("OK:")?.trim()
         }
 
@@ -353,7 +353,7 @@ class AccessibilityAutomationService : AccessibilityService() {
             }
         }
 
-        fun inspectScreen(): String = invokeService { it.inspectActiveWindow() }
+        fun inspectScreen(): String = invokeService(action = { it.inspectActiveWindow() })
 
         fun clickText(text: String, allowDangerousAction: Boolean = false): String =
             invokeVerifiedAction { it.clickVisibleText(text, allowDangerousAction) }
@@ -437,7 +437,7 @@ class AccessibilityAutomationService : AccessibilityService() {
             }
             if (!mainHandler.postDelayed(poll, minOf(SCREEN_VERIFY_POLL_INTERVAL_MS, timeoutMillis))) return null
             val completed = try {
-                finished.await(timeoutMillis + 100L, TimeUnit.MILLISECONDS)
+                finished.await(timeoutMillis, TimeUnit.MILLISECONDS)
             } catch (_: InterruptedException) {
                 mainHandler.removeCallbacks(poll)
                 Thread.currentThread().interrupt()

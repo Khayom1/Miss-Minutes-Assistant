@@ -9,7 +9,10 @@
 
 This work keeps one Android application/APK and the existing shared agent/tool execution loop. It does not introduce a second assistant runtime, launcher, or application identity.
 
-The last completed exact-head run before this integration batch was commit `6272a0a2df096a09a964348659efe3c1cf559a75`, workflow run [46285663486](https://github.com/Khayom1/Miss-Minutes-Assistant/actions/runs/46285663486). That run completed with **failure**: 235 JVM tests ran and one test failed because the nested schema JSON fixture in `RemoteMcpPolicyTest.remoteMcpApprovalPreviewRedactsSecretsInsideNestedObjectsAndArrays` was malformed. The failure was reported at line 84 as `JsonDecodingException`. The fixture has been corrected in this branch batch. Because the run failed before release-evidence upload, it published no APK/checksum artifact.
+Two completed exact-head runs are relevant to the current source state:
+
+- Parent commit `6272a0a2df096a09a964348659efe3c1cf559a75`, workflow [46285663486](https://github.com/Khayom1/Miss-Minutes-Assistant/actions/runs/46285663486), ran 235 JVM tests and failed one nested MCP-preview test because its JSON fixture was malformed (`JsonDecodingException`, test line 84). That fixture was corrected in commit `b8b83fed8a2014d743241bfbca21e04ab5121482`.
+- Commit `b8b83fed8a2014d743241bfbca21e04ab5121482`, workflow [46292542513](https://github.com/Khayom1/Miss-Minutes-Assistant/actions/runs/46292542513), failed during Kotlin compilation. The two `invokeService` call sites used trailing lambdas even though the final parameter is the timeout `Long`; the scanner's raw Kotlin string also interpolated `$HOME` instead of matching a literal shell variable. This commit names the `action` argument explicitly, emits a literal dollar sign, adds a regression test for `rm -rf $HOME`, bounds A2A result-text traversal, and removes the post-verification wait grace so polling stays inside its supplied budget. No JVM tests, lint, dependency/security scan, API 34 instrumentation or APK evidence ran on `b8b83fed`; that run published no APK/checksum artifact. The new commit must be validated independently at its exact head.
 
 The workflow uses `concurrency.cancel-in-progress: true` for a ref. Do not push another commit to this branch while its exact-head CI run is active; doing so cancels the validation and can prevent the APK/checksum artifact from being uploaded. Every branch update must be validated as one exact head.
 
@@ -70,7 +73,7 @@ A bounded protocol client now exists under `app/src/main/java/com/khayom1/missmi
 - Supports the card's direct `url` or a bounded JSON-RPC `supportedInterfaces` entry.
 - Requires the invocation endpoint to remain on the configured origin.
 - Allows HTTPS or loopback HTTP only; redirects and automatic retries are disabled.
-- Bounds Agent Card, message, skill-list and response sizes.
+- Bounds Agent Card, message, skill-list and response sizes; remote text extraction is iterative and capped at 256 visited JSON nodes, depth 8 and 64 text parts.
 - Uses cancellable OkHttp calls with a 12-second call timeout; coroutine cancellation cancels the underlying HTTP call.
 - Requires an explicit approval argument before `message/send`.
 - Treats network loss, HTTP 404/5xx and mismatched/unreadable responses as potentially uncertain; it does not retry.
@@ -100,7 +103,7 @@ No third-party repository was bulk-merged. No GPL-3.0 MD3-Agent implementation w
 - `PluginRegistryTest`: optimistic handler booleans cannot turn observed/unverified action statuses into success.
 - `ScreenActionVerificationTest`: screen classification and verification-budget/plugin-timeout relationship.
 - `SkillArchiveScannerTest`: safe archive, path traversal, bounded inflation, prompt injection, hidden Unicode, secrets, dangerous commands, unsupported binary files and malformed/oversized archives.
-- `RemoteA2aClientTest`: endpoint policy, well-known path, same-origin card validation, JSON-RPC request/response validation, approval, bounded dispatch, redirect rejection, cancellation and ambiguous-outcome/no-retry behavior.
+- `RemoteA2aClientTest`: endpoint policy, well-known path, same-origin card validation, JSON-RPC request/response validation, approval, bounded dispatch and text traversal, redirect rejection, cancellation and ambiguous-outcome/no-retry behavior.
 
 These tests are source changes, not evidence that the new exact-head CI has passed. They still require execution by the workflow.
 
@@ -125,7 +128,7 @@ The workflow's release-evidence artifact contains the debug APK, unsigned releas
 - A2A discovery and invocation are not connected to Settings or the shared AI tool catalog. Task polling, subscriptions, push updates, persistent agent configuration and remote failure recovery remain unimplemented.
 - Screen automation still depends on accessibility nodes exposed by the foreground app. Canvas/custom-rendered controls, stale-target re-resolution across multi-step plans, scroll continuation and full recovery from external app interruptions need more implementation and device testing.
 - Voice full-duplex streaming, VAD/AEC and the licensed rigged Miss Minutes 3D avatar are not completed by this integration batch.
-- The ZIP reader currently relies on Java `ZipInputStream`, which does not expose Unix central-directory symlink attributes. This is an additional reason skill import remains disabled until a future importer adds explicit symlink-metadata rejection or a central-directory validator.
+- The ZIP reader currently relies on Java `ZipInputStream`, which does not expose Unix central-directory symlink attributes. The Kotlin scanner also implements a focused SkillGuard-style rule subset rather than the upstream scanner's encoded-payload/dataflow analysis. These are additional reasons skill import remains disabled until a future importer adds explicit symlink-metadata rejection or a central-directory validator and the remaining rules are deliberately ported.
 - No physical Samsung Galaxy A35 install/acceptance test has been recorded for this PR.
 - Android Keystore ciphertext from the pre-AAD format may require token re-entry as described above.
 
