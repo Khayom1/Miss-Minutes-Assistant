@@ -320,6 +320,7 @@ class AccessibilityAutomationService : AccessibilityService() {
         private const val SCREEN_VERIFY_WINDOW_MS = 750L
         private const val SCREEN_VERIFY_POLL_INTERVAL_MS = 150L
         private val mainHandler = Handler(Looper.getMainLooper())
+        private val repeatActionGuard = AccessibilityActionRepeatGuard()
 
         @Volatile
         private var connectedService: AccessibilityAutomationService? = null
@@ -356,15 +357,21 @@ class AccessibilityAutomationService : AccessibilityService() {
         fun inspectScreen(): String = invokeService(action = { it.inspectActiveWindow() })
 
         fun clickText(text: String, allowDangerousAction: Boolean = false): String =
-            invokeVerifiedAction { it.clickVisibleText(text, allowDangerousAction) }
+            invokeVerifiedAction(actionFingerprint("click_text", text.trim().lowercase(), allowDangerousAction.toString())) {
+                it.clickVisibleText(text, allowDangerousAction)
+            }
 
         fun typeText(text: String, target: String?): String =
-            invokeVerifiedAction { it.enterText(text, target) }
+            invokeVerifiedAction(actionFingerprint("type_text", target.orEmpty().trim().lowercase(), text)) {
+                it.enterText(text, target)
+            }
 
         fun scrollScreen(direction: String): String =
-            invokeVerifiedAction { it.scrollVisibleContent(direction) }
+            invokeVerifiedAction(actionFingerprint("scroll_screen", direction.trim().lowercase())) {
+                it.scrollVisibleContent(direction)
+            }
 
-        fun pressBack(): String = invokeVerifiedAction { service ->
+        fun pressBack(): String = invokeVerifiedAction(actionFingerprint("press_back")) { service ->
             if (service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)) success("Pressed Back.")
             else failure("Android did not accept the Back action.")
         }
@@ -373,9 +380,15 @@ class AccessibilityAutomationService : AccessibilityService() {
          * A successful AccessibilityNodeInfo action is not proof that the app reached the requested state.
          * Compare bounded screen snapshots and report only an observed UI response, never business success.
          */
-        private fun invokeVerifiedAction(action: (AccessibilityAutomationService) -> String): String {
+        private fun invokeVerifiedAction(
+            actionKey: String,
+            action: (AccessibilityAutomationService) -> String
+        ): String {
             if (Looper.myLooper() == Looper.getMainLooper()) {
                 return unverified("GUI actions must run on a worker thread so screen verification never blocks the main thread.")
+            }
+            if (repeatActionGuard.shouldBlock(actionKey)) {
+                return unverified("The same GUI action was attempted twice without a visible screen change. It was blocked to prevent a retry loop; inspect the screen before trying another action.")
             }
             val startedAt = SystemClock.uptimeMillis()
             val beforeResponse = invokeService(
@@ -392,17 +405,26 @@ class AccessibilityAutomationService : AccessibilityService() {
                 action = action,
                 timeoutMillis = ACTION_PHASE_TIMEOUT_MS
             )
-            if (actionResult.startsWith("UNVERIFIED:")) return actionResult
+            if (actionResult.startsWith("UNVERIFIED:")) {
+                repeatActionGuard.record(actionKey, visibleChange = false)
+                return actionResult
+            }
             if (!actionResult.startsWith("OK:")) return actionResult
 
             val elapsed = SystemClock.uptimeMillis() - startedAt
             val remaining = ACTION_VERIFICATION_BUDGET_MS - elapsed
             if (remaining <= 0L) {
+                repeatActionGuard.record(actionKey, visibleChange = false)
                 return unverified("Android accepted the action, but the verification budget expired. Inspect the screen before retrying.")
             }
             val after = awaitScreenFingerprint(before, minOf(SCREEN_VERIFY_WINDOW_MS, remaining))
+            val verification = classifyScreenActionVerification(before, after)
+            repeatActionGuard.record(
+                actionKey,
+                visibleChange = verification == ScreenActionVerification.VISIBLE_CHANGE
+            )
             val summary = actionResult.removePrefix("OK:").trim()
-            return when (classifyScreenActionVerification(before, after)) {
+            return when (verification) {
                 ScreenActionVerification.VISIBLE_CHANGE -> observed(
                     "$summary A visible screen change was observed; the requested business outcome is not independently verified."
                 )
@@ -498,6 +520,18 @@ class AccessibilityAutomationService : AccessibilityService() {
                     ?: unverified("The accessibility action started but did not finish before the timeout. Its outcome is uncertain; inspect the screen before retrying.")
             }
             return result.get() ?: failure("The accessibility action returned no result.")
+        }
+
+        private fun actionFingerprint(action: String, vararg arguments: String): String {
+            val payload = (listOf(action) + arguments).joinToString("\u0000")
+            val digest = MessageDigest.getInstance("SHA-256").digest(payload.toByteArray(Charsets.UTF_8))
+            return buildString(digest.size * 2) {
+                digest.forEach { byte ->
+                    val value = byte.toInt() and 0xff
+                    append(HEX_DIGITS[value ushr 4])
+                    append(HEX_DIGITS[value and 0x0f])
+                }
+            }
         }
 
         private fun success(message: String): String = "OK: " + message
