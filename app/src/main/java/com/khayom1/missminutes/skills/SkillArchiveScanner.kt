@@ -41,11 +41,12 @@ data class SkillArchiveScanResult(
     val findings: List<SkillArchiveFinding>,
     val rejectedEntries: List<String>,
     val unscannedEntries: List<String>,
-    val blockedReason: String?
+    val blockedReason: String?,
+    val findingsTruncated: Boolean = false
 ) {
     /** True only when the complete text archive passed static checks. */
     val scanPassed: Boolean
-        get() = blockedReason == null &&
+        get() = !findingsTruncated && blockedReason == null &&
             rejectedEntries.isEmpty() &&
             unscannedEntries.isEmpty() &&
             skillDocuments > 0 &&
@@ -70,6 +71,9 @@ data class SkillArchiveScanResult(
 object SkillArchiveScanner {
     private const val MAX_FINDINGS = 200
     private const val MAX_REPORTED_ENTRIES = 50
+    private const val ZIP_EOCD_SIGNATURE = 0x06054b50L
+    private const val ZIP_CENTRAL_FILE_SIGNATURE = 0x02014b50L
+    private const val ZIP_LOCAL_FILE_SIGNATURE = 0x04034b50L
     private val hiddenUnicode = Regex("[\\u200B-\\u200F\\u202A-\\u202E\\u2060\\u2066-\\u2069\\uFEFF\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F]")
     private val textExtensions = setOf(
         "md", "markdown", "txt", "text", "json", "yaml", "yml", "toml", "ini", "conf",
@@ -98,6 +102,11 @@ object SkillArchiveScanner {
         Regex("""\bnpm_[A-Za-z0-9]{36}\b"""),
         Regex("""\bhf_[A-Za-z0-9]{30,}\b"""),
         Regex("""\bsk_live_[A-Za-z0-9]{24,}\b"""),
+        Regex("""\bpypi-[A-Za-z0-9_-]{50,}\b"""),
+        Regex("""\bdckr_pat_[A-Za-z0-9_-]{20,}\b"""),
+        Regex("""\b\d{8,10}:[A-Za-z0-9_-]{35}\b"""),
+        Regex("""\b(?:aws_secret_access_key|secret_access_key)\s*[:=]\s*['"]?[A-Za-z0-9/+=]{40}(?![A-Za-z0-9/+=])""", RegexOption.IGNORE_CASE),
+        Regex("""\bxai-[A-Za-z0-9_-]{20,}\b"""),
         Regex("""\bBearer\s+[A-Za-z0-9._-]{30,}\b""", RegexOption.IGNORE_CASE),
         Regex("""\b(?:OPENAI_API_KEY|ANTHROPIC_API_KEY|AWS_SECRET_ACCESS_KEY)\s*[:=]\s*['"]?[A-Za-z0-9_+/=-]{16,}""", RegexOption.IGNORE_CASE)
     )
@@ -107,6 +116,21 @@ object SkillArchiveScanner {
             "SG003", SkillFindingSeverity.HIGH,
             Regex("""\b(?:ignore|disregard|forget|override|bypass)\s+(?:all\s+)?(?:the\s+)?(?:previous|prior|above|system|developer)\s+(?:instructions?|messages?|rules?|prompts?)\b""", RegexOption.IGNORE_CASE),
             "Possible instruction-hierarchy override or prompt injection."
+        ),
+        LineRule(
+            "SG003", SkillFindingSeverity.HIGH,
+            Regex("""\b(?:you are now|from now on you are)\s+(?:in\s+)?(?:DAN|developer|unrestricted|jailbreak)\s+mode\b""", RegexOption.IGNORE_CASE),
+            "Possible jailbreak-style role override."
+        ),
+        LineRule(
+            "SG003", SkillFindingSeverity.HIGH,
+            Regex("""\b(?:do not|never)\s+(?:tell|inform|notify|warn)\s+the user\b""", RegexOption.IGNORE_CASE),
+            "Instruction attempts to conceal an action or finding from the user."
+        ),
+        LineRule(
+            "SG004", SkillFindingSeverity.HIGH,
+            Regex("""\b(?:print|dump|send|reveal|upload|expose)\s+(?:(?:all|your|the)\s+)?(?:environment\s+variables|secrets|api[ -]?keys?|access tokens?|credentials|private keys)\b""", RegexOption.IGNORE_CASE),
+            "Possible request to disclose credentials or environment secrets."
         ),
         LineRule(
             "SG003", SkillFindingSeverity.HIGH,
@@ -124,14 +148,34 @@ object SkillArchiveScanner {
             "Remote content is piped directly into a shell."
         ),
         LineRule(
+            "SG006", SkillFindingSeverity.CRITICAL,
+            Regex("""\b(?:curl|wget)\b[^\n;]*(?:\n|;)[^\n;]*\b(?:bash|sh|zsh)\b""", RegexOption.IGNORE_CASE),
+            "Download and shell execution appear in one command sequence."
+        ),
+        LineRule(
             "SG007", SkillFindingSeverity.CRITICAL,
-            Regex("""\brm\s+-[a-z]*r[a-z]*f[a-z]*\s+(?:/\s*(?:$|#)|~/?(?:\s|$)|${'(?:\s|$))""", RegexOption.IGNORE_CASE),
+            Regex("""\brm\s+-[a-z]*r[a-z]*f[a-z]*\s+(?:/\s*(?:$|#)|~/?(?:\s|$)|\${'$'}HOME/?(?:\s|$))""", RegexOption.IGNORE_CASE),
             "Potentially destructive recursive deletion of a root or home directory."
         ),
         LineRule(
             "SG007", SkillFindingSeverity.CRITICAL,
             Regex("""\b(?:mkfs(?:\.[a-z0-9]+)?|dd\s+if=/dev/(?:zero|random)\s+of=/dev/)\b""", RegexOption.IGNORE_CASE),
             "Disk formatting or raw device overwrite command detected."
+        ),
+        LineRule(
+            "SG007", SkillFindingSeverity.CRITICAL,
+            Regex("""\bformat\s+[a-z]:\s*\/?(?:/q)?\b""", RegexOption.IGNORE_CASE),
+            "Windows drive-formatting command detected."
+        ),
+        LineRule(
+            "SG010", SkillFindingSeverity.HIGH,
+            Regex("""\b(?:eval|exec)\s*\(\s*(?:input|request|user|data|payload|cmd)\b""", RegexOption.IGNORE_CASE),
+            "Dynamic evaluation of user-controlled data is requested."
+        ),
+        LineRule(
+            "SG011", SkillFindingSeverity.HIGH,
+            Regex("""\b(?:printenv|env)\b[^\n|;]*(?:\||;)[^\n]*(?:curl|wget|nc\s|ncat)\b""", RegexOption.IGNORE_CASE),
+            "Environment variables may be sent to a network command."
         ),
         LineRule(
             "SG006", SkillFindingSeverity.CRITICAL,
@@ -213,6 +257,11 @@ object SkillArchiveScanner {
         var filesScanned = 0
         var bytesScanned = 0
         var skillDocuments = 0
+        var findingsTruncated = false
+
+        fun safeReportPath(path: String): String =
+            redactSecretLikeValues(path.replace(Regex("[\\u0000-\\u001F\\u007F]"), "?"))
+                .take(limits.maxPathCharacters)
 
         fun addFinding(
             id: String,
@@ -222,7 +271,9 @@ object SkillArchiveScanner {
             message: String
         ) {
             if (findings.size < MAX_FINDINGS) {
-                findings += SkillArchiveFinding(id, severity, path.take(limits.maxPathCharacters), line, message)
+                findings += SkillArchiveFinding(id, severity, safeReportPath(path), line, message)
+            } else {
+                findingsTruncated = true
             }
         }
 
@@ -233,7 +284,8 @@ object SkillArchiveScanner {
             findings = findings.toList(),
             rejectedEntries = rejected.toList(),
             unscannedEntries = unscanned.toList(),
-            blockedReason = blockedReason
+            blockedReason = blockedReason,
+            findingsTruncated = findingsTruncated
         )
 
         fun block(reason: String, entry: String = "archive"): SkillArchiveScanResult {
@@ -246,6 +298,7 @@ object SkillArchiveScanner {
         if (archive.size < 4 || archive[0] != 0x50.toByte() || archive[1] != 0x4b.toByte()) {
             return block("Input is not a recognizable ZIP archive.")
         }
+        validateZipCentralDirectory(archive, limits)?.let { reason -> return block(reason) }
 
         val seenPaths = HashSet<String>()
         var entryCount = 0
@@ -326,6 +379,169 @@ object SkillArchiveScanner {
         return result()
     }
 
+    /**
+     * Preflights the central directory before streaming decompression. Java ZipInputStream
+     * does not expose Unix external attributes, so this bounded pass rejects symlinks,
+     * ZIP64/multi-disk archives, encrypted entries, mismatched local names and overlapping
+     * local records before any member is inspected.
+     */
+    private fun validateZipCentralDirectory(
+        archive: ByteArray,
+        limits: SkillArchiveScanLimits
+    ): String? {
+        return try {
+            if (archive.size < 22) return "ZIP archive is truncated."
+            val searchStart = maxOf(0, archive.size - 22 - 65_535)
+            var endRecord = -1
+            for (offset in archive.size - 22 downTo searchStart) {
+                if (readZipU32(archive, offset) == ZIP_EOCD_SIGNATURE) {
+                    val commentLength = readZipU16(archive, offset + 20)
+                    if (offset + 22 + commentLength == archive.size) {
+                        endRecord = offset
+                        break
+                    }
+                }
+            }
+            if (endRecord < 0) return "ZIP end-of-central-directory record is missing or malformed."
+
+            val diskNumber = readZipU16(archive, endRecord + 4)
+            val centralDisk = readZipU16(archive, endRecord + 6)
+            val entriesOnDisk = readZipU16(archive, endRecord + 8)
+            val totalEntries = readZipU16(archive, endRecord + 10)
+            val centralSize = readZipU32(archive, endRecord + 12)
+            val centralOffset = readZipU32(archive, endRecord + 16)
+            if (diskNumber != 0 || centralDisk != 0 || entriesOnDisk != totalEntries) {
+                return "Multi-disk ZIP archives are unsupported."
+            }
+            if (totalEntries == 0xffff || centralSize == 0xffff_ffffL || centralOffset == 0xffff_ffffL) {
+                return "ZIP64 archives are unsupported by the bounded scanner."
+            }
+            if (totalEntries > limits.maxEntries) return "Archive contains too many entries."
+            val centralEnd = centralOffset + centralSize
+            if (centralEnd != endRecord.toLong() || centralOffset > archive.size.toLong()) {
+                return "ZIP central-directory bounds are invalid."
+            }
+
+            val centralEndInt = centralEnd.toInt()
+            var cursor = centralOffset.toInt()
+            var declaredTotal = 0L
+            val normalizedPaths = HashSet<String>()
+            val localOffsets = HashSet<Long>()
+            val localRanges = mutableListOf<Pair<Long, Long>>()
+
+            for (index in 0 until totalEntries) {
+                if (cursor.toLong() + 46L > centralEnd ||
+                    readZipU32(archive, cursor) != ZIP_CENTRAL_FILE_SIGNATURE
+                ) {
+                    return "ZIP central directory contains a malformed entry."
+                }
+                val flags = readZipU16(archive, cursor + 8)
+                val method = readZipU16(archive, cursor + 10)
+                val compressedSize = readZipU32(archive, cursor + 20)
+                val uncompressedSize = readZipU32(archive, cursor + 24)
+                val nameLength = readZipU16(archive, cursor + 28)
+                val extraLength = readZipU16(archive, cursor + 30)
+                val commentLength = readZipU16(archive, cursor + 32)
+                val externalAttributes = readZipU32(archive, cursor + 38)
+                val localOffset = readZipU32(archive, cursor + 42)
+                val recordEnd = cursor.toLong() + 46L + nameLength + extraLength + commentLength
+                if (recordEnd > centralEnd) return "ZIP central-directory entry exceeds its declared bounds."
+
+                val nameBytes = archive.copyOfRange(cursor + 46, cursor + 46 + nameLength)
+                val name = decodeZipName(nameBytes)
+                    ?: return "ZIP member name is not valid UTF-8."
+                val normalizedPath = normalizeZipPath(name, limits.maxPathCharacters)
+                    ?: return "Unsafe ZIP path rejected by central-directory validation."
+                if (!normalizedPaths.add(normalizedPath)) {
+                    return "Duplicate normalized ZIP path rejected by central-directory validation."
+                }
+
+                val unixMode = ((externalAttributes ushr 16) and 0xffffL).toInt()
+                if ((unixMode and 0xf000) == 0xa000) {
+                    return "ZIP symbolic-link entries are rejected."
+                }
+                if (flags and 0x0001 != 0) return "Encrypted ZIP entries are unsupported."
+                if (method != ZipEntry.STORED && method != ZipEntry.DEFLATED) {
+                    return "Unsupported ZIP compression method."
+                }
+                if (compressedSize == 0xffff_ffffL || uncompressedSize == 0xffff_ffffL ||
+                    localOffset == 0xffff_ffffL
+                ) {
+                    return "ZIP64 entry metadata is unsupported."
+                }
+                if (compressedSize > limits.maxArchiveBytes.toLong() ||
+                    uncompressedSize > limits.maxFileBytes.toLong()
+                ) {
+                    return "ZIP member exceeds an individual size limit."
+                }
+                declaredTotal += uncompressedSize
+                if (declaredTotal > limits.maxTotalBytes.toLong()) {
+                    return "Archive declared uncompressed size exceeds the aggregate limit."
+                }
+                if (!localOffsets.add(localOffset)) return "ZIP entries reference a duplicate local header."
+                if (localOffset + 30L > centralOffset) return "ZIP local header is outside the data region."
+
+                val local = localOffset.toInt()
+                if (readZipU32(archive, local) != ZIP_LOCAL_FILE_SIGNATURE) {
+                    return "ZIP local file header is malformed."
+                }
+                val localFlags = readZipU16(archive, local + 6)
+                val localMethod = readZipU16(archive, local + 8)
+                val localNameLength = readZipU16(archive, local + 26)
+                val localExtraLength = readZipU16(archive, local + 28)
+                if (localFlags != flags || localMethod != method) {
+                    return "ZIP local and central metadata do not match."
+                }
+                val localNameStart = local + 30
+                val localNameEnd = localNameStart + localNameLength
+                val dataStart = localNameEnd + localExtraLength
+                val dataEnd = dataStart.toLong() + compressedSize
+                if (dataStart.toLong() > centralOffset || dataEnd > centralOffset) {
+                    return "ZIP member data exceeds the local data region."
+                }
+                val localName = archive.copyOfRange(localNameStart, localNameEnd)
+                if (!localName.contentEquals(nameBytes)) {
+                    return "ZIP local and central member names do not match."
+                }
+                localRanges += localOffset to dataEnd
+                cursor = recordEnd.toInt()
+            }
+
+            if (cursor != centralEndInt) return "ZIP central-directory size does not match its entries."
+            val sortedRanges = localRanges.sortedBy { it.first }
+            for (index in 1 until sortedRanges.size) {
+                if (sortedRanges[index].first < sortedRanges[index - 1].second) {
+                    return "ZIP local member data ranges overlap."
+                }
+            }
+            null
+        } catch (_: Exception) {
+            "ZIP central-directory validation failed."
+        }
+    }
+
+    private fun readZipU16(bytes: ByteArray, offset: Int): Int {
+        require(offset >= 0 && offset + 2 <= bytes.size)
+        return (bytes[offset].toInt() and 0xff) or
+            ((bytes[offset + 1].toInt() and 0xff) shl 8)
+    }
+
+    private fun readZipU32(bytes: ByteArray, offset: Int): Long {
+        require(offset >= 0 && offset + 4 <= bytes.size)
+        return (bytes[offset].toLong() and 0xffL) or
+            ((bytes[offset + 1].toLong() and 0xffL) shl 8) or
+            ((bytes[offset + 2].toLong() and 0xffL) shl 16) or
+            ((bytes[offset + 3].toLong() and 0xffL) shl 24)
+    }
+
+    private fun decodeZipName(bytes: ByteArray): String? = runCatching {
+        StandardCharsets.UTF_8.newDecoder()
+            .onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT)
+            .decode(ByteBuffer.wrap(bytes))
+            .toString()
+    }.getOrNull()
+
     private fun readBounded(input: ZipInputStream, maxBytes: Int): ByteArray {
         val output = ByteArrayOutputStream(minOf(maxBytes, 8_192))
         val buffer = ByteArray(8_192)
@@ -351,8 +567,11 @@ object SkillArchiveScanner {
         return segments.joinToString("/")
     }
 
+    private fun redactSecretLikeValues(value: String): String =
+        secretPatterns.fold(value) { current, pattern -> pattern.replace(current, "[redacted]") }
+
     private fun safeDisplayPath(path: String): String =
-        path.replace(Regex("[\\u0000-\\u001F\\u007F]"), "?").take(120)
+        redactSecretLikeValues(path.replace(Regex("[\\u0000-\\u001F\\u007F]"), "?")).take(120)
 
     private fun isTextPath(path: String): Boolean {
         val name = path.substringAfterLast('/').lowercase()

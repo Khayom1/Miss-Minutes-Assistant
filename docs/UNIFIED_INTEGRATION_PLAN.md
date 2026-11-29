@@ -9,10 +9,13 @@
 
 This work keeps one Android application/APK and the existing shared agent/tool execution loop. It does not introduce a second assistant runtime, launcher, or application identity.
 
-Two completed exact-head runs are relevant to the current source state:
+Three completed exact-head runs describe the prior committed source state:
 
-- Parent commit `6272a0a2df096a09a964348659efe3c1cf559a75`, workflow [46285663486](https://github.com/Khayom1/Miss-Minutes-Assistant/actions/runs/46285663486), ran 235 JVM tests and failed one nested MCP-preview test because its JSON fixture was malformed (`JsonDecodingException`, test line 84). That fixture was corrected in commit `b8b83fed8a2014d743241bfbca21e04ab5121482`.
-- Commit `b8b83fed8a2014d743241bfbca21e04ab5121482`, workflow [46292542513](https://github.com/Khayom1/Miss-Minutes-Assistant/actions/runs/46292542513), failed during Kotlin compilation. The two `invokeService` call sites used trailing lambdas even though the final parameter is the timeout `Long`; the scanner's raw Kotlin string also interpolated `$HOME` instead of matching a literal shell variable. This commit names the `action` argument explicitly, emits a literal dollar sign, adds a regression test for `rm -rf $HOME`, bounds A2A result-text traversal, and removes the post-verification wait grace so polling stays inside its supplied budget. No JVM tests, lint, dependency/security scan, API 34 instrumentation or APK evidence ran on `b8b83fed`; that run published no APK/checksum artifact. The new commit must be validated independently at its exact head.
+- Commit `6272a0a2df096a09a964348659efe3c1cf559a75`, workflow [46285663486](https://github.com/Khayom1/Miss-Minutes-Assistant/actions/runs/46285663486), ran 235 JVM tests and failed one nested MCP-preview test because its JSON fixture was malformed (`JsonDecodingException`, test line 84).
+- Commit `b8b83fed8a2014d743241bfbca21e04ab5121482`, workflow [46292542513](https://github.com/Khayom1/Miss-Minutes-Assistant/actions/runs/46292542513), failed during Kotlin compilation. The two `invokeService` call sites used trailing lambdas although the final parameter is the timeout `Long`; the scanner's raw Kotlin string also interpolated `$HOME` instead of matching a literal shell variable. The subsequent `83ff8d0` commit named the `action` argument explicitly, bounded A2A result-text traversal and removed the post-verification wait grace.
+- Commit `83ff8d0805019ba0db92985fad11974885162f96`, workflow [46293537607](https://github.com/Khayom1/Miss-Minutes-Assistant/actions/runs/46293537607), completed with **failure** at `:app:compileDebugKotlin`. Kotlin reported an incorrect character literal and cascading syntax errors at `SkillArchiveScanner.kt:128`; the same malformed patch had also corrupted the home-directory regression test. The reachability analysis passed, but the debug build stopped before JVM tests, lint, OSV, API 34 instrumentation, checksum generation or release-evidence upload. No APK/checksum artifact exists for this head.
+
+The corrected literal-`$HOME` scanner/test patch was prepared on a non-PR scratch branch and is incorporated into this coherent source update. The new PR-head commit must be validated independently; no previous green or partial step is release evidence.
 
 The workflow uses `concurrency.cancel-in-progress: true` for a ref. Do not push another commit to this branch while its exact-head CI run is active; doing so cancels the validation and can prevent the APK/checksum artifact from being uploaded. Every branch update must be validated as one exact head.
 
@@ -57,7 +60,9 @@ It performs bounded in-memory ZIP inspection only:
 
 - Compressed archive size, entry count, path length, per-member uncompressed size and total uncompressed bytes are capped. The InputStream entry point limits compressed bytes before allocating the parser buffer.
 - Absolute paths, drive-prefixed paths, traversal segments, duplicate normalized paths and unsafe metadata paths are rejected.
-- Decompression is streamed into bounded buffers (4 MiB compressed archive, 128 entries, 256 KiB per member, 1 MiB total uncompressed); no archive member is extracted to disk.
+- A bounded central-directory preflight rejects ZIP64 and multi-disk archives, encrypted entries, Unix symlinks, malformed bounds, local/central name mismatches, duplicate normalized paths and overlapping local data ranges before streaming decompression.
+- Decompression is streamed into bounded buffers (4 MiB compressed archive, 128 entries, 256 KiB per member, 1 MiB total uncompressed); declared aggregate sizes and actual inflated bytes are both capped, and no archive member is extracted to disk.
+- Findings are capped at 200; reaching the cap marks the scan incomplete and makes `scanPassed` false rather than silently dropping later findings.
 - UTF-8 text is inspected for prompt-injection patterns, hidden/bidi Unicode and control characters, common credential/private-key patterns, dangerous download-to-shell commands, destructive disk/file commands, reverse-shell patterns, permission weakening and persistence mechanisms.
 - Findings report rule IDs, severity, path and line only; detected secret values are not copied into findings. A clean complete scan is exposed as `scanPassed`; `importAllowed` remains false in all cases because no reviewed importer/approval workflow exists.
 - Unsupported or binary members keep the scan incomplete and import blocked.
@@ -100,9 +105,9 @@ No third-party repository was bulk-merged. No GPL-3.0 MD3-Agent implementation w
 - `RemoteMcpPolicyTest`: valid nested schema, nested sensitive-field redaction and credential-shaped value redaction.
 - `RemoteMcpProtocolTest`: JSON-RPC envelope checks and classification of ambiguous MCP call outcomes. Existing `AiToolExecutionLoopTest` coverage verifies duplicate side-effect calls are rejected across rounds and new call IDs.
 - `AndroidMcpCredentialVaultTest` (API 34 instrumentation): ciphertext copied under a different server ID fails AES-GCM authentication.
-- `PluginRegistryTest`: optimistic handler booleans cannot turn observed/unverified action statuses into success.
+- `PluginRegistryTest`: optimistic handler booleans cannot turn observed/unverified action statuses into success, including a handler that incorrectly returns `success=true` with an `ACTION_OBSERVED` or `ACTION_UNVERIFIED` status.
 - `ScreenActionVerificationTest`: screen classification and verification-budget/plugin-timeout relationship.
-- `SkillArchiveScannerTest`: safe archive, path traversal, bounded inflation, prompt injection, hidden Unicode, secrets, dangerous commands, unsupported binary files and malformed/oversized archives.
+- `SkillArchiveScannerTest`: safe archive, central-directory symlink rejection, path traversal, bounded inflation, finding-cap fail-closed behavior, prompt injection, hidden Unicode, additional secret formats, dangerous commands, unsupported binary files and malformed/oversized archives.
 - `RemoteA2aClientTest`: endpoint policy, well-known path, same-origin card validation, JSON-RPC request/response validation, approval, bounded dispatch and text traversal, redirect rejection, cancellation and ambiguous-outcome/no-retry behavior.
 
 These tests are source changes, not evidence that the new exact-head CI has passed. They still require execution by the workflow.
@@ -128,7 +133,7 @@ The workflow's release-evidence artifact contains the debug APK, unsigned releas
 - A2A discovery and invocation are not connected to Settings or the shared AI tool catalog. Task polling, subscriptions, push updates, persistent agent configuration and remote failure recovery remain unimplemented.
 - Screen automation still depends on accessibility nodes exposed by the foreground app. Canvas/custom-rendered controls, stale-target re-resolution across multi-step plans, scroll continuation and full recovery from external app interruptions need more implementation and device testing.
 - Voice full-duplex streaming, VAD/AEC and the licensed rigged Miss Minutes 3D avatar are not completed by this integration batch.
-- The ZIP reader currently relies on Java `ZipInputStream`, which does not expose Unix central-directory symlink attributes. The Kotlin scanner also implements a focused SkillGuard-style rule subset rather than the upstream scanner's encoded-payload/dataflow analysis. These are additional reasons skill import remains disabled until a future importer adds explicit symlink-metadata rejection or a central-directory validator and the remaining rules are deliberately ported.
+- ZIP64 and multi-disk archives are intentionally rejected. The Kotlin scanner implements a focused SkillGuard-style rule subset rather than the upstream scanner's bounded encoded-payload decoding, multi-stage dataflow, full multilingual coverage and provenance/integrity analysis. Those gaps keep skill import disabled until they are deliberately addressed and reviewed.
 - No physical Samsung Galaxy A35 install/acceptance test has been recorded for this PR.
 - Android Keystore ciphertext from the pre-AAD format may require token re-entry as described above.
 

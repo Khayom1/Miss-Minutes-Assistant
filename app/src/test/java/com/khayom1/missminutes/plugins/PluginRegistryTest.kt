@@ -42,6 +42,32 @@ class PluginRegistryTest {
     }
 
     @Test
+    fun observedAndUnverifiedActionOutcomesNeverBecomeSucceeded() {
+        val request = PluginExecutionRequest(
+            "test_plugin",
+            "read_info",
+            mapOf("locale" to PluginValue.Text("en"))
+        )
+        for (status in listOf(
+            PluginExecutionStatus.ACTION_OBSERVED,
+            PluginExecutionStatus.ACTION_UNVERIFIED
+        )) {
+            val registry = registry(consented = true) {
+                PluginActionOutput(
+                    success = true,
+                    message = "Android accepted the request but the requested outcome is not verified.",
+                    status = status
+                )
+            }
+            assertTrue(registry.install(manifest))
+            val result = registry.execute(request)
+
+            assertFalse(result.success)
+            assertEquals(status, result.status)
+        }
+    }
+
+    @Test
     fun consentedAllowlistedActionExecutes() {
         var calls = 0
         val registry = registry(consented = true) { calls++; PluginActionOutput(true, "ok") }
