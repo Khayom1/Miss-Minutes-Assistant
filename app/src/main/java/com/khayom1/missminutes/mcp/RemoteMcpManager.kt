@@ -172,13 +172,25 @@ class RemoteMcpManager(
         .build()
 ) {
     private val store = AndroidMcpServerStore(context)
+    private val credentials = AndroidMcpCredentialVault(context)
     private val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
     private val requestIds = AtomicLong(1)
     private val sessions = ConcurrentHashMap<String, McpSession>()
     @Volatile private var lastDiscovery = RemoteMcpDiscovery(emptyList(), emptyList())
 
     fun servers(): List<McpServerConfig> = store.load()
-    fun addServer(name: String, endpoint: String): Boolean = store.add(name, endpoint)
+    fun addServer(name: String, endpoint: String, bearerToken: String = ""): Boolean {
+        val token = bearerToken.trim()
+        if (token.length > 2_048) return false
+        if (!store.add(name, endpoint)) return false
+        val server = store.load().firstOrNull { it.endpointUrl == normalizeMcpEndpoint(endpoint) }
+            ?: return false.also { }
+        if (token.isNotEmpty() && !credentials.save(server.id, token)) {
+            store.remove(server.id)
+            return false
+        }
+        return true
+    }
     fun setServerEnabled(id: String, enabled: Boolean): Boolean {
         val changed = store.setEnabled(id, enabled)
         if (changed && !enabled) sessions.remove(id)
@@ -186,6 +198,7 @@ class RemoteMcpManager(
     }
     fun removeServer(id: String): Boolean {
         sessions.remove(id)
+        credentials.remove(id)
         return store.remove(id)
     }
 
@@ -201,6 +214,10 @@ class RemoteMcpManager(
             try {
                 val session = initialize(server)
                 val response = rpc(server, session, "tools/list", buildJsonObject {})
+                sessions[server.id] = McpSession(
+                    response.sessionId ?: session.sessionId,
+                    response.protocolVersion ?: session.protocolVersion
+                )
                 val result = response["result"]?.jsonObject
                     ?: throw IOException("MCP server returned no tools/list result.")
                 val remoteTools = result["tools"]?.jsonArray.orEmpty()
@@ -284,6 +301,10 @@ class RemoteMcpManager(
                 }
             )
         }
+        sessions[current.id] = McpSession(
+            response.sessionId ?: session.sessionId,
+            response.protocolVersion ?: session.protocolVersion
+        )
         val result = response["result"]?.jsonObject
             ?: throw IOException("MCP server returned an invalid tool result.")
         val isError = result["isError"]?.jsonPrimitive?.booleanOrNull == true
@@ -334,6 +355,7 @@ class RemoteMcpManager(
             .post(body.toRequestBody(JSON_MEDIA_TYPE))
         session.sessionId?.let { builder.header("Mcp-Session-Id", it) }
         builder.header("MCP-Protocol-Version", session.protocolVersion)
+        credentials.load(server.id)?.let { builder.header("Authorization", "Bearer $it") }
         http.newCall(builder.build()).execute().use { response ->
             if (!response.isSuccessful && response.code != 202) {
                 throw McpHttpException(response.code)
@@ -362,6 +384,7 @@ class RemoteMcpManager(
             .post(body.toRequestBody(JSON_MEDIA_TYPE))
         session?.sessionId?.let { builder.header("Mcp-Session-Id", it) }
         session?.protocolVersion?.let { builder.header("MCP-Protocol-Version", it) }
+        credentials.load(server.id)?.let { builder.header("Authorization", "Bearer $it") }
         http.newCall(builder.build()).execute().use { response ->
             if (!response.isSuccessful) throw McpHttpException(response.code)
             val responseBody = response.body ?: throw IOException("MCP response body is empty.")
