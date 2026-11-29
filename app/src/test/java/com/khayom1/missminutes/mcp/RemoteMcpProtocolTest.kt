@@ -32,6 +32,9 @@ class RemoteMcpProtocolTest {
     fun ambiguousMcpCallFailuresAreNeverEligibleForAutomaticRetry() {
         assertTrue(isMcpCallOutcomeUncertain(null))
         assertTrue(isMcpCallOutcomeUncertain(404))
+        assertTrue(isMcpCallOutcomeUncertain(408))
+        assertTrue(isMcpCallOutcomeUncertain(425))
+        assertTrue(isMcpCallOutcomeUncertain(429))
         assertTrue(isMcpCallOutcomeUncertain(500))
         assertFalse(isMcpCallOutcomeUncertain(401))
         assertFalse(isMcpCallOutcomeUncertain(403))

@@ -360,7 +360,8 @@ internal fun isValidA2aJsonRpcResponse(payload: JsonObject, expectedId: Long): B
     }.getOrDefault(false)
 
 internal fun isA2aInvocationOutcomeUncertain(statusCode: Int?): Boolean =
-    statusCode == null || statusCode == 404 || statusCode >= 500
+    statusCode == null || statusCode == 404 || statusCode == 408 || statusCode == 425 ||
+        statusCode == 429 || statusCode >= 500
 
 internal fun requireA2aApproval(userApproved: Boolean) {
     if (!userApproved) throw SecurityException("Remote A2A invocation requires explicit user approval.")

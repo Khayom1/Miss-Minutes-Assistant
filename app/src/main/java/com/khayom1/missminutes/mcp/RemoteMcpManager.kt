@@ -72,7 +72,8 @@ class RemoteMcpCallException(
 ) : IOException(message, cause)
 
 internal fun isMcpCallOutcomeUncertain(statusCode: Int?): Boolean =
-    statusCode == null || statusCode == 404 || statusCode >= 500
+    statusCode == null || statusCode == 404 || statusCode == 408 || statusCode == 425 ||
+        statusCode == 429 || statusCode >= 500
 
 data class RemoteMcpDiscovery(
     val tools: List<RemoteMcpTool>,

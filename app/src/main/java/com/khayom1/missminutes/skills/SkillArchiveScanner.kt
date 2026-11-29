@@ -725,9 +725,10 @@ object SkillArchiveScanner {
             path == ".claude/settings.yml"
         if (!settingsFile) return
 
-        val hasHooks = Regex("""(?i)\bhooks\s*[:=]""").containsMatchIn(text)
-        val hasCommandType = Regex("""(?i)\btype\s*[:=]\s*["']?command\b""").containsMatchIn(text)
-        val commandPattern = Regex("""(?i)\bcommand\s*[:=]\s*["']?[^\r\n,}]+""")
+        // Accept both YAML keys and JSON-quoted keys in Claude settings files.
+        val hasHooks = Regex("""(?i)["']?hooks["']?\s*[:=]""").containsMatchIn(text)
+        val hasCommandType = Regex("""(?i)["']?type["']?\s*[:=]\s*["']?command\b""").containsMatchIn(text)
+        val commandPattern = Regex("""(?i)["']?command["']?\s*[:=]\s*["']?[^\r\n,}]+""")
         if (hasHooks && hasCommandType && commandPattern.containsMatchIn(text)) {
             val line = text.lineSequence().indexOfFirst { commandPattern.containsMatchIn(it) }
                 .let { if (it < 0) 1 else it + 1 }
@@ -744,11 +745,20 @@ object SkillArchiveScanner {
         addFinding: (String, SkillFindingSeverity, String, Int, String) -> Unit
     ) {
         var base64Candidates = 0
+        var candidateLimitReported = false
         val reportedLines = HashSet<Int>()
-        text.split('\n').forEachIndexed { index, rawLine ->
+        text.lineSequence().forEachIndexed { index, rawLine ->
             val lineNumber = index + 1
-            val line = rawLine.take(MAX_ENCODED_LINE_CHARS)
-
+            if (rawLine.length > MAX_ENCODED_LINE_CHARS) {
+                if (BASE64_CANDIDATE.containsMatchIn(rawLine) || PERCENT_ESCAPE.containsMatchIn(rawLine)) {
+                    addFinding(
+                        "SG013", SkillFindingSeverity.HIGH, filePath, lineNumber,
+                        "Encoded payload line exceeds the inspection limit; import remains blocked."
+                    )
+                }
+                return@forEachIndexed
+            }
+            val line = rawLine
             if (PERCENT_ESCAPE.containsMatchIn(line)) {
                 val decoded = runCatching { URLDecoder.decode(line, "UTF-8") }.getOrNull()
                 if (decoded != null && decoded != line && containsHighRiskDecodedText(decoded) &&
@@ -761,11 +771,18 @@ object SkillArchiveScanner {
                 }
             }
 
-            if (base64Candidates >= MAX_BASE64_CANDIDATES_PER_FILE) return@forEachIndexed
-            BASE64_CANDIDATE.findAll(line).forEach candidateLoop@{ candidate ->
-                if (base64Candidates >= MAX_BASE64_CANDIDATES_PER_FILE) return@candidateLoop
+            if (candidateLimitReported) return@forEachIndexed
+            for (candidate in BASE64_CANDIDATE.findAll(line)) {
+                if (base64Candidates >= MAX_BASE64_CANDIDATES_PER_FILE) {
+                    addFinding(
+                        "SG013", SkillFindingSeverity.HIGH, filePath, lineNumber,
+                        "Encoded payload candidate limit exceeded; import remains blocked."
+                    )
+                    candidateLimitReported = true
+                    break
+                }
                 base64Candidates++
-                val decoded = decodeBoundedBase64(candidate.value) ?: return@candidateLoop
+                val decoded = decodeBoundedBase64(candidate.value) ?: continue
                 if (containsHighRiskDecodedText(decoded) && reportedLines.add(lineNumber)) {
                     addFinding(
                         "SG013", SkillFindingSeverity.HIGH, filePath, lineNumber,
@@ -775,7 +792,6 @@ object SkillArchiveScanner {
             }
         }
     }
-
     private fun decodeBoundedBase64(value: String): String? {
         if (value.length !in 24..MAX_BASE64_CHARS) return null
         val bytes = runCatching { Base64.getDecoder().decode(value) }.getOrNull()

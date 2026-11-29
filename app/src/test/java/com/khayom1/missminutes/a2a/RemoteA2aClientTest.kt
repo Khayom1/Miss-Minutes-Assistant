@@ -161,6 +161,9 @@ class RemoteA2aClientTest {
     fun ambiguousA2aInvocationResponsesAreNotRetryable() {
         assertTrue(isA2aInvocationOutcomeUncertain(null))
         assertTrue(isA2aInvocationOutcomeUncertain(404))
+        assertTrue(isA2aInvocationOutcomeUncertain(408))
+        assertTrue(isA2aInvocationOutcomeUncertain(425))
+        assertTrue(isA2aInvocationOutcomeUncertain(429))
         assertTrue(isA2aInvocationOutcomeUncertain(500))
         assertFalse(isA2aInvocationOutcomeUncertain(401))
         assertFalse(isA2aInvocationOutcomeUncertain(400))
