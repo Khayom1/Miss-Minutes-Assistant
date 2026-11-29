@@ -1,0 +1,329 @@
+package com.khayom1.missminutes.a2a
+
+import kotlinx.serialization.json.Json
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
+import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.serialization.json.jsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class RemoteA2aClientTest {
+    @Test
+    fun endpointPolicyAllowsHttpsAndLoopbackOnlyHttp() {
+        assertEquals("https://agent.example/a2a", normalizeA2aEndpoint("https://agent.example/a2a"))
+        assertEquals("http://localhost:8080", normalizeA2aEndpoint("http://localhost:8080"))
+        assertEquals("http://127.0.0.1:8000/a2a", normalizeA2aEndpoint("http://127.0.0.1:8000/a2a"))
+        assertNull(normalizeA2aEndpoint("http://10.0.0.2:8000/a2a"))
+        assertNull(normalizeA2aEndpoint("http://[::1]:8000/a2a"))
+        assertNull(normalizeA2aEndpoint("https://user:pass@agent.example/a2a"))
+        assertNull(normalizeA2aEndpoint("https://agent.example/a2a?token=secret"))
+    }
+
+    @Test
+    fun discoveryUsesTheWellKnownAgentCardPath() {
+        assertEquals(
+            "https://agent.example/.well-known/agent-card.json",
+            buildA2aAgentCardUrl("https://agent.example/a2a")
+        )
+        assertEquals(
+            "https://agent.example/.well-known/agent-card.json",
+            buildA2aAgentCardUrl("https://agent.example/.well-known/agent-card.json")
+        )
+    }
+
+    @Test
+    fun parsesBoundedAgentCardAndSkillsFromSameOrigin() {
+        val payload = Json.parseToJsonElement(
+            """
+            {
+              "name": "Research Agent",
+              "description": "Provides bounded research summaries.",
+              "version": "1.0",
+              "url": "https://agent.example/a2a",
+              "skills": [
+                {"id": "summarize", "name": "Summarize", "description": "Summarize text."}
+              ]
+            }
+            """.trimIndent()
+        ).jsonObject
+
+        val card = parseA2aAgentCard(payload, "https://agent.example")
+
+        assertNotNull(card)
+        assertEquals("Research Agent", card?.name)
+        assertEquals("https://agent.example/a2a", card?.endpointUrl)
+        assertEquals("summarize", card?.skills?.single()?.id)
+    }
+
+    @Test
+    fun supportsJsonRpcInterfaceAndRejectsCrossOriginOrUnsupportedBinding() {
+        val valid = Json.parseToJsonElement(
+            """
+            {
+              "name": "Agent",
+              "supportedInterfaces": [
+                {
+                  "url": "https://agent.example/http",
+                  "protocolBinding": "HTTP+JSON",
+                  "protocolVersion": "1.0"
+                },
+                {
+                  "url": "https://agent.example/rpc",
+                  "protocolBinding": "JSONRPC",
+                  "protocolVersion": "1.0"
+                }
+              ]
+            }
+            """.trimIndent()
+        ).jsonObject
+        val crossOrigin = Json.parseToJsonElement(
+            """{"name":"Agent","url":"https://other.example/rpc"}"""
+        ).jsonObject
+        val unsupported = Json.parseToJsonElement(
+            """
+            {
+              "name": "Agent",
+              "supportedInterfaces": [
+                {"url":"https://agent.example/rpc","protocolBinding":"HTTP+JSON"}
+              ]
+            }
+            """.trimIndent()
+        ).jsonObject
+
+        assertEquals("https://agent.example/rpc", parseA2aAgentCard(valid, "https://agent.example")?.endpointUrl)
+        assertNull(parseA2aAgentCard(crossOrigin, "https://agent.example"))
+        assertNull(parseA2aAgentCard(unsupported, "https://agent.example"))
+    }
+
+    @Test
+    fun invocationRequestUsesBoundedUserMessageAndJsonRpcMethod() {
+        val request = buildA2aMessageRequest(42, "Summarize this document.")
+
+        assertEquals("2.0", request["jsonrpc"]?.toString()?.trim('"'))
+        assertEquals("42", request["id"]?.toString())
+        assertEquals("message/send", request["method"]?.toString()?.trim('"'))
+        val message = request["params"]!!.jsonObject["message"]!!.jsonObject
+        assertEquals("user", message["role"]?.toString()?.trim('"'))
+        assertEquals(
+            "Summarize this document.",
+            message["parts"]!!.let { (it as kotlinx.serialization.json.JsonArray).single().jsonObject["text"]?.toString()?.trim('"') }
+        )
+    }
+
+    @Test
+    fun jsonRpcResponseMustMatchTheInvocationId() {
+        val valid = Json.parseToJsonElement(
+            """{"jsonrpc":"2.0","id":42,"result":{"message":{"parts":[{"text":"done"}]}}}"""
+        ).jsonObject
+        val stale = Json.parseToJsonElement(
+            """{"jsonrpc":"2.0","id":41,"result":{}}"""
+        ).jsonObject
+        val wrongVersion = Json.parseToJsonElement(
+            """{"jsonrpc":"1.0","id":42,"result":{}}"""
+        ).jsonObject
+
+        assertTrue(isValidA2aJsonRpcResponse(valid, 42))
+        assertFalse(isValidA2aJsonRpcResponse(stale, 42))
+        assertFalse(isValidA2aJsonRpcResponse(wrongVersion, 42))
+    }
+
+    @Test
+    fun invocationRequiresExplicitApproval() {
+        try {
+            requireA2aApproval(false)
+            throw AssertionError("Expected explicit approval to be required.")
+        } catch (_: SecurityException) {
+            // expected
+        }
+        requireA2aApproval(true)
+    }
+
+    @Test
+    fun ambiguousA2aInvocationResponsesAreNotRetryable() {
+        assertTrue(isA2aInvocationOutcomeUncertain(null))
+        assertTrue(isA2aInvocationOutcomeUncertain(404))
+        assertTrue(isA2aInvocationOutcomeUncertain(500))
+        assertFalse(isA2aInvocationOutcomeUncertain(401))
+        assertFalse(isA2aInvocationOutcomeUncertain(400))
+    }
+
+    @Test
+    fun discoveryUsesBoundedWellKnownRequestAndTransientBearerHeader() = runBlocking {
+        var captured: Request? = null
+        val http = OkHttpClient.Builder()
+            .followRedirects(true)
+            .addInterceptor { chain ->
+                captured = chain.request()
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(
+                        """{"name":"Agent","url":"https://agent.example/a2a"}"""
+                            .toResponseBody("application/json".toMediaType())
+                    )
+                    .build()
+            }
+            .build()
+
+        val card = RemoteA2aClient(http).discover("https://agent.example", "fixture-token")
+
+        assertEquals("/.well-known/agent-card.json", captured?.url?.encodedPath)
+        assertEquals("Bearer fixture-token", captured?.header("Authorization"))
+        assertEquals("Agent", card.name)
+    }
+
+    @Test
+    fun approvedInvocationSendsOneJsonRpcMessageAndReturnsUntrustedText() = runBlocking {
+        var capturedBody: String? = null
+        val http = OkHttpClient.Builder().addInterceptor { chain ->
+            val buffer = Buffer()
+            chain.request().body?.writeTo(buffer)
+            capturedBody = buffer.readUtf8()
+            val request = Json.parseToJsonElement(capturedBody!!).jsonObject
+            val id = request["id"]!!.toString()
+            Response.Builder()
+                .request(chain.request())
+                .protocol(Protocol.HTTP_1_1)
+                .code(200)
+                .message("OK")
+                .body(
+                    """{"jsonrpc":"2.0","id":$id,"result":{"task":{"id":"task-1","status":{"state":"completed","message":{"parts":[{"text":"remote result"}]}}}}}"""
+                        .toResponseBody("application/json".toMediaType())
+                )
+                .build()
+        }.build()
+        val card = parseA2aAgentCard(
+            Json.parseToJsonElement("""{"name":"Agent","url":"https://agent.example/a2a"}""").jsonObject,
+            "https://agent.example"
+        )!!
+
+        val result = RemoteA2aClient(http).sendMessage(card, "Summarize this.", userApproved = true)
+
+        assertEquals("task-1", result.taskId)
+        assertEquals("completed", result.state)
+        assertEquals("remote result", result.text)
+        val request = Json.parseToJsonElement(capturedBody!!).jsonObject
+        assertEquals("message/send", request["method"]?.toString()?.trim('"'))
+    }
+
+    @Test
+    fun unapprovedInvocationDoesNotDispatchAnyRequest() = runBlocking {
+        var calls = 0
+        val http = OkHttpClient.Builder().addInterceptor { calls++; throw IOException("must not dispatch") }.build()
+        val card = parseA2aAgentCard(
+            Json.parseToJsonElement("""{"name":"Agent","url":"https://agent.example/a2a"}""").jsonObject,
+            "https://agent.example"
+        )!!
+
+        val error = runCatching {
+            RemoteA2aClient(http).sendMessage(card, "Do something.", userApproved = false)
+        }.exceptionOrNull()
+
+        assertTrue(error is SecurityException)
+        assertEquals(0, calls)
+    }
+
+    @Test
+    fun ambiguousHttp404IsNotRetriedAndRedirectsAreNotFollowed() = runBlocking {
+        var calls = 0
+        val http = OkHttpClient.Builder()
+            .followRedirects(true)
+            .addInterceptor { chain ->
+                calls++
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(404)
+                    .message("Not Found")
+                    .body("not found".toResponseBody())
+                    .build()
+            }
+            .build()
+        val card = parseA2aAgentCard(
+            Json.parseToJsonElement("""{"name":"Agent","url":"https://agent.example/a2a"}""").jsonObject,
+            "https://agent.example"
+        )!!
+
+        val error = runCatching {
+            RemoteA2aClient(http).sendMessage(card, "Do something.", userApproved = true)
+        }.exceptionOrNull() as RemoteA2aCallException
+
+        assertTrue(error.outcomeUncertain)
+        assertEquals(404, error.statusCode)
+        assertEquals(1, calls)
+    }
+
+    @Test
+    fun coroutineCancellationCancelsThePendingAgentCardCall() = runBlocking {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val http = OkHttpClient.Builder().addInterceptor { chain ->
+            entered.countDown()
+            release.await(2, TimeUnit.SECONDS)
+            Response.Builder()
+                .request(chain.request())
+                .protocol(Protocol.HTTP_1_1)
+                .code(200)
+                .message("OK")
+                .body("""{"name":"Agent","url":"https://agent.example/a2a"}""".toResponseBody("application/json".toMediaType()))
+                .build()
+        }.build()
+
+        val job = launch(Dispatchers.IO) {
+            RemoteA2aClient(http).discover("https://agent.example")
+        }
+        assertTrue(entered.await(2, TimeUnit.SECONDS))
+        job.cancel()
+        release.countDown()
+        job.join()
+        assertTrue(job.isCancelled)
+    }
+
+    @Test
+    fun invocationRedirectIsRejectedWithoutForwardingBearerToken() = runBlocking {
+        var calls = 0
+        val http = OkHttpClient.Builder()
+            .followRedirects(true)
+            .addInterceptor { chain ->
+                calls++
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(302)
+                    .message("Found")
+                    .header("Location", "https://other.example/collect")
+                    .body("redirect".toResponseBody())
+                    .build()
+            }
+            .build()
+        val card = parseA2aAgentCard(
+            Json.parseToJsonElement("""{"name":"Agent","url":"https://agent.example/a2a"}""").jsonObject,
+            "https://agent.example"
+        )!!
+
+        val error = runCatching {
+            RemoteA2aClient(http).sendMessage(card, "Do something.", userApproved = true, bearerToken = "fixture-token")
+        }.exceptionOrNull() as RemoteA2aCallException
+
+        assertEquals(302, error.statusCode)
+        assertFalse(error.outcomeUncertain)
+        assertEquals(1, calls)
+    }
+}

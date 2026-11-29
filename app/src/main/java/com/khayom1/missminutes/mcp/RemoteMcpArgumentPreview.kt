@@ -63,6 +63,7 @@ private fun previewJsonValue(
         if (value !in allowed) return null
     }
     if (SENSITIVE_FIELD.containsMatchIn(fieldName)) return "[redacted]"
+    if (value is JsonPrimitive && value.isString && containsSecretLikeValue(value.content)) return "[redacted]"
 
     return when (value) {
         is JsonObject -> {
@@ -183,6 +184,22 @@ private fun schemaInt(schema: JsonObject, key: String): Int? =
 
 private fun schemaNumber(schema: JsonObject, key: String): Double? =
     runCatching { schema[key]?.jsonPrimitive?.doubleOrNull }.getOrNull()
+
+private fun containsSecretLikeValue(value: String): Boolean = SECRET_VALUE_PATTERNS.any {
+    it.containsMatchIn(value)
+}
+
+private val SECRET_VALUE_PATTERNS = listOf(
+    Regex("""-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----"""),
+    Regex("""\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"""),
+    Regex("""\bgh[pousr]_[A-Za-z0-9_]{20,}\b"""),
+    Regex("""\bgithub_pat_[A-Za-z0-9_]{20,}\b"""),
+    Regex("""\bsk-(?:proj-)?[A-Za-z0-9_-]{24,}\b"""),
+    Regex("""\bsk-ant-api\d{2}-[A-Za-z0-9_-]{20,}\b"""),
+    Regex("""\bxox[baprs]-[A-Za-z0-9-]{10,}\b"""),
+    Regex("""\bAIza[0-9A-Za-z_-]{35}\b"""),
+    Regex("""\bBearer\s+[A-Za-z0-9._-]{30,}\b""", RegexOption.IGNORE_CASE)
+)
 
 private val EMPTY_SCHEMA = JsonObject(emptyMap())
 private val SENSITIVE_FIELD = Regex(

@@ -312,6 +312,8 @@ class AccessibilityAutomationService : AccessibilityService() {
         private const val MAX_SCREEN_CHARACTERS = 6_000
         private const val MAX_TYPED_CHARACTERS = 4_000
         private const val MAX_LABEL_CHARACTERS = 128
+        internal const val ACTION_VERIFICATION_BUDGET_MS = 4_000L
+        private const val ACTION_PHASE_TIMEOUT_MS = 1_500L
         private const val SERVICE_CALL_TIMEOUT_MS = 3_000L
         private const val MAX_VERIFICATION_CHARACTERS = 6_000
         private const val HEX_DIGITS = "0123456789abcdef"
@@ -372,38 +374,56 @@ class AccessibilityAutomationService : AccessibilityService() {
          * Compare bounded screen snapshots and report only an observed UI response, never business success.
          */
         private fun invokeVerifiedAction(action: (AccessibilityAutomationService) -> String): String {
-            val beforeResponse = invokeService { service ->
-                service.activeScreenFingerprint()?.let(::success)
-                    ?: failure("The foreground screen could not be captured.")
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                return unverified("GUI actions must run on a worker thread so screen verification never blocks the main thread.")
             }
+            val startedAt = SystemClock.uptimeMillis()
+            val beforeResponse = invokeService(
+                action = { service ->
+                    service.activeScreenFingerprint()?.let(::success)
+                        ?: failure("The foreground screen could not be captured.")
+                },
+                timeoutMillis = ACTION_PHASE_TIMEOUT_MS
+            )
             val before = beforeResponse.takeIf { it.startsWith("OK:") }?.removePrefix("OK: ")
-            val actionResult = invokeService(action)
+                ?: return failure("The foreground screen could not be captured before the action; no action was attempted.")
+
+            val actionResult = invokeService(
+                action = action,
+                timeoutMillis = ACTION_PHASE_TIMEOUT_MS
+            )
+            if (actionResult.startsWith("UNVERIFIED:")) return actionResult
             if (!actionResult.startsWith("OK:")) return actionResult
 
-            val after = awaitScreenFingerprint(before)
+            val elapsed = SystemClock.uptimeMillis() - startedAt
+            val remaining = ACTION_VERIFICATION_BUDGET_MS - elapsed
+            if (remaining <= 0L) {
+                return unverified("Android accepted the action, but the verification budget expired. Inspect the screen before retrying.")
+            }
+            val after = awaitScreenFingerprint(before, minOf(SCREEN_VERIFY_WINDOW_MS, remaining))
             val summary = actionResult.removePrefix("OK:").trim()
             return when (classifyScreenActionVerification(before, after)) {
-                ScreenActionVerification.VISIBLE_CHANGE -> success(
-                    "$summary A visible screen change was observed after the action; the requested end-state is not independently verified."
+                ScreenActionVerification.VISIBLE_CHANGE -> observed(
+                    "$summary A visible screen change was observed; the requested business outcome is not independently verified."
                 )
-                ScreenActionVerification.NO_VISIBLE_CHANGE -> success(
-                    "$summary Android accepted the action, but no visible screen change was detected within the verification window. Outcome is unverified; inspect the screen before retrying."
+                ScreenActionVerification.NO_VISIBLE_CHANGE -> unverified(
+                    "$summary Android accepted the action, but no visible screen change was detected within the verification window. Inspect the screen before retrying."
                 )
-                ScreenActionVerification.UNAVAILABLE -> success(
+                ScreenActionVerification.UNAVAILABLE -> unverified(
                     "$summary Android accepted the action, but follow-up screen verification was unavailable. Inspect the screen before retrying."
                 )
             }
         }
 
         /**
-         * Polls from the main thread without blocking it. This method is called from the tool worker;
-         * calls originating on the UI thread fail closed as unverified rather than blocking UI dispatch.
+         * The worker waits on a bounded latch while the main handler performs short,
+         * on-demand reads. The Android main thread is never blocked by this verification wait.
          */
-        private fun awaitScreenFingerprint(before: String?): String? {
-            if (before == null || Looper.myLooper() == Looper.getMainLooper()) return null
+        private fun awaitScreenFingerprint(before: String?, timeoutMillis: Long): String? {
+            if (before == null || timeoutMillis <= 0L || Looper.myLooper() == Looper.getMainLooper()) return null
             val result = AtomicReference<String?>()
             val finished = CountDownLatch(1)
-            val deadline = SystemClock.uptimeMillis() + SCREEN_VERIFY_WINDOW_MS
+            val deadline = SystemClock.uptimeMillis() + timeoutMillis
             lateinit var poll: Runnable
             poll = Runnable {
                 val current = connectedService?.activeScreenFingerprint()
@@ -415,9 +435,9 @@ class AccessibilityAutomationService : AccessibilityService() {
                     finished.countDown()
                 }
             }
-            if (!mainHandler.postDelayed(poll, SCREEN_VERIFY_POLL_INTERVAL_MS)) return null
+            if (!mainHandler.postDelayed(poll, minOf(SCREEN_VERIFY_POLL_INTERVAL_MS, timeoutMillis))) return null
             val completed = try {
-                finished.await(SCREEN_VERIFY_WINDOW_MS + 1_000L, TimeUnit.MILLISECONDS)
+                finished.await(timeoutMillis + 100L, TimeUnit.MILLISECONDS)
             } catch (_: InterruptedException) {
                 mainHandler.removeCallbacks(poll)
                 Thread.currentThread().interrupt()
@@ -427,7 +447,10 @@ class AccessibilityAutomationService : AccessibilityService() {
             return if (completed) result.get() else null
         }
 
-        private fun invokeService(action: (AccessibilityAutomationService) -> String): String {
+        private fun invokeService(
+            action: (AccessibilityAutomationService) -> String,
+            timeoutMillis: Long = SERVICE_CALL_TIMEOUT_MS
+        ): String {
             val service = connectedService ?: return failure("Accessibility service is not connected.")
             if (Looper.myLooper() == Looper.getMainLooper()) {
                 return runCatching { action(service) }.getOrElse {
@@ -456,14 +479,14 @@ class AccessibilityAutomationService : AccessibilityService() {
                 return failure("Android's UI automation thread is unavailable.")
             }
             val completed = try {
-                latch.await(SERVICE_CALL_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                latch.await(timeoutMillis.coerceAtLeast(1L), TimeUnit.MILLISECONDS)
             } catch (_: InterruptedException) {
                 val abandonedBeforeStart = gate.abandonIfPending()
                 Thread.currentThread().interrupt()
                 return if (abandonedBeforeStart) {
                     failure("The accessibility action was cancelled before it started.")
                 } else {
-                    failure("The accessibility action had already started when interrupted. Its outcome is uncertain; verify the screen before retrying.")
+                    unverified("The accessibility action had already started when interrupted. Its outcome is uncertain; inspect the screen before retrying.")
                 }
             }
             if (!completed) {
@@ -472,12 +495,16 @@ class AccessibilityAutomationService : AccessibilityService() {
                     return failure("The accessibility action timed out before it started and was cancelled.")
                 }
                 return result.get()
-                    ?: failure("The accessibility action started but did not finish before the timeout. Its outcome is uncertain; verify the screen before retrying.")
+                    ?: unverified("The accessibility action started but did not finish before the timeout. Its outcome is uncertain; inspect the screen before retrying.")
             }
             return result.get() ?: failure("The accessibility action returned no result.")
         }
 
         private fun success(message: String): String = "OK: " + message
+
+        private fun observed(message: String): String = "OBSERVED: " + message
+
+        private fun unverified(message: String): String = "UNVERIFIED: " + message
 
         private fun failure(message: String): String = "ERROR: " + message
     }

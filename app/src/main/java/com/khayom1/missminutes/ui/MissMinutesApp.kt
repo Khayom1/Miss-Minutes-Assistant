@@ -93,6 +93,7 @@ import com.khayom1.missminutes.mcp.McpServerConfig
 import com.khayom1.missminutes.mcp.McpServerHealth
 import com.khayom1.missminutes.mcp.RemoteMcpDiscovery
 import com.khayom1.missminutes.mcp.RemoteMcpManager
+import com.khayom1.missminutes.mcp.RemoteMcpCallException
 import com.khayom1.missminutes.mcp.remoteMcpArgumentPreview
 import com.khayom1.missminutes.ai.AiProviderException
 import com.khayom1.missminutes.ai.AiRequest
@@ -1364,7 +1365,8 @@ fun MissMinutesApp(
                     name = tool.callName,
                     description = tool.description.take(512),
                     parameters = tool.inputSchema,
-                    sideEffect = tool.requiresConfirmation
+                    // Every remote call may have side effects, even when server hints claim otherwise.
+                    sideEffect = true
                 )
             }
             val request = try {
@@ -1439,9 +1441,17 @@ fun MissMinutesApp(
                                             "INVALID_ARGUMENTS: Remote MCP arguments do not match a safe preview schema."
                                         !approved && remoteTool.requiresConfirmation ->
                                             "USER_DECLINED: The remote action was not executed."
-                                        else ->
-                                            runCatching { remoteMcpManager.call(remoteTool, call.arguments) }
-                                                .getOrElse { "MCP_CALL_FAILED: The remote tool could not be completed safely." }
+                                        else -> try {
+                                            remoteMcpManager.call(remoteTool, call.arguments)
+                                        } catch (error: RemoteMcpCallException) {
+                                            if (error.outcomeUncertain) {
+                                                "MCP_TOOL_OUTCOME_UNCERTAIN: ${error.message}"
+                                            } else {
+                                                "MCP_TOOL_FAILED: ${error.message}"
+                                            }
+                                        } catch (_: Exception) {
+                                            "MCP_CALL_FAILED: The remote tool could not be completed safely."
+                                        }
                                     }
                                     AiToolExecutionResult(resultText)
                                 } else {

@@ -64,6 +64,16 @@ data class RemoteMcpTool(
         get() = true
 }
 
+class RemoteMcpCallException(
+    val statusCode: Int?,
+    val outcomeUncertain: Boolean,
+    message: String,
+    cause: Throwable? = null
+) : IOException(message, cause)
+
+internal fun isMcpCallOutcomeUncertain(statusCode: Int?): Boolean =
+    statusCode == null || statusCode == 404 || statusCode >= 500
+
 data class RemoteMcpDiscovery(
     val tools: List<RemoteMcpTool>,
     val servers: List<McpServerHealth>
@@ -290,8 +300,10 @@ class RemoteMcpManager(
         require(remoteMcpArgumentPreview(argumentsJson, knownTool.inputSchema) != null) {
             "MCP arguments do not match the safe input schema."
         }
-        var session = sessions[current.id] ?: initialize(current)
-        var response = try {
+        val session = sessions[current.id] ?: initialize(current)
+        // A tools/call request may have caused a remote side effect before a 404, timeout,
+        // disconnect or malformed response. Never replay it with a refreshed session.
+        val response = try {
             rpc(
                 current,
                 session,
@@ -302,24 +314,40 @@ class RemoteMcpManager(
                 }
             )
         } catch (error: McpHttpException) {
-            if (error.statusCode != 404) throw error
-            session = initialize(current)
-            rpc(
-                current,
-                session,
-                "tools/call",
-                buildJsonObject {
-                    put("name", knownTool.sourceName)
-                    put("arguments", arguments)
-                }
+            val uncertain = isMcpCallOutcomeUncertain(error.statusCode)
+            throw RemoteMcpCallException(
+                statusCode = error.statusCode,
+                outcomeUncertain = uncertain,
+                message = if (uncertain) {
+                    "Remote MCP returned HTTP ${error.statusCode}; the tool may have executed. It was not retried. Inspect remote state before another attempt."
+                } else {
+                    "Remote MCP rejected the tool call with HTTP ${error.statusCode}; it was not retried."
+                },
+                cause = error
+            )
+        } catch (error: IOException) {
+            throw RemoteMcpCallException(
+                statusCode = null,
+                outcomeUncertain = true,
+                message = "No trustworthy response was received. The tool may have executed; it was not retried. Inspect remote state before another attempt.",
+                cause = error
             )
         }
         sessions[current.id] = McpSession(
             response.sessionId ?: session.sessionId,
             response.protocolVersion ?: session.protocolVersion
         )
-        val result = response["result"]?.jsonObject
-            ?: throw IOException("MCP server returned an invalid tool result.")
+        val result = try {
+            response["result"]?.jsonObject
+                ?: throw IOException("MCP server returned an invalid tool result.")
+        } catch (error: Exception) {
+            throw RemoteMcpCallException(
+                statusCode = null,
+                outcomeUncertain = true,
+                message = "MCP returned an unreadable tool result. The tool may have executed; it was not retried.",
+                cause = error
+            )
+        }
         val isError = result["isError"]?.jsonPrimitive?.booleanOrNull == true
         val content = result["content"]?.jsonArray.orEmpty().joinToString("\n") { part ->
             val value = runCatching { part.jsonObject }.getOrNull()

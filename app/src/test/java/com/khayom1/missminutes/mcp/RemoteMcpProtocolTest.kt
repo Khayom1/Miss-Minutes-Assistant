@@ -27,4 +27,13 @@ class RemoteMcpProtocolTest {
         ).jsonObject
         assertTrue(isValidMcpRpcResponse(error, 9))
     }
+
+    @Test
+    fun ambiguousMcpCallFailuresAreNeverEligibleForAutomaticRetry() {
+        assertTrue(isMcpCallOutcomeUncertain(null))
+        assertTrue(isMcpCallOutcomeUncertain(404))
+        assertTrue(isMcpCallOutcomeUncertain(500))
+        assertFalse(isMcpCallOutcomeUncertain(401))
+        assertFalse(isMcpCallOutcomeUncertain(403))
+    }
 }

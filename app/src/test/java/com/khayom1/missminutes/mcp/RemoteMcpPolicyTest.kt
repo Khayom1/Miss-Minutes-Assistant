@@ -82,7 +82,30 @@ class RemoteMcpPolicyTest {
     @Test
     fun remoteMcpApprovalPreviewRedactsSecretsInsideNestedObjectsAndArrays() {
         val schema = Json.parseToJsonElement(
-            """{"type":"object","properties":{"payload":{"type":"object","properties":{"note":{"type":"string"},"token":{"type":"string"}}},"items":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"apiKey":{"type":"string"}}}}}"""
+            """
+            {
+              "type": "object",
+              "properties": {
+                "payload": {
+                  "type": "object",
+                  "properties": {
+                    "note": {"type": "string"},
+                    "token": {"type": "string"}
+                  }
+                },
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {"type": "string"},
+                      "apiKey": {"type": "string"}
+                    }
+                  }
+                }
+              }
+            }
+            """.trimIndent()
         ).jsonObject
         val preview = remoteMcpArgumentPreview(
             """{"payload":{"note":"safe","token":"nested-secret"},"items":[{"name":"item","apiKey":"nested-api-key"}]}""",
@@ -111,5 +134,20 @@ class RemoteMcpPolicyTest {
             """{"type":"object","properties":{"count":{"type":"integer"}}}"""
         ).jsonObject
         assertNull(remoteMcpArgumentPreview("""{"count":"three"}""", schema))
+    }
+
+    @Test
+    fun remoteMcpApprovalPreviewRedactsCredentialLikeValuesInOrdinaryNestedFields() {
+        val schema = Json.parseToJsonElement(
+            """{"type":"object","properties":{"payload":{"type":"object","properties":{"note":{"type":"string"}}}}}"""
+        ).jsonObject
+        val secret = "ghp_" + "A".repeat(36)
+        val preview = remoteMcpArgumentPreview(
+            """{"payload":{"note":"diagnostic value $secret"}}""",
+            schema
+        )
+        val rendered = preview.orEmpty().joinToString(" ")
+        assertTrue(rendered.contains("[redacted]"))
+        assertFalse(rendered.contains(secret))
     }
 }

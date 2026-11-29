@@ -10,6 +10,9 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
+internal fun mcpCredentialAssociatedData(serverId: String): ByteArray =
+    "com.khayom1.missminutes:mcp:$serverId".toByteArray(Charsets.UTF_8)
+
 /**
  * Keeps remote MCP bearer credentials encrypted with an Android Keystore AES-GCM key.
  * The key is non-exportable; plaintext tokens are never written to preferences or logs.
@@ -26,6 +29,7 @@ internal class AndroidMcpCredentialVault(context: Context) {
         return runCatching {
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
+            cipher.updateAAD(mcpCredentialAssociatedData(serverId))
             val encrypted = cipher.doFinal(token.toByteArray(Charsets.UTF_8))
             val packed = cipher.iv + encrypted
             preferences.edit()
@@ -45,6 +49,7 @@ internal class AndroidMcpCredentialVault(context: Context) {
             val ciphertext = packed.copyOfRange(IV_BYTES, packed.size)
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(128, iv))
+            cipher.updateAAD(mcpCredentialAssociatedData(serverId))
             cipher.doFinal(ciphertext).toString(Charsets.UTF_8)
                 .takeIf { it.isNotBlank() && it.length <= MAX_TOKEN_CHARS }
         }.getOrNull()

@@ -15,6 +15,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -40,7 +41,7 @@ internal fun McpSettingsPanel(
     val russian = language == AppLanguage.Russian
     var name by rememberSaveable { mutableStateOf("") }
     var endpoint by rememberSaveable { mutableStateOf("") }
-    var bearerToken by rememberSaveable { mutableStateOf("") }
+    var bearerToken by remember { mutableStateOf("") }
     var addError by rememberSaveable { mutableStateOf<String?>(null) }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -87,10 +88,14 @@ internal fun McpSettingsPanel(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
                 onClick = {
-                    if (onAddServer(name, endpoint, bearerToken)) {
+                    val added = try {
+                        onAddServer(name, endpoint, bearerToken)
+                    } finally {
+                        bearerToken = ""
+                    }
+                    if (added) {
                         name = ""
                         endpoint = ""
-                        bearerToken = ""
                         addError = null
                     } else {
                         addError = when {

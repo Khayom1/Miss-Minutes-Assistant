@@ -874,4 +874,27 @@ class PluginRegistryTest {
         assertEquals(1, calls)
     }
 
+
+    @Test
+    fun observedAndUnverifiedActionOutputsNeverBecomeSucceeded() {
+        listOf(
+            PluginExecutionStatus.ACTION_OBSERVED,
+            PluginExecutionStatus.ACTION_UNVERIFIED
+        ).forEach { status ->
+            val registry = registry(consented = true) {
+                // Even a handler's optimistic Boolean cannot override a non-success outcome.
+                PluginActionOutput(true, "Android accepted the action.", status)
+            }
+            assertTrue(registry.install(manifest))
+            val result = registry.execute(
+                PluginExecutionRequest(
+                    "test_plugin",
+                    "read_info",
+                    mapOf("locale" to PluginValue.Text("tg"))
+                )
+            )
+            assertFalse(result.success)
+            assertEquals(status, result.status)
+        }
+    }
 }

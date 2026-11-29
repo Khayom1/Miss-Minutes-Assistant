@@ -1,6 +1,8 @@
 package com.khayom1.missminutes.accessibility
 
+import com.khayom1.missminutes.plugins.AndroidAccessibilityAutomationPlugin
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ScreenActionVerificationTest {
@@ -29,6 +31,14 @@ class ScreenActionVerificationTest {
         assertEquals(
             ScreenActionVerification.UNAVAILABLE,
             classifyScreenActionVerification(null, "after")
+        )
+    }
+
+    @Test
+    fun actionVerificationBudgetFitsTheAccessibilityPluginTimeout() {
+        assertTrue(
+            AccessibilityAutomationService.ACTION_VERIFICATION_BUDGET_MS <
+                AndroidAccessibilityAutomationPlugin.PLUGIN_EXECUTION_TIMEOUT_MS
         )
     }
 }

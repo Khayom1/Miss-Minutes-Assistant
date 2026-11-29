@@ -331,12 +331,22 @@ class PluginRegistry(
                     PluginExecutionStatus.OUTPUT_REJECTED
                 )
             } else {
-                record(PluginAuditEntry(now, manifest.id, action.id, if (output.success) "success" else "failed"))
+                val resultStatus = output.status?.takeIf { it != PluginExecutionStatus.SUCCEEDED }
+                    ?: if (output.success) PluginExecutionStatus.SUCCEEDED else PluginExecutionStatus.FAILED
+                val completedSuccessfully = output.success && resultStatus == PluginExecutionStatus.SUCCEEDED
+                record(
+                    PluginAuditEntry(
+                        now,
+                        manifest.id,
+                        action.id,
+                        if (completedSuccessfully) "success" else resultStatus.name.lowercase()
+                    )
+                )
                 PluginExecutionResult(
-                    output.success,
+                    completedSuccessfully,
                     output.message,
                     action.capability,
-                    if (output.success) PluginExecutionStatus.SUCCEEDED else PluginExecutionStatus.FAILED
+                    resultStatus
                 )
             }
         } catch (_: TimeoutException) {
