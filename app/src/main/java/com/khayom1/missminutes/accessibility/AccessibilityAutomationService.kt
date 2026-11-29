@@ -435,10 +435,6 @@ class AccessibilityAutomationService : AccessibilityService() {
             }
         }
 
-        /**
-         * The worker waits on a bounded latch while the main handler performs short,
-         * on-demand reads. The Android main thread is never blocked by this verification wait.
-         */
         /** Hash action inputs before they enter the in-memory retry guard; typed text is never retained. */
         private fun actionFingerprint(vararg parts: String): String {
             val digest = MessageDigest.getInstance("SHA-256")
@@ -456,6 +452,11 @@ class AccessibilityAutomationService : AccessibilityService() {
             }
             return output.toString()
         }
+
+        /**
+         * The worker waits on a bounded latch while the main handler performs short,
+         * on-demand reads. The Android main thread is never blocked by this verification wait.
+         */
 
         private fun awaitScreenFingerprint(before: String?, timeoutMillis: Long): String? {
             if (before == null || timeoutMillis <= 0L || Looper.myLooper() == Looper.getMainLooper()) return null
