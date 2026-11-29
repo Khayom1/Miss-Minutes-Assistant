@@ -11,13 +11,13 @@ This work keeps one Android application/APK and the existing shared agent/tool e
 
 **Validated parent head before this update:** `4dca8eb607a20fdc18593855f935f0d1da905ed8`. Exact-head run [46306777920](https://github.com/Khayom1/Miss-Minutes-Assistant/actions/runs/46306777920) completed successfully on 2026-11-29. The same run passed tracked-tree secret scanning, Kotlin formatting/reachability checks, JVM tests, debug/release builds, debug/release lint, dependency-lock verification, OSV scanning and API 34 instrumentation; checksum generation and release-evidence upload also succeeded. Its run `head_sha` matched the PR head. This commit adds a bounded A2A agent directory and Settings panel, then exposes one `a2a_send_message` side-effect tool through the existing shared AI execution loop. The new commit still requires its own exact-head CI; the green parent run does not validate these changes.
 
-### Most recent validation and historical APK evidence
+### Current and historical APK evidence
 
-The previously validated source head was `927cb9500815563fcb23901ba408b64d16c258e6`. Its exact-head Android CI run [46296409676](https://github.com/Khayom1/Miss-Minutes-Assistant/actions/runs/46296409676) completed successfully on 2026-11-29: tracked-tree secret scan, Kotlin formatting/reachability checks, JVM tests, debug and release builds, debug/release lint, dependency-lock verification, OSV scan, API 34 instrumentation, SHA-256 generation and release-evidence upload all passed. The run's `head_sha` matched the PR head.
+The most recent green parent head before this update was `4dca8eb607a20fdc18593855f935f0d1da905ed8`. Its exact-head run [46306777920](https://github.com/Khayom1/Miss-Minutes-Assistant/actions/runs/46306777920) passed tracked-tree secret scanning, Kotlin formatting/reachability, JVM tests, debug/release builds, debug/release lint, dependency-lock verification, OSV and API 34 instrumentation. The same exact-head run generated checksums and uploaded artifact `miss-minutes-p8-release-candidates` (ID `15328976862`).
 
-Artifact `miss-minutes-p8-release-candidates` (ID `15324239710`) belongs to that exact run. The debug APK SHA-256 is `1f10fc6d0f023f094443847e01d15365448b537a795316856e55cbea35ae7ca7`; the unsigned release APK SHA-256 is `1bb61eef61913ca7d26c1f64560cbc448827d9ed019e42e2a9df406e9b59feb7`; the artifact ZIP digest is `8dba32a754bda1153de69031e3454d82eefc22a15fdb7c7085090e53bb866f78`. Both APK hashes were recomputed from the downloaded artifact and matched `SHA256SUMS.txt`. The debug APK is an installable CI candidate; the release APK is unsigned. No physical-device acceptance test is implied.
+The downloaded artifact's debug APK SHA-256 is `411689528b32034f6a081a9a965e5cd22fb9bbee023ddb1fc664ff486c627e79`; the unsigned release APK SHA-256 is `485b4476165f4d793d0b67ec06dceee0148e17992c3589fd63ab6cc2db87c3ca`; the artifact ZIP digest is `79c12b218501d105c13222d2da465531cff12a5836a2114103019e6901dc2823`. Both APK hashes were recomputed from the downloaded artifact and matched the embedded checksum file. The debug APK is an installable CI candidate; the release APK is unsigned. No physical-device acceptance test is implied.
 
-The APK evidence below belongs only to commit `927cb9500815563fcb23901ba408b64d16c258e6`; it does not validate the later scanner head `3d895f77` or this update.
+Historical artifact `miss-minutes-p8-release-candidates` (ID `15324239710`) belongs to commit `927cb9500815563fcb23901ba408b64d16c258e6`, not the later scanner or A2A commits. Its debug APK SHA-256 was `1f10fc6d0f023f094443847e01d15365448b537a795316856e55cbea35ae7ca7`; its unsigned release APK SHA-256 was `1bb61eef61913ca7d26c1f64560cbc448827d9ed019e42e2a9df406e9b59feb7`. Those historical hashes do not validate the current branch.
 
 Validation history for earlier source heads:
 
@@ -125,7 +125,7 @@ No third-party repository was bulk-merged. No GPL-3.0 MD3-Agent implementation w
 - `AndroidA2aAgentStoreTest` (API 34 instrumentation): metadata-only persistence, duplicate and count limits, enable/disable/remove and non-loopback cleartext rejection.
 - `A2aSettingsPanelTest` (Compose instrumentation): name/endpoint-only add flow.
 
-For commit `927cb9500815563fcb23901ba408b64d16c258e6`, exact-head run `46296409676` passed JVM tests, builds, lint, OSV and API 34 instrumentation. The subsequent `3d895f77` exact-head run `46300288609` failed one lifecycle-hook regression test after compilation; this update fixes the detector and adds encoded-content bound tests. None of these new changes are pass claims until the next exact-head run completes.
+Commit `4dca8eb607a20fdc18593855f935f0d1da905ed8` passed exact-head run `46306777920`, including JVM tests, builds, lint, OSV, API 34 instrumentation and artifact upload. The A2A Settings directory and shared-tool integration added in commit `26b6f485c2ab40185d9b1147898d1dca3ad1149d` are under exact-head validation in run `46316323594`; that run must complete before any further PR-branch update or APK claim.
 
 ## Required exact-head validation
 

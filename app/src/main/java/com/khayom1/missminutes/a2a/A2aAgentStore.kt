@@ -1,6 +1,7 @@
 package com.khayom1.missminutes.a2a
 
 import android.content.Context
+import com.khayom1.missminutes.ai.sanitizeApprovalDisplayText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -40,10 +41,15 @@ class AndroidA2aAgentStore(context: Context) {
         Context.MODE_PRIVATE
     )
     private val json = Json { ignoreUnknownKeys = true }
+    @Volatile
+    private var readFailed = false
 
     @Synchronized
     fun load(): List<A2aAgentConfig> {
-        val raw = preferences.getString(KEY_AGENTS, null) ?: return emptyList()
+        val raw = runCatching { preferences.getString(KEY_AGENTS, null) }.getOrElse {
+            readFailed = true
+            return emptyList()
+        } ?: return emptyList()
         return runCatching {
             json.parseToJsonElement(raw).jsonArray.mapNotNull { item ->
                 val value = item.jsonObject
@@ -51,19 +57,24 @@ class AndroidA2aAgentStore(context: Context) {
                 val name = value["name"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
                 val endpoint = value["endpoint"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
                 val enabled = value["enabled"]?.jsonPrimitive?.booleanOrNull ?: false
+                val safeName = sanitizeApprovalDisplayText(name, MAX_NAME_CHARS)
                 val normalized = normalizeA2aEndpoint(endpoint)
-                if (!id.matches(ID_PATTERN) || name.isBlank() || normalized == null) {
+                if (!id.matches(ID_PATTERN) || safeName.isBlank() || normalized == null) {
                     null
                 } else {
-                    A2aAgentConfig(id, name.take(MAX_NAME_CHARS), normalized, enabled)
+                    A2aAgentConfig(id, safeName, normalized, enabled)
                 }
             }.take(MAX_AGENTS)
-        }.getOrDefault(emptyList())
+        }.getOrElse {
+            readFailed = true
+            emptyList()
+        }
     }
 
     @Synchronized
     fun add(name: String, endpoint: String): Boolean {
-        val safeName = name.trim().filter { it >= ' ' && it != '\u007f' }.take(MAX_NAME_CHARS)
+        if (readFailed) return false
+        val safeName = sanitizeApprovalDisplayText(name, MAX_NAME_CHARS)
         val safeEndpoint = normalizeA2aEndpoint(endpoint) ?: return false
         if (safeName.isBlank()) return false
         val current = load()
@@ -80,7 +91,7 @@ class AndroidA2aAgentStore(context: Context) {
 
     @Synchronized
     fun setEnabled(agentId: String, enabled: Boolean): Boolean {
-        if (!agentId.matches(ID_PATTERN)) return false
+        if (readFailed || !agentId.matches(ID_PATTERN)) return false
         val current = load()
         if (current.none { it.id == agentId }) return false
         return persist(current.map { if (it.id == agentId) it.copy(enabled = enabled) else it })
@@ -88,13 +99,14 @@ class AndroidA2aAgentStore(context: Context) {
 
     @Synchronized
     fun remove(agentId: String): Boolean {
-        if (!agentId.matches(ID_PATTERN)) return false
+        if (readFailed || !agentId.matches(ID_PATTERN)) return false
         val current = load()
         val updated = current.filterNot { it.id == agentId }
         return updated.size != current.size && persist(updated)
     }
 
     private fun persist(agents: List<A2aAgentConfig>): Boolean {
+        if (readFailed) return false
         val payload = buildJsonArray {
             agents.forEach { agent ->
                 add(buildJsonObject {

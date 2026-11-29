@@ -38,6 +38,37 @@ class AndroidA2aAgentStoreTest {
     }
 
     @Test
+    fun corruptStoreFailsClosedWithoutOverwritingItsPayload() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val preferences = context.getSharedPreferences("remote_a2a_agents", Context.MODE_PRIVATE)
+        preferences.edit().putString("agents_v1", "{ not json").commit()
+        val store = AndroidA2aAgentStore(context)
+
+        try {
+            assertTrue(store.load().isEmpty())
+            assertFalse(store.add("Research", "https://agent.example/a2a"))
+            assertEquals("{ not json", preferences.getString("agents_v1", null))
+        } finally {
+            preferences.edit().clear().commit()
+        }
+    }
+
+    @Test
+    fun stripsBidiControlsFromConfiguredNames() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val preferences = context.getSharedPreferences("remote_a2a_agents", Context.MODE_PRIVATE)
+        preferences.edit().clear().commit()
+        val store = AndroidA2aAgentStore(context)
+
+        try {
+            assertTrue(store.add("Res\u202Eearch", "https://agent.example/a2a"))
+            assertEquals("Research", store.load().single().name)
+        } finally {
+            preferences.edit().clear().commit()
+        }
+    }
+
+    @Test
     fun capsTheNumberOfConfiguredAgents() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val preferences = context.getSharedPreferences("remote_a2a_agents", Context.MODE_PRIVATE)
