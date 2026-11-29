@@ -51,4 +51,37 @@ class RemoteMcpPolicyTest {
         assertTrue(destructive.requiresConfirmation)
         assertTrue(write.requiresConfirmation)
     }
+
+    @Test
+    fun remoteMcpApprovalPreviewRedactsSensitiveFields() {
+        val schema = Json.parseToJsonElement(
+            """{"type":"object","properties":{"repository":{"type":"string"},"token":{"type":"string"}},"required":["repository"],"additionalProperties":false}"""
+        ).jsonObject
+        val preview = remoteMcpArgumentPreview(
+            """{"repository":"Khayom1/Miss-Minutes-Assistant","token":"very-secret-token"}""",
+            schema
+        )
+        assertEquals(
+            listOf('repository: "Khayom1/Miss-Minutes-Assistant"', "token: [redacted]"),
+            preview
+        )
+        assertFalse(preview.orEmpty().joinToString().contains("very-secret-token"))
+    }
+
+    @Test
+    fun remoteMcpApprovalPreviewRejectsUnknownAndMissingRequiredArguments() {
+        val schema = Json.parseToJsonElement(
+            """{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false}"""
+        ).jsonObject
+        assertNull(remoteMcpArgumentPreview("""{"other":"value"}""", schema))
+        assertNull(remoteMcpArgumentPreview("""{}""", schema))
+    }
+
+    @Test
+    fun remoteMcpApprovalPreviewRejectsTypeMismatch() {
+        val schema = Json.parseToJsonElement(
+            """{"type":"object","properties":{"count":{"type":"integer"}}}"""
+        ).jsonObject
+        assertNull(remoteMcpArgumentPreview("""{"count":"three"}""", schema))
+    }
 }
