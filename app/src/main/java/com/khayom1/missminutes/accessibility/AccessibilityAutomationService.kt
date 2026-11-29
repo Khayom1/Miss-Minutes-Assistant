@@ -39,6 +39,10 @@ internal fun classifyScreenActionVerification(
     else -> ScreenActionVerification.NO_VISIBLE_CHANGE
 }
 
+/** A GUI action may dispatch only against the exact fresh observation it was planned from. */
+internal fun isScreenObservationFresh(observed: String?, current: String?): Boolean =
+    !observed.isNullOrBlank() && observed == current
+
 class AccessibilityAutomationService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -401,7 +405,13 @@ class AccessibilityAutomationService : AccessibilityService() {
             }
 
             val actionResult = invokeService(
-                action = action,
+                action = { service ->
+                    if (!isScreenObservationFresh(before, service.activeScreenFingerprint())) {
+                        unverified("The foreground screen changed after the initial observation; no action was dispatched. Inspect the screen and request a fresh observation.")
+                    } else {
+                        action(service)
+                    }
+                },
                 timeoutMillis = ACTION_PHASE_TIMEOUT_MS
             )
             if (actionResult.startsWith("UNVERIFIED:")) return actionResult

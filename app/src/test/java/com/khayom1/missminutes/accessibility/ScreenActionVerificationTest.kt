@@ -41,4 +41,13 @@ class ScreenActionVerificationTest {
                 AndroidAccessibilityAutomationPlugin.PLUGIN_EXECUTION_TIMEOUT_MS
         )
     }
+
+    @Test
+    fun actionDispatchRequiresTheExactFreshObservation() {
+        assertTrue(isScreenObservationFresh("screen-a", "screen-a"))
+        assertFalse(isScreenObservationFresh("screen-a", "screen-b"))
+        assertFalse(isScreenObservationFresh("screen-a", null))
+        assertFalse(isScreenObservationFresh(null, "screen-a"))
+        assertFalse(isScreenObservationFresh("", "screen-a"))
+    }
 }
