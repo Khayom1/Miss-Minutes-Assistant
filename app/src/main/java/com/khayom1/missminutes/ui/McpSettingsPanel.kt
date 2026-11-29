@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.khayom1.missminutes.mcp.McpServerConfig
 import com.khayom1.missminutes.mcp.McpServerHealth
@@ -30,7 +31,7 @@ internal fun McpSettingsPanel(
     language: AppLanguage,
     servers: List<McpServerConfig>,
     health: List<McpServerHealth>,
-    onAddServer: (String, String) -> Boolean,
+    onAddServer: (String, String, String) -> Boolean,
     onToggleServer: (String, Boolean) -> Unit,
     onRemoveServer: (String) -> Unit,
     onRefresh: () -> Unit
@@ -39,6 +40,7 @@ internal fun McpSettingsPanel(
     val russian = language == AppLanguage.Russian
     var name by rememberSaveable { mutableStateOf("") }
     var endpoint by rememberSaveable { mutableStateOf("") }
+    var bearerToken by rememberSaveable { mutableStateOf("") }
     var addError by rememberSaveable { mutableStateOf<String?>(null) }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -74,12 +76,21 @@ internal fun McpSettingsPanel(
             placeholder = { Text("https://example.com/mcp") },
             singleLine = true
         )
+        OutlinedTextField(
+            value = bearerToken,
+            onValueChange = { bearerToken = it.take(2048); addError = null },
+            modifier = Modifier.fillMaxWidth().testTag("mcp_server_token"),
+            label = { Text(if (tajik) "Bearer token (ихтиёрӣ)" else if (russian) "Bearer token (необязательно)" else "Bearer token (optional)") },
+            visualTransformation = PasswordVisualTransformation(),
+            singleLine = true
+        )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
                 onClick = {
-                    if (onAddServer(name, endpoint)) {
+                    if (onAddServer(name, endpoint, bearerToken)) {
                         name = ""
                         endpoint = ""
+                        bearerToken = ""
                         addError = null
                     } else {
                         addError = when {
