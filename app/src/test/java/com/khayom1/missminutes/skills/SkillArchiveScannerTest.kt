@@ -64,11 +64,13 @@ class SkillArchiveScannerTest {
 
     @Test
     fun integrityReceiptDoesNotExposeDataClassCopyFactory() {
-        val archive = zip(
-            "demo/SKILL.md" to textBytes(
-                "---\\nname: immutable\\ndescription: Receipt cannot be copied.\\n---\\n"
-            )
-        )
+        val skill = """
+            ---
+            name: immutable
+            description: Receipt cannot be copied.
+            ---
+        """.trimIndent()
+        val archive = zip("demo/SKILL.md" to textBytes(skill))
         val receipt = SkillArchiveScanner.scan(archive).integrityReceipt
 
         assertNotNull(receipt)
