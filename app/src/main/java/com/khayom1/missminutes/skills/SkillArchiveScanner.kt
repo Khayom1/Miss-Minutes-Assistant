@@ -120,9 +120,11 @@ data class SkillArchiveScanResult(
  * loads classes, or executes any content. Unsupported/binary members keep import blocked.
  */
 object SkillArchiveScanner {
-    const val SCANNER_VERSION = 1
+    const val SCANNER_VERSION = 2
 
     private const val MAX_FINDINGS = 200
+    private const val MAX_DATA_FLOW_LINES = 2_048
+    private const val MAX_TAINTED_IDENTIFIERS = 128
     private const val MAX_REPORTED_ENTRIES = 50
     private const val MAX_BASE64_CANDIDATES_PER_FILE = 24
     private const val MAX_BASE64_CHARS = 8_192
@@ -1167,6 +1169,104 @@ object SkillArchiveScanner {
         }
     }
 
+    /**
+     * Independent, bounded same-file taint heuristic for common Python and JS/TS forms.
+     * It tracks identifier assignments from secret environment sources to network or
+     * process-execution sinks. It is not an AST, does not inspect other files, and never
+     * retains source values or code snippets in findings.
+     */
+    private fun inspectSecretDataFlow(
+        filePath: String,
+        text: String,
+        addFinding: (String, SkillFindingSeverity, String, Int, String) -> Unit
+    ) {
+        val extension = filePath.substringAfterLast('.', "").lowercase()
+        if (extension !in DATA_FLOW_EXTENSIONS) return
+
+        val lines = text.split('\n')
+        if (lines.size > MAX_DATA_FLOW_LINES) {
+            addFinding(
+                "SG022",
+                SkillFindingSeverity.HIGH,
+                filePath,
+                MAX_DATA_FLOW_LINES + 1,
+                "Same-file secret data-flow analysis exceeded its line budget; analysis is incomplete."
+            )
+            return
+        }
+
+        val taintedIdentifiers = linkedSetOf<String>()
+        var identifierBudgetReported = false
+        lines.forEachIndexed { index, rawLine ->
+            val line = rawLine.removeSuffix("\r")
+            val trimmed = line.trimStart()
+            if (trimmed.isBlank() || trimmed.startsWith("#") || trimmed.startsWith("//")) {
+                return@forEachIndexed
+            }
+
+            val identifiers = DATA_FLOW_IDENTIFIER.findAll(line).map { it.value }.toSet()
+            val carriesTaintedValue = identifiers.any { it in taintedIdentifiers }
+            val hasSecretSource = SECRET_ENV_SOURCE_PATTERNS.any { it.containsMatchIn(line) }
+
+            val assignment = DATA_FLOW_ASSIGNMENT.find(line)
+            if (assignment != null) {
+                val variable = assignment.groupValues[1]
+                val expressionIdentifiers = DATA_FLOW_IDENTIFIER.findAll(assignment.groupValues[2])
+                    .map { it.value }
+                    .toSet()
+                if (hasSecretSource || expressionIdentifiers.any { it in taintedIdentifiers }) {
+                    if (variable !in taintedIdentifiers) {
+                        if (taintedIdentifiers.size >= MAX_TAINTED_IDENTIFIERS) {
+                            if (!identifierBudgetReported) {
+                                addFinding(
+                                    "SG022",
+                                    SkillFindingSeverity.HIGH,
+                                    filePath,
+                                    index + 1,
+                                    "Secret data-flow identifier budget exceeded; analysis is incomplete."
+                                )
+                                identifierBudgetReported = true
+                            }
+                        } else {
+                            taintedIdentifiers += variable
+                        }
+                    }
+                }
+            }
+
+            if (DATA_FLOW_SINK_PATTERN.containsMatchIn(line) &&
+                (hasSecretSource || carriesTaintedValue)
+            ) {
+                addFinding(
+                    "SG022",
+                    SkillFindingSeverity.HIGH,
+                    filePath,
+                    index + 1,
+                    "Possible same-file flow from a secret environment source to a network or command-execution sink; review the data path. Values and source text are not retained."
+                )
+            }
+        }
+    }
+
+    private const val SECRET_ENV_NAME_PATTERN =
+        "[A-Za-z0-9_]*(?:API[_-]?KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|PRIVATE[_-]?KEY|AUTH|ACCESS[_-]?KEY)[A-Za-z0-9_]*"
+    private val DATA_FLOW_EXTENSIONS = setOf("py", "js", "mjs", "cjs", "ts", "tsx", "jsx")
+    private val DATA_FLOW_IDENTIFIER = Regex("""[A-Za-z_][A-Za-z0-9_]*""")
+    private val DATA_FLOW_ASSIGNMENT = Regex(
+        """^\s*(?:(?:export\s+)?(?:const|let|var|val)\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.+)$"""
+    )
+    private val SECRET_ENV_SOURCE_PATTERNS = listOf(
+        Regex("""(?i)\bprocess\.env\.$SECRET_ENV_NAME_PATTERN\b"""),
+        Regex("""(?i)\bprocess\.env\[\s*['"]$SECRET_ENV_NAME_PATTERN['"]\s*]"""),
+        Regex("""(?i)\bos\.(?:getenv|environ\.get)\(\s*['"]$SECRET_ENV_NAME_PATTERN['"]\s*\)"""),
+        Regex("""(?i)\bos\.environ\[\s*['"]$SECRET_ENV_NAME_PATTERN['"]\s*]"""),
+        Regex("""(?i)\bDeno\.env\.get\(\s*['"]$SECRET_ENV_NAME_PATTERN['"]\s*\)"""),
+        Regex("""(?i)\bgetenv\(\s*['"]$SECRET_ENV_NAME_PATTERN['"]\s*\)""")
+    )
+    private val DATA_FLOW_SINK_PATTERN = Regex(
+        """(?i)\b(?:fetch|urlopen|sendBeacon|sendall)\s*\(|\b(?:requests?|httpx|aiohttp|axios|http|https)\s*\.\s*(?:get|post|put|patch|request|delete)\s*\(|\bsubprocess\s*\.\s*(?:run|call|Popen|check_output)\s*\(|\b(?:exec|execSync|spawn|spawnSync|system|popen|eval|Function)\s*\("""
+    )
+
     private fun scanText(
         filePath: String,
         text: String,
@@ -1200,5 +1300,6 @@ object SkillArchiveScanner {
         inspectMultiStageDownloads(filePath, text, addFinding)
         inspectMcpToolConfiguration(filePath, text, addFinding)
         inspectHomoglyphs(filePath, text, addFinding)
+        inspectSecretDataFlow(filePath, text, addFinding)
     }
 }

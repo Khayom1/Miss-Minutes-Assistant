@@ -237,10 +237,10 @@ class MainActivityTest {
         composeRule.onNodeWithText("History").performClick()
         composeRule.onNodeWithText("Persistent conversation title").assertIsDisplayed()
         composeRule.onNodeWithText("Open").performClick()
-        // The same conversation title is also rendered in History, so wait for
-        // the Chat-only composer before asserting that navigation completed.
+        // A restored conversation is not an empty workspace; verify its message and composer.
         waitForChatScreen()
-        composeRule.onNodeWithText("How can I help?").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_input").assertIsDisplayed()
+        composeRule.onNodeWithText("Persistent conversation title").performScrollTo().assertIsDisplayed()
         composeRule.waitUntil(timeoutMillis = 5_000) {
             composeRule.onAllNodesWithText("Mock AI response").fetchSemanticsNodes().isNotEmpty()
         }
