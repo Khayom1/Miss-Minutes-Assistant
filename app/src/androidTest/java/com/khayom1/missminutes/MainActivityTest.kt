@@ -248,7 +248,9 @@ class MainActivityTest {
         composeRule.onNodeWithText("How can I help?").assertIsDisplayed()
         composeRule.onNodeWithTag("chat_input").assertIsDisplayed()
 
-        lateCompletion.complete(AiCompletion(content = "Late original conversation response", model = "test-mock"))
+        composeRule.runOnIdle {
+            lateCompletion.complete(AiCompletion(content = "Late original conversation response", model = "test-mock"))
+        }
         composeRule.waitForIdle()
         assertEquals(
             0,
@@ -273,7 +275,9 @@ class MainActivityTest {
             composeRule.onAllNodesWithTag("chat_send").fetchSemanticsNodes().isNotEmpty()
         }
 
-        pending.complete(AiCompletion(content = "Cancelled late response", model = "test-mock"))
+        composeRule.runOnIdle {
+            pending.complete(AiCompletion(content = "Cancelled late response", model = "test-mock"))
+        }
         composeRule.waitForIdle()
         assertTrue(composeRule.onAllNodesWithText("Cancelled late response").fetchSemanticsNodes().isEmpty())
 
