@@ -284,4 +284,16 @@ class RemoteA2aManager(
             ?: throw IOException("The A2A agent must be rediscovered before invocation.")
         return client.sendMessage(card, message, userApproved)
     }
+
+    suspend fun getTask(
+        agentName: String,
+        taskId: String,
+        userApproved: Boolean
+    ): A2aInvocationResult {
+        val agent = store.load().firstOrNull { it.enabled && it.name == agentName }
+            ?: throw SecurityException("The configured A2A agent is no longer available.")
+        val card = discoveredCards[agent.id]
+            ?: throw IOException("The A2A agent must be rediscovered before task lookup.")
+        return client.getTask(card, taskId, userApproved)
+    }
 }

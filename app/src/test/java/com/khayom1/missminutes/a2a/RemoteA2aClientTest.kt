@@ -349,4 +349,107 @@ class RemoteA2aClientTest {
         assertFalse(error.outcomeUncertain)
         assertEquals(1, calls)
     }
+
+    @Test
+    fun taskGetRequestUsesBoundedJsonRpcMethodAndRequestedId() {
+        val request = buildA2aTaskGetRequest(77, "task-123")
+        assertEquals("2.0", request["jsonrpc"]?.toString()?.trim('"'))
+        assertEquals("77", request["id"]?.toString())
+        assertEquals("tasks/get", request["method"]?.toString()?.trim('"'))
+        assertEquals("task-123", request["params"]!!.jsonObject["id"]?.toString()?.trim('"'))
+    }
+
+    @Test
+    fun taskLookupRequiresApprovalAndDoesNotDispatchWhenUnapproved() = runBlocking {
+        var calls = 0
+        val http = OkHttpClient.Builder().addInterceptor { calls++; throw IOException("must not dispatch") }.build()
+        val card = parseA2aAgentCard(
+            Json.parseToJsonElement("""{"name":"Agent","url":"https://agent.example/a2a"}""").jsonObject,
+            "https://agent.example"
+        )!!
+
+        val error = runCatching {
+            RemoteA2aClient(http).getTask(card, "task-123", userApproved = false)
+        }.exceptionOrNull()
+
+        assertTrue(error is SecurityException)
+        assertEquals(0, calls)
+    }
+
+    @Test
+    fun approvedTaskLookupReturnsOnlyTheRequestedTaskAndMakesOneRequest() = runBlocking {
+        var calls = 0
+        var capturedBody: String? = null
+        val http = OkHttpClient.Builder().addInterceptor { chain ->
+            calls++
+            val buffer = Buffer()
+            chain.request().body?.writeTo(buffer)
+            capturedBody = buffer.readUtf8()
+            val request = Json.parseToJsonElement(capturedBody!!).jsonObject
+            val id = request["id"]!!.toString()
+            Response.Builder()
+                .request(chain.request())
+                .protocol(Protocol.HTTP_1_1)
+                .code(200)
+                .message("OK")
+                .body(
+                    """{"jsonrpc":"2.0","id":$id,"result":{"id":"task-123","status":{"state":"completed"},"artifacts":[{"parts":[{"text":"task finished"}]}]}}"""
+                        .toResponseBody("application/json".toMediaType())
+                )
+                .build()
+        }.build()
+        val card = parseA2aAgentCard(
+            Json.parseToJsonElement("""{"name":"Agent","url":"https://agent.example/a2a"}""").jsonObject,
+            "https://agent.example"
+        )!!
+
+        val result = RemoteA2aClient(http).getTask(card, "task-123", userApproved = true)
+
+        assertEquals(1, calls)
+        assertEquals("tasks/get", Json.parseToJsonElement(capturedBody!!).jsonObject["method"]?.toString()?.trim('"'))
+        assertEquals("task-123", result.taskId)
+        assertEquals("completed", result.state)
+        assertEquals("task finished", result.text)
+    }
+
+    @Test
+    fun mismatchedTaskIdIsUncertainAndNeverRetried() = runBlocking {
+        var calls = 0
+        val http = OkHttpClient.Builder().addInterceptor { chain ->
+            calls++
+            val request = Json.parseToJsonElement(
+                Buffer().apply { chain.request().body?.writeTo(this) }.readUtf8()
+            ).jsonObject
+            val id = request["id"]!!.toString()
+            Response.Builder()
+                .request(chain.request())
+                .protocol(Protocol.HTTP_1_1)
+                .code(200)
+                .message("OK")
+                .body(
+                    """{"jsonrpc":"2.0","id":$id,"result":{"id":"different-task","status":{"state":"completed"}}}"""
+                        .toResponseBody("application/json".toMediaType())
+                )
+                .build()
+        }.build()
+        val card = parseA2aAgentCard(
+            Json.parseToJsonElement("""{"name":"Agent","url":"https://agent.example/a2a"}""").jsonObject,
+            "https://agent.example"
+        )!!
+
+        val error = runCatching {
+            RemoteA2aClient(http).getTask(card, "task-123", userApproved = true)
+        }.exceptionOrNull() as RemoteA2aCallException
+
+        assertTrue(error.outcomeUncertain)
+        assertEquals(1, calls)
+    }
+
+    @Test
+    fun taskIdMustBeBoundedAndFreeOfControlCharacters() {
+        assertTrue(runCatching { buildA2aTaskGetRequest(1, "task-123") }.isSuccess)
+        assertTrue(runCatching { buildA2aTaskGetRequest(1, "") }.isFailure)
+        assertTrue(runCatching { buildA2aTaskGetRequest(1, "x".repeat(129)) }.isFailure)
+        assertTrue(runCatching { buildA2aTaskGetRequest(1, "task\\n123") }.isFailure)
+    }
 }
