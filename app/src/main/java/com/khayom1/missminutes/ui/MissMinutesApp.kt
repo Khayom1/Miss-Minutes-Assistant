@@ -2724,6 +2724,17 @@ private fun HistoryScreen(
 }
 
 @Composable
+private fun SettingsSectionHeader(title: String) {
+    Text(
+        text = title,
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 2.dp),
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.primary,
+        fontWeight = FontWeight.SemiBold
+    )
+}
+
+@Composable
 private fun SettingsScreen(
     copy: UiCopy,
     language: AppLanguage,
@@ -2811,6 +2822,7 @@ private fun SettingsScreen(
     ) {
         Text(copy.settingsTitle, style = MaterialTheme.typography.headlineMedium)
         AssistantRoleSettingsPanel()
+        SettingsSectionHeader(if (language == AppLanguage.Tajik) "Намуди зоҳирӣ ва забон" else if (language == AppLanguage.Russian) "Язык и оформление" else "Language & appearance")
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(copy.language, fontWeight = FontWeight.SemiBold)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2844,6 +2856,7 @@ private fun SettingsScreen(
                 )
             }
         }
+        SettingsSectionHeader(if (language == AppLanguage.Tajik) "Зеҳни сунъӣ ва овоз" else if (language == AppLanguage.Russian) "ИИ и голос" else "AI & voice")
         val keyTitle = when (language) {
             AppLanguage.English -> "DeepSeek API key"
             AppLanguage.Russian -> "Ключ API DeepSeek"
@@ -2901,6 +2914,7 @@ private fun SettingsScreen(
                 }
             }
         }
+        SettingsSectionHeader(if (language == AppLanguage.Tajik) "Идоракунии ёвар" else if (language == AppLanguage.Russian) "Управление помощником" else "Assistant controls")
         val overlayContext = LocalContext.current
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
@@ -3027,6 +3041,7 @@ private fun SettingsScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodySmall
         )
+        SettingsSectionHeader(if (language == AppLanguage.Tajik) "Пайвастшавӣ ва агентҳо" else if (language == AppLanguage.Russian) "Подключения и агенты" else "Connections & agents")
         McpSettingsPanel(
             language = language,
             servers = mcpServers,
@@ -3048,6 +3063,7 @@ private fun SettingsScreen(
             onRefresh = onRefreshA2a
         )
         SkillArchiveScanPanel(language = language)
+        SettingsSectionHeader(if (language == AppLanguage.Tajik) "Плагинҳо ва абзорҳои телефон" else if (language == AppLanguage.Russian) "Плагины и инструменты телефона" else "Plugins & device tools")
         var pendingDeviceCommand by remember { mutableStateOf<DeviceToolCommand?>(null) }
         var deviceToolMessage by remember { mutableStateOf<String?>(null) }
         var shareTextDraft by rememberSaveable { mutableStateOf("") }
@@ -3457,6 +3473,7 @@ private fun SettingsScreen(
                 )
             }
         }
+        SettingsSectionHeader(if (language == AppLanguage.Tajik) "Вазифаҳо ва хотира" else if (language == AppLanguage.Russian) "Задачи и память" else "Tasks & memory")
         var showAgentTaskPanel by rememberSaveable { mutableStateOf(false) }
         OutlinedButton(
             onClick = { showAgentTaskPanel = !showAgentTaskPanel },
@@ -3580,6 +3597,7 @@ private fun SettingsScreen(
             Text(copy.about, fontWeight = FontWeight.SemiBold)
             Text("${ProductIdentity.NAME} · ${copy.version} ${ProductIdentity.VERSION_NAME}")
         }
+        SettingsSectionHeader(if (language == AppLanguage.Tajik) "Нусхаи эҳтиётӣ ва маълумот" else if (language == AppLanguage.Russian) "Резервная копия и данные" else "Backup & data")
         BackupRestorePanel(
             language = language,
             categories = backupCategories,
