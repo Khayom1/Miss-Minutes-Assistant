@@ -446,10 +446,37 @@ class RemoteA2aClientTest {
     }
 
     @Test
+    fun taskLookup404IsKnownMissingAndNeverRetried() = runBlocking {
+        var calls = 0
+        val http = OkHttpClient.Builder().addInterceptor { chain ->
+            calls++
+            Response.Builder()
+                .request(chain.request())
+                .protocol(Protocol.HTTP_1_1)
+                .code(404)
+                .message("Not Found")
+                .body("not found".toResponseBody())
+                .build()
+        }.build()
+        val card = parseA2aAgentCard(
+            Json.parseToJsonElement("""{"name":"Agent","url":"https://agent.example/a2a"}""").jsonObject,
+            "https://agent.example"
+        )!!
+
+        val error = runCatching {
+            RemoteA2aClient(http).getTask(card, "task-123", userApproved = true)
+        }.exceptionOrNull() as RemoteA2aCallException
+
+        assertEquals(404, error.statusCode)
+        assertFalse(error.outcomeUncertain)
+        assertEquals(1, calls)
+    }
+
+    @Test
     fun taskIdMustBeBoundedAndFreeOfControlCharacters() {
         assertTrue(runCatching { buildA2aTaskGetRequest(1, "task-123") }.isSuccess)
         assertTrue(runCatching { buildA2aTaskGetRequest(1, "") }.isFailure)
         assertTrue(runCatching { buildA2aTaskGetRequest(1, "x".repeat(129)) }.isFailure)
-        assertTrue(runCatching { buildA2aTaskGetRequest(1, "task\\n123") }.isFailure)
+        assertTrue(runCatching { buildA2aTaskGetRequest(1, "task\n123") }.isFailure)
     }
 }
