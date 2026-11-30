@@ -8,6 +8,14 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material3.Surface
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -1894,6 +1902,7 @@ fun MissMinutesApp(
                         when (screen) {
                             AppScreen.Chat -> ChatScreen(
                                 copy = copy,
+                                language = language,
                                 messages = messages,
                                 draft = draft,
                                 isSending = isSending,
@@ -2129,6 +2138,7 @@ private fun LoadingScreen() {
 @Composable
 private fun ChatScreen(
     copy: UiCopy,
+    language: AppLanguage,
     messages: List<ChatMessage>,
     draft: String,
     isSending: Boolean,
@@ -2143,101 +2153,340 @@ private fun ChatScreen(
     speechListening: Boolean,
     speechError: String?,
     onSpeechInput: () -> Unit
-) { 
+) {
     val messageListState = rememberLazyListState()
     val focusManager = LocalFocusManager.current
-    LaunchedEffect(messages.lastOrNull()?.id) {
-        if (messages.isNotEmpty()) {
-            messageListState.scrollToItem(messages.lastIndex)
+    var showConnectionInfo by rememberSaveable { mutableStateOf(false) }
+    val latestAssistantMessage = messages.lastOrNull { !it.isUser }
+    val voiceTitle = when (language) {
+        AppLanguage.Tajik -> "Овози Miss Minutes"
+        AppLanguage.Russian -> "Голос Miss Minutes"
+        AppLanguage.English -> "Miss Minutes voice"
+    }
+    val voiceStatus = when {
+        speechListening -> when (language) {
+            AppLanguage.Tajik -> "Гӯш мекунам — сухан ба матн мегузарад"
+            AppLanguage.Russian -> "Слушаю — речь преобразуется в текст"
+            AppLanguage.English -> "Listening — speech is transcribed to text"
         }
+        speakingMessageId != null -> voicePreparing
+        voiceError != null || speechError != null -> when (language) {
+            AppLanguage.Tajik -> "Овоз дастрас нест"
+            AppLanguage.Russian -> "Голос недоступен"
+            AppLanguage.English -> "Voice unavailable"
+        }
+        else -> when (language) {
+            AppLanguage.Tajik -> "Микрофон танҳо баъди пахши тугма фаъол мешавад"
+            AppLanguage.Russian -> "Микрофон включается только после нажатия"
+            AppLanguage.English -> "The microphone starts only after you tap"
+        }
+    }
+    val voiceReplyLabel = if (latestAssistantMessage != null &&
+        speakingMessageId == latestAssistantMessage.id
+    ) copy.stopSpeaking else copy.speak
+
+    LaunchedEffect(messages.lastOrNull()?.id) {
+        if (messages.isNotEmpty()) messageListState.animateScrollToItem(messages.lastIndex)
     }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                text = copy.welcomeTitle,
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                text = copy.welcomeBody,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        LazyColumn(
-            state = messageListState,
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            items(messages, key = { it.id }) { message ->
-                MessageBubble(
-                    message = message,
-                    youLabel = copy.you,
-                    speakLabel = if (speakingMessageId == message.id) copy.stopSpeaking else copy.speak,
-                    onSpeak = { onSpeak(message) }
+            MissMinutesAvatar(Modifier.size(64.dp))
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    ProductIdentity.NAME,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    when (language) {
+                        AppLanguage.Tajik -> "Ёвари шахсии шумо"
+                        AppLanguage.Russian -> "Ваш персональный помощник"
+                        AppLanguage.English -> "Your personal assistant"
+                    },
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primaryContainer
+            ) {
+                Text(
+                    when {
+                        isSending -> when (language) {
+                            AppLanguage.Tajik -> "Фикр…"
+                            AppLanguage.Russian -> "Думаю…"
+                            AppLanguage.English -> "Thinking…"
+                        }
+                        speechListening -> when (language) {
+                            AppLanguage.Tajik -> "Гӯш"
+                            AppLanguage.Russian -> "Слушаю"
+                            AppLanguage.English -> "Listening"
+                        }
+                        else -> when (language) {
+                            AppLanguage.Tajik -> "Омода"
+                            AppLanguage.Russian -> "Готова"
+                            AppLanguage.English -> "Ready"
+                        }
+                    },
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
                 )
             }
         }
-        if (voiceError != null || speechError != null) {
-            Text(voiceError ?: speechError.orEmpty(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-        } else if (speechListening) {
-            Text(copy.speechListening, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-        } else if (speakingMessageId != null) {
-            Text(voicePreparing, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+
+        Card(
+            modifier = Modifier.fillMaxWidth().testTag("chat_voice_console"),
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+            )
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(9.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(voiceTitle, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            voiceStatus,
+                            color = if (speechListening || speakingMessageId != null) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        listOf(9, 16, 25, 19, 12, 22, 11).forEachIndexed { index, barHeight ->
+                            Box(
+                                modifier = Modifier
+                                    .width(4.dp)
+                                    .height((if (speechListening || speakingMessageId != null) barHeight else 6).dp)
+                                    .background(
+                                        color = if (speechListening || speakingMessageId != null) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.outlineVariant
+                                        },
+                                        shape = CircleShape
+                                    )
+                            )
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Button(
+                        onClick = onSpeechInput,
+                        enabled = !isSending,
+                        modifier = Modifier.weight(1f).testTag("speech_input"),
+                        shape = RoundedCornerShape(16.dp)
+                    ) {
+                        Text(if (speechListening) copy.stopListening else copy.dictate)
+                    }
+                    OutlinedButton(
+                        onClick = { latestAssistantMessage?.let(onSpeak) },
+                        enabled = latestAssistantMessage != null,
+                        modifier = Modifier.weight(1f).testTag("voice_reply"),
+                        shape = RoundedCornerShape(16.dp)
+                    ) {
+                        Text(voiceReplyLabel)
+                    }
+                }
+                Text(
+                    when (language) {
+                        AppLanguage.Tajik -> "Шинохти нутқ дар худи Android иҷро мешавад, агар модели офлайнии забон насб бошад. Ҷавоб бо овози офлайнии дастгоҳ хонда мешавад. Диктант танҳо матнро пур мекунад — фиристодан бо интихоби шумо аст."
+                        AppLanguage.Russian -> "Распознавание выполняется на устройстве при наличии офлайн-модели языка. Ответ озвучивается системным офлайн-голосом. Диктовка только заполняет текст — отправка остаётся под вашим контролем."
+                        AppLanguage.English -> "Speech recognition uses an installed on-device language model. Replies use the device's offline voice. Dictation only fills the draft; sending remains your choice."
+                    },
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelSmall
+                )
+            }
         }
-        Text(
-            text = copy.gatewayNotice,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        if (error != null) {
+
+        if (voiceError != null || speechError != null) {
             Text(
-                text = error,
+                text = voiceError ?: speechError.orEmpty(),
+                modifier = Modifier.fillMaxWidth().testTag("voice_error"),
                 color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.bodySmall
             )
         }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+
+        TextButton(
+            onClick = { showConnectionInfo = !showConnectionInfo },
+            modifier = Modifier.testTag("chat_connection_info")
         ) {
-            OutlinedTextField(
-                value = draft,
-                onValueChange = { if (it.length <= 8_000) onDraftChange(it) },
-                modifier = Modifier.weight(1f).testTag("chat_input"),
-                placeholder = { Text(copy.composerHint) },
-                maxLines = 4,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                keyboardActions = KeyboardActions(onSend = { focusManager.clearFocus(); onSend() })
-            )
-            TextButton(
-                onClick = onSpeechInput,
-                enabled = !isSending,
-                modifier = Modifier.testTag("speech_input")
-            ) {
-                Text(if (speechListening) copy.stopListening else copy.dictate)
-            }
-            if (isSending) {
-                Text(copy.sending, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                TextButton(
-                    onClick = onCancel,
-                    modifier = Modifier.testTag("chat_cancel")
-                ) {
-                    Text(copy.cancel)
+            Text(
+                when (language) {
+                    AppLanguage.Tajik -> if (showConnectionInfo) "Пӯшидани маълумоти пайвастшавӣ" else "Маълумот дар бораи AI ва махфият"
+                    AppLanguage.Russian -> if (showConnectionInfo) "Скрыть сведения о подключении" else "ИИ и конфиденциальность"
+                    AppLanguage.English -> if (showConnectionInfo) "Hide connection details" else "AI and privacy details"
                 }
-            } else {
-                Button(
-                    onClick = { focusManager.clearFocus(); onSend() },
-                    enabled = draft.isNotBlank(),
-                    modifier = Modifier.testTag("chat_send")
+            )
+        }
+        if (showConnectionInfo) {
+            Text(
+                copy.gatewayNotice,
+                modifier = Modifier.fillMaxWidth().testTag("chat_gateway_notice"),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+
+        if (error != null) {
+            Text(
+                text = error,
+                modifier = Modifier.fillMaxWidth().testTag("chat_error"),
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+
+        if (messages.isEmpty()) {
+            Box(
+                modifier = Modifier.weight(1f).fillMaxWidth().testTag("chat_empty_state"),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(copy.send)
+                    Text(
+                        copy.welcomeTitle,
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        copy.welcomeBody,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Text(
+                        when (language) {
+                            AppLanguage.Tajik -> "Метавонед нависед ё бо овоз диктант кунед."
+                            AppLanguage.Russian -> "Напишите сообщение или продиктуйте его."
+                            AppLanguage.English -> "Type a message or dictate it with your voice."
+                        },
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        val suggestions = when (language) {
+                            AppLanguage.Tajik -> listOf("Ту чӣ кор карда метавонӣ?", "Ба ман дар кор кӯмак кун", "Фарқи A2A ва MCP чист?")
+                            AppLanguage.Russian -> listOf("Что ты умеешь?", "Помоги мне с задачей", "Чем отличаются A2A и MCP?")
+                            AppLanguage.English -> listOf("What can you do?", "Help me with a task", "What is the difference between A2A and MCP?")
+                        }
+                        suggestions.forEachIndexed { index, suggestion ->
+                            TextButton(
+                                onClick = { onDraftChange(suggestion) },
+                                modifier = Modifier.testTag("chat_suggestion_$index")
+                            ) {
+                                Text(suggestion)
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            LazyColumn(
+                state = messageListState,
+                modifier = Modifier.weight(1f).fillMaxWidth().testTag("chat_message_list"),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(messages, key = { it.id }) { message ->
+                    MessageBubble(
+                        message = message,
+                        youLabel = copy.you,
+                        speakLabel = if (speakingMessageId == message.id) copy.stopSpeaking else copy.speak,
+                        onSpeak = { onSpeak(message) }
+                    )
+                }
+                if (isSending) {
+                    item(key = "assistant-thinking") {
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainer
+                        ) {
+                            Text(
+                                copy.sending,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        Card(
+            modifier = Modifier.fillMaxWidth().testTag("chat_composer"),
+            shape = RoundedCornerShape(22.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainer
+            )
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(8.dp),
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = { if (it.length <= 8_000) onDraftChange(it) },
+                    modifier = Modifier.weight(1f).testTag("chat_input"),
+                    placeholder = { Text(copy.composerHint) },
+                    maxLines = 4,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                    keyboardActions = KeyboardActions(onSend = {
+                        focusManager.clearFocus()
+                        if (!isSending) onSend()
+                    })
+                )
+                if (isSending) {
+                    TextButton(
+                        onClick = onCancel,
+                        modifier = Modifier.testTag("chat_cancel")
+                    ) {
+                        Text(copy.cancel)
+                    }
+                } else {
+                    Button(
+                        onClick = { focusManager.clearFocus(); onSend() },
+                        enabled = draft.isNotBlank(),
+                        modifier = Modifier.testTag("chat_send"),
+                        shape = RoundedCornerShape(16.dp)
+                    ) {
+                        Text(copy.send)
+                    }
                 }
             }
         }
@@ -2251,26 +2500,51 @@ private fun MessageBubble(
     speakLabel: String,
     onSpeak: () -> Unit
 ) {
-    Card(
+    Row(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = if (message.isUser) {
-                MaterialTheme.colorScheme.primaryContainer
-            } else {
-                MaterialTheme.colorScheme.surfaceVariant
-            }
-        )
+        horizontalArrangement = if (message.isUser) Arrangement.End else Arrangement.Start
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Text(
-                text = if (message.isUser) youLabel else ProductIdentity.NAME,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold
+        Card(
+            modifier = Modifier.fillMaxWidth(0.9f),
+            shape = RoundedCornerShape(
+                topStart = 20.dp,
+                topEnd = 20.dp,
+                bottomEnd = if (message.isUser) 6.dp else 20.dp,
+                bottomStart = if (message.isUser) 20.dp else 6.dp
+            ),
+            colors = CardDefaults.cardColors(
+                containerColor = if (message.isUser) {
+                    MaterialTheme.colorScheme.primaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHigh
+                }
             )
-            Text(text = message.text)
-            if (!message.isUser) {
-                TextButton(onClick = onSpeak, modifier = Modifier.testTag("tts_message")) {
-                    Text(speakLabel)
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = if (message.isUser) youLabel else ProductIdentity.NAME,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (message.isUser) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.primary
+                    }
+                )
+                Text(
+                    text = message.text,
+                    style = MaterialTheme.typography.bodyLarge
+                )
+                if (!message.isUser) {
+                    TextButton(
+                        onClick = onSpeak,
+                        modifier = Modifier.testTag("tts_message")
+                    ) {
+                        Text(speakLabel)
+                    }
                 }
             }
         }

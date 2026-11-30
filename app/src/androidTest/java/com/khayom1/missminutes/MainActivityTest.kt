@@ -331,6 +331,16 @@ class MainActivityTest {
     }
 
     @Test
+    fun chatShowsAnimatedMissMinutesIdentityAndTwoWayVoiceControls() {
+        assertChatReady()
+        composeRule.onNodeWithTag("miss_minutes_avatar").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_voice_console").assertIsDisplayed()
+        composeRule.onNodeWithTag("speech_input").assertIsDisplayed()
+        composeRule.onNodeWithTag("voice_reply").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_composer").assertIsDisplayed()
+    }
+
+    @Test
     fun rejectedDeepSeekKeyShowsClearSettingsHintWithoutAccountGate() {
         assertChatReady()
         aiProvider.nextError = AiProviderException.InvalidApiKey()

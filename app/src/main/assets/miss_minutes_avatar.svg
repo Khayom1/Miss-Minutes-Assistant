@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="Miss Minutes animated vector character">
+  <defs>
+    <radialGradient id="halo" cx="50%" cy="46%" r="60%">
+      <stop offset="0" stop-color="#ffbd67" stop-opacity=".42"/>
+      <stop offset=".65" stop-color="#f47b2b" stop-opacity=".12"/>
+      <stop offset="1" stop-color="#f47b2b" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="dial" cx="33%" cy="24%" r="78%">
+      <stop offset="0" stop-color="#fff2c9"/>
+      <stop offset=".46" stop-color="#ffc36e"/>
+      <stop offset="1" stop-color="#e96c25"/>
+    </radialGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fff5d9"/>
+      <stop offset=".45" stop-color="#f7a34e"/>
+      <stop offset="1" stop-color="#8c351b"/>
+    </linearGradient>
+    <filter id="softGlow" x="-80%" y="-80%" width="260%" height="260%">
+      <feGaussianBlur stdDeviation="5"/>
+    </filter>
+    <filter id="faceShadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="4"/>
+      <feOffset dy="4"/>
+      <feComponentTransfer><feFuncA type="linear" slope=".28"/></feComponentTransfer>
+      <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <style>
+    .orbit { transform-box: fill-box; transform-origin: center; animation: orbit 13s linear infinite; }
+    .orbit.reverse { animation-direction: reverse; animation-duration: 18s; }
+    .drift { transform-box: fill-box; transform-origin: center; animation: drift 4.8s ease-in-out infinite; }
+    .pulse { animation: pulse 3.2s ease-in-out infinite; transform-origin: center; }
+    .filament { fill:none; stroke-linecap:round; stroke-linejoin:round; }
+    .dash { stroke-dasharray: 3 8 18 10; animation: dash 10s linear infinite; }
+    @keyframes orbit { to { transform: rotate(360deg); } }
+    @keyframes drift { 0%,100% { transform: translateY(0) rotate(-2deg); } 50% { transform: translateY(-5px) rotate(3deg); } }
+    @keyframes pulse { 0%,100% { opacity:.72; transform:scale(.98); } 50% { opacity:1; transform:scale(1.035); } }
+    @keyframes dash { to { stroke-dashoffset: -180; } }
+    @media (prefers-reduced-motion: reduce) {
+      .orbit,.drift,.pulse,.dash { animation:none !important; }
+    }
+  </style>
+  <circle cx="128" cy="128" r="122" fill="url(#halo)"/>
+  <g class="orbit" opacity=".9">
+    <path class="filament dash" d="M27 130 C35 64 88 24 144 27 C199 31 235 77 227 128 C218 188 175 226 119 226 C68 225 30 190 27 130Z" stroke="#ffb15c" stroke-width="2.6"/>
+    <path class="filament" d="M19 145 C46 188 73 207 112 213 C166 221 219 177 233 126" stroke="#ffe0ab" stroke-width="1.5" opacity=".9"/>
+    <path class="filament" d="M42 47 C77 19 119 16 152 27 C186 39 214 67 224 93" stroke="#e9782d" stroke-width="4" opacity=".75"/>
+  </g>
+  <g class="orbit reverse" opacity=".8">
+    <path class="filament" d="M32 100 C66 37 111 23 151 39 C190 54 216 91 213 131 C209 181 171 213 132 219" stroke="#fff1d5" stroke-width="1.8"/>
+    <path class="filament dash" d="M50 212 C12 165 20 93 70 50 C111 14 170 22 205 63" stroke="#f38a3b" stroke-width="2.2"/>
+    <path class="filament" d="M9 119 C43 107 47 57 90 34 M164 224 C200 205 220 183 244 147" stroke="#ffca83" stroke-width="1.3" opacity=".85"/>
+  </g>
+  <g class="pulse">
+    <circle cx="128" cy="128" r="88" fill="#eb762b" opacity=".16" filter="url(#softGlow)"/>
+    <circle cx="128" cy="128" r="75" fill="url(#rim)" filter="url(#faceShadow)"/>
+    <circle cx="128" cy="128" r="68" fill="url(#dial)" stroke="#fff0ce" stroke-width="3"/>
+    <circle cx="128" cy="128" r="60" fill="none" stroke="#a94e20" stroke-opacity=".42" stroke-width="1.5"/>
+    <g stroke="#8e421f" stroke-width="3" stroke-linecap="round" opacity=".72">
+      <path d="M128 72 V80 M128 176 V184 M72 128 H80 M176 128 H184"/>
+      <path d="M88 88 L94 94 M162 162 L168 168 M168 88 L162 94 M94 162 L88 168" stroke-width="2"/>
+    </g>
+    <path d="M92 108 Q103 96 114 106" fill="none" stroke="#74341e" stroke-width="5" stroke-linecap="round"/>
+    <path d="M142 106 Q153 96 164 108" fill="none" stroke="#74341e" stroke-width="5" stroke-linecap="round"/>
+    <ellipse cx="103" cy="119" rx="9" ry="13" fill="#47251b"/>
+    <ellipse cx="153" cy="119" rx="9" ry="13" fill="#47251b"/>
+    <circle cx="106" cy="115" r="3" fill="#fff5dc"/>
+    <circle cx="156" cy="115" r="3" fill="#fff5dc"/>
+    <path d="M99 151 Q128 174 157 151" fill="none" stroke="#71331e" stroke-width="5" stroke-linecap="round"/>
+    <path d="M128 129 L128 94 M128 129 L151 141" fill="none" stroke="#9a4a21" stroke-width="3.5" stroke-linecap="round"/>
+    <circle cx="128" cy="129" r="5" fill="#fff3d7" stroke="#9a4a21" stroke-width="2"/>
+    <path d="M92 70 Q128 54 164 70" fill="none" stroke="#fff6dd" stroke-width="2.5" opacity=".8"/>
+  </g>
+  <g class="drift" fill="none" stroke-linecap="round">
+    <path d="M41 91 Q15 65 35 41 Q45 29 58 34" stroke="#ffe4b8" stroke-width="2.2" opacity=".85"/>
+    <path d="M201 55 Q235 63 229 95 Q226 107 216 112" stroke="#ffb45f" stroke-width="3" opacity=".82"/>
+    <path d="M29 168 Q11 190 39 211" stroke="#f28a3d" stroke-width="2" opacity=".85"/>
+    <path d="M216 171 Q244 190 221 220" stroke="#fff0d0" stroke-width="2" opacity=".8"/>
+  </g>
+  <circle cx="128" cy="128" r="2" fill="#fff6df" opacity=".8"/>
+</svg>
