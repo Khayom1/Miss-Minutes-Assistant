@@ -143,9 +143,9 @@ class AccessibilityAutomationService : AccessibilityService() {
                 .append('|').append(node.isChecked)
                 .append('|').append(node.isSelected)
         }
-        val snapshot = output.toString().take(MAX_VERIFICATION_CHARACTERS)
-        if (snapshot.isBlank()) return null
-        val digest = MessageDigest.getInstance("SHA-256").digest(snapshot.toByteArray(Charsets.UTF_8))
+        val fingerprintText = output.toString().take(MAX_VERIFICATION_CHARACTERS)
+        if (fingerprintText.isBlank()) return null
+        val digest = MessageDigest.getInstance("SHA-256").digest(fingerprintText.toByteArray(Charsets.UTF_8))
         return buildString(digest.size * 2) {
             digest.forEach { byte ->
                 val value = byte.toInt() and 0xff
