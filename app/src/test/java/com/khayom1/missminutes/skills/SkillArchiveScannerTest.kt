@@ -79,6 +79,46 @@ class SkillArchiveScannerTest {
     }
 
     @Test
+    fun scanResultCollectionsAreDefensiveAndUnmodifiable() {
+        val sourceFindings = mutableListOf(
+            SkillArchiveFinding("SG000", SkillFindingSeverity.HIGH, "demo/unsafe.txt", 1, "Blocked test fixture.")
+        )
+        val sourceRejected = mutableListOf("demo/unsafe.txt")
+        val sourceUnscanned = mutableListOf("demo/asset.bin")
+        val result = SkillArchiveScanResult(
+            filesScanned = 0,
+            bytesScanned = 0,
+            skillDocuments = 0,
+            findings = sourceFindings,
+            rejectedEntries = sourceRejected,
+            unscannedEntries = sourceUnscanned,
+            blockedReason = "Incomplete fixture.",
+            findingsTruncated = false,
+            integrityReceipt = null
+        )
+
+        sourceFindings.clear()
+        sourceRejected.clear()
+        sourceUnscanned.clear()
+
+        assertEquals(1, result.findings.size)
+        assertEquals(listOf("demo/unsafe.txt"), result.rejectedEntries)
+        assertEquals(listOf("demo/asset.bin"), result.unscannedEntries)
+        assertFalse(result.scanPassed)
+        assertFalse(result.javaClass.methods.any { it.name == "copy" })
+        assertThrows(UnsupportedOperationException::class.java) {
+            (result.findings as MutableList<SkillArchiveFinding>).clear()
+        }
+        assertThrows(UnsupportedOperationException::class.java) {
+            (result.rejectedEntries as MutableList<String>).clear()
+        }
+        assertThrows(UnsupportedOperationException::class.java) {
+            (result.unscannedEntries as MutableList<String>).clear()
+        }
+        assertEquals(1, result.findings.size)
+    }
+
+    @Test
     fun rejectsTraversalAndAbsoluteZipPaths() {
         val traversal = SkillArchiveScanner.scan(
             zip("../outside.txt" to textBytes("not safe"))
