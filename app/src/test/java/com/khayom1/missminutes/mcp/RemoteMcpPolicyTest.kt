@@ -169,12 +169,13 @@ class RemoteMcpPolicyTest {
     }
 
     @Test
-    fun remoteMcpApprovalPreviewRedactsFieldNamesWithHiddenOrCompatibilityUnicode() {
+    fun remoteMcpApprovalPreviewRedactsFieldNamesWithHiddenCompatibilityAndConfusableUnicode() {
+        val confusableTokenField = "tоken"
         val schema = Json.parseToJsonElement(
-            """{"type":"object","properties":{"payload":{"type":"object","properties":{"pass\u200Bword":{"type":"string"},"ａｐｉＫｅｙ":{"type":"string"}}}}}"""
+            """{"type":"object","properties":{"payload":{"type":"object","properties":{"pass\u200Bword":{"type":"string"},"ａｐｉＫｅｙ":{"type":"string"},"$confusableTokenField":{"type":"string"}}}}}"""
         ).jsonObject
         val preview = remoteMcpArgumentPreview(
-            """{"payload":{"pass\u200Bword":"hidden-password-value","ａｐｉＫｅｙ":"hidden-api-key-value"}}""",
+            """{"payload":{"pass\u200Bword":"hidden-password-value","ａｐｉＫｅｙ":"hidden-api-key-value","$confusableTokenField":"confusable-token-value"}}""",
             schema
         )
         val rendered = preview.orEmpty().joinToString(" ")
@@ -182,6 +183,7 @@ class RemoteMcpPolicyTest {
         assertTrue(rendered.contains("[redacted]"))
         assertFalse(rendered.contains("hidden-password-value"))
         assertFalse(rendered.contains("hidden-api-key-value"))
+        assertFalse(rendered.contains("confusable-token-value"))
     }
 
 }

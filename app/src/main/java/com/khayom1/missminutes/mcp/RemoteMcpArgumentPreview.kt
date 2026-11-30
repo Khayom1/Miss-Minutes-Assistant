@@ -209,9 +209,26 @@ private val SENSITIVE_FIELD_TOKENS = listOf(
     "onetimecode", "cvv", "cvc", "cardnumber", "accountnumber"
 )
 
+private val FIELD_NAME_CONFUSABLES = mapOf(
+    'а' to 'a', 'А' to 'A', 'е' to 'e', 'Е' to 'E',
+    'о' to 'o', 'О' to 'O', 'р' to 'p', 'Р' to 'P',
+    'с' to 'c', 'С' to 'C', 'х' to 'x', 'Х' to 'X',
+    'у' to 'y', 'У' to 'Y', 'і' to 'i', 'І' to 'I',
+    'ј' to 'j', 'Ј' to 'J', 'ѕ' to 's', 'Ѕ' to 'S',
+    'ӏ' to 'l', 'Α' to 'A', 'α' to 'a', 'Β' to 'B',
+    'β' to 'b', 'Ε' to 'E', 'ε' to 'e', 'Ζ' to 'Z',
+    'ζ' to 'z', 'Η' to 'H', 'η' to 'n', 'Ι' to 'I',
+    'ι' to 'i', 'Κ' to 'K', 'κ' to 'k', 'Μ' to 'M',
+    'μ' to 'u', 'Ν' to 'N', 'ν' to 'v', 'Ο' to 'O',
+    'ο' to 'o', 'Ρ' to 'P', 'ρ' to 'p', 'Τ' to 'T',
+    'τ' to 't', 'Υ' to 'Y', 'υ' to 'u', 'Χ' to 'X',
+    'χ' to 'x'
+)
+
 private fun isSensitiveFieldName(fieldName: String): Boolean {
     val normalized = Normalizer.normalize(fieldName, Normalizer.Form.NFKC)
-    val compact = normalized.asSequence()
+    val confusableFolded = normalized.map { FIELD_NAME_CONFUSABLES[it] ?: it }.joinToString("")
+    val compact = confusableFolded.asSequence()
         .filterNot {
             Character.isIdentifierIgnorable(it) ||
                 Character.getType(it) == Character.FORMAT.toInt() ||

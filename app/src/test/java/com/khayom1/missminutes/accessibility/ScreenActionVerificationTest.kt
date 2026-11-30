@@ -44,6 +44,20 @@ class ScreenActionVerificationTest {
     }
 
     @Test
+    fun treeReadStopsAtItsDeadlineAndHardVisitedNodeLimit() {
+        assertTrue(isAccessibilityTreeReadBudgetExceeded(250L, 250L, 0, 160))
+        assertTrue(isAccessibilityTreeReadBudgetExceeded(249L, 250L, 160, 160))
+        assertFalse(isAccessibilityTreeReadBudgetExceeded(249L, 250L, 159, 160))
+    }
+
+    @Test
+    fun pendingTreeNodesCannotExceedTheHardVisitCap() {
+        assertTrue(canQueueAccessibilityTreeNode(159, 0, 160))
+        assertFalse(canQueueAccessibilityTreeNode(159, 1, 160))
+        assertFalse(canQueueAccessibilityTreeNode(160, 0, 160))
+    }
+
+    @Test
     fun actionDispatchRequiresTheExactFreshObservation() {
         assertTrue(isScreenObservationFresh("screen-a", "screen-a"))
         assertFalse(isScreenObservationFresh("screen-a", "screen-b"))

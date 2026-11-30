@@ -28,11 +28,20 @@ data class SkillArchiveScanLimits(
     val maxTotalBytes: Int = 1024 * 1024,
     val maxPathCharacters: Int = 240
 ) {
+    companion object {
+        const val HARD_MAX_ARCHIVE_BYTES = 4 * 1024 * 1024
+        const val HARD_MAX_ENTRIES = 128
+        const val HARD_MAX_FILE_BYTES = 256 * 1024
+        const val HARD_MAX_TOTAL_BYTES = 1024 * 1024
+        const val HARD_MAX_PATH_CHARACTERS = 240
+    }
+
     init {
-        require(maxArchiveBytes >= 22)
-        require(maxEntries in 1..2_000)
-        require(maxFileBytes > 0 && maxTotalBytes >= maxFileBytes)
-        require(maxPathCharacters in 32..1_024)
+        require(maxArchiveBytes in 22..HARD_MAX_ARCHIVE_BYTES)
+        require(maxEntries in 1..HARD_MAX_ENTRIES)
+        require(maxFileBytes in 1..HARD_MAX_FILE_BYTES)
+        require(maxTotalBytes in maxFileBytes..HARD_MAX_TOTAL_BYTES)
+        require(maxPathCharacters in 32..HARD_MAX_PATH_CHARACTERS)
     }
 }
 
@@ -77,6 +86,7 @@ object SkillArchiveScanner {
     private const val ZIP_EOCD_SIGNATURE = 0x06054b50L
     private const val ZIP_CENTRAL_FILE_SIGNATURE = 0x02014b50L
     private const val ZIP_LOCAL_FILE_SIGNATURE = 0x04034b50L
+    private const val ZIP_DATA_DESCRIPTOR_SIGNATURE = 0x08074b50L
     private val hiddenUnicode = Regex("[\\u200B-\\u200F\\u202A-\\u202E\\u2060\\u2066-\\u2069\\uFEFF\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F]")
     private val textExtensions = setOf(
         "md", "markdown", "txt", "text", "json", "yaml", "yml", "toml", "ini", "conf",
@@ -530,6 +540,7 @@ object SkillArchiveScanner {
                 }
                 val flags = readZipU16(archive, cursor + 8)
                 val method = readZipU16(archive, cursor + 10)
+                val crc = readZipU32(archive, cursor + 16)
                 val compressedSize = readZipU32(archive, cursor + 20)
                 val uncompressedSize = readZipU32(archive, cursor + 24)
                 val nameLength = readZipU16(archive, cursor + 28)
@@ -580,6 +591,9 @@ object SkillArchiveScanner {
                 }
                 val localFlags = readZipU16(archive, local + 6)
                 val localMethod = readZipU16(archive, local + 8)
+                val localCrc = readZipU32(archive, local + 14)
+                val localCompressedSize = readZipU32(archive, local + 18)
+                val localUncompressedSize = readZipU32(archive, local + 22)
                 val localNameLength = readZipU16(archive, local + 26)
                 val localExtraLength = readZipU16(archive, local + 28)
                 if (localFlags != flags || localMethod != method) {
@@ -596,7 +610,43 @@ object SkillArchiveScanner {
                 if (!localName.contentEquals(nameBytes)) {
                     return "ZIP local and central member names do not match."
                 }
-                localRanges += localOffset to dataEnd
+
+                val usesDataDescriptor = flags and 0x0008 != 0
+                val localRecordEnd = if (usesDataDescriptor) {
+                    if ((localCrc != 0L && localCrc != crc) ||
+                        (localCompressedSize != 0L && localCompressedSize != compressedSize) ||
+                        (localUncompressedSize != 0L && localUncompressedSize != uncompressedSize)
+                    ) {
+                        return "ZIP local header placeholders conflict with central metadata."
+                    }
+                    val dataEndInt = dataEnd.toInt()
+                    val descriptorCandidates = if (
+                        readZipU32(archive, dataEndInt) == ZIP_DATA_DESCRIPTOR_SIGNATURE
+                    ) {
+                        listOf(dataEnd + 4L, dataEnd)
+                    } else {
+                        listOf(dataEnd)
+                    }
+                    val descriptorStart = descriptorCandidates.firstOrNull { candidate ->
+                        candidate + 12L <= centralOffset &&
+                            readZipU32(archive, candidate.toInt()) == crc &&
+                            readZipU32(archive, candidate.toInt() + 4) == compressedSize &&
+                            readZipU32(archive, candidate.toInt() + 8) == uncompressedSize
+                    } ?: return "ZIP data descriptor does not match its central-directory entry."
+                    descriptorStart + 12L
+                } else {
+                    if (localCrc != crc ||
+                        localCompressedSize != compressedSize ||
+                        localUncompressedSize != uncompressedSize
+                    ) {
+                        return "ZIP local header CRC or sizes do not match central metadata."
+                    }
+                    dataEnd
+                }
+                if (localRecordEnd > centralOffset) {
+                    return "ZIP local record or data descriptor exceeds the data region."
+                }
+                localRanges += localOffset to localRecordEnd
                 cursor = recordEnd.toInt()
             }
 

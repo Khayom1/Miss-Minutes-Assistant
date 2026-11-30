@@ -43,7 +43,24 @@ internal fun classifyScreenActionVerification(
 internal fun isScreenObservationFresh(observed: String?, current: String?): Boolean =
     !observed.isNullOrBlank() && observed == current
 
+internal fun isAccessibilityTreeReadBudgetExceeded(
+    nowUptimeMillis: Long,
+    deadlineUptimeMillis: Long,
+    visitedNodes: Int,
+    maxNodes: Int
+): Boolean = nowUptimeMillis >= deadlineUptimeMillis || visitedNodes >= maxNodes
+
+internal fun canQueueAccessibilityTreeNode(
+    visitedNodes: Int,
+    queuedNodes: Int,
+    maxNodes: Int
+): Boolean = visitedNodes + queuedNodes < maxNodes
+
 class AccessibilityAutomationService : AccessibilityService() {
+    private data class AccessibilityNodeSnapshot(
+        val nodes: List<AccessibilityNodeInfo>,
+        val truncated: Boolean
+    )
     override fun onServiceConnected() {
         super.onServiceConnected()
         connectedService = this
@@ -65,8 +82,9 @@ class AccessibilityAutomationService : AccessibilityService() {
         val packageName = root.packageName?.toString().orEmpty()
         val output = StringBuilder()
         output.append("Foreground application: ").append(packageName).append('\n')
+        val snapshot = collectNodes(root)
         var included = 0
-        for (node in collectNodes(root)) {
+        for (node in snapshot.nodes) {
             if (included >= MAX_OUTPUT_NODES) break
             val type = node.className?.toString()?.substringAfterLast('.') ?: "View"
             val sensitiveField = isSensitiveField(node)
@@ -89,6 +107,9 @@ class AccessibilityAutomationService : AccessibilityService() {
             included++
             if (output.length >= MAX_SCREEN_CHARACTERS) break
         }
+        if (snapshot.truncated) {
+            output.append("Screen tree snapshot truncated by the node, depth, or time budget; some controls may be omitted.\n")
+        }
         if (included == 0) output.append("No readable controls were exposed by this app.")
         return success(output.toString().take(MAX_SCREEN_CHARACTERS))
     }
@@ -99,8 +120,10 @@ class AccessibilityAutomationService : AccessibilityService() {
      */
     private fun activeScreenFingerprint(): String? {
         val root = activeRoot() ?: return null
+        val snapshot = collectNodes(root)
+        if (snapshot.truncated) return null
         val output = StringBuilder(root.packageName?.toString().orEmpty())
-        for (node in collectNodes(root)) {
+        for (node in snapshot.nodes) {
             if (output.length >= MAX_VERIFICATION_CHARACTERS) break
             val bounds = Rect()
             node.getBoundsInScreen(bounds)
@@ -138,7 +161,11 @@ class AccessibilityAutomationService : AccessibilityService() {
             return failure("The visible control label is invalid.")
         }
         val root = activeRoot() ?: return failure("No accessible foreground app window is available.")
-        val allNodes = collectNodes(root).filter { it.isVisibleToUser }
+        val snapshot = collectNodes(root)
+        if (snapshot.truncated) {
+            return failure("The screen tree snapshot exceeded its node, depth, or time budget; no click was attempted. Request a fresh screen observation.")
+        }
+        val allNodes = snapshot.nodes.filter { it.isVisibleToUser }
         val highRiskContext = allNodes.asSequence()
             .flatMap { nodeLabels(it).asSequence() }
             .firstOrNull(AccessibilityAutomationPolicy::isHighRiskControlLabel)
@@ -204,8 +231,12 @@ class AccessibilityAutomationService : AccessibilityService() {
             listOfNotNull(root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT))
                 .filter { it.isEditable }
         } else {
+            val snapshot = collectNodes(root)
+            if (snapshot.truncated) {
+                return failure("The screen tree snapshot exceeded its node, depth, or time budget; no text was entered. Request a fresh screen observation.")
+            }
             val normalizedTarget = AccessibilityAutomationPolicy.normalize(target)
-            collectNodes(root).filter { node ->
+            snapshot.nodes.filter { node ->
                 node.isEditable && node.isVisibleToUser &&
                     nodeLabels(node).any { AccessibilityAutomationPolicy.normalize(it) == normalizedTarget }
             }
@@ -225,7 +256,11 @@ class AccessibilityAutomationService : AccessibilityService() {
 
     private fun scrollVisibleContent(direction: String): String {
         val root = activeRoot() ?: return failure("No accessible foreground app window is available.")
-        val scrollable = collectNodes(root).firstOrNull { it.isScrollable }
+        val snapshot = collectNodes(root)
+        if (snapshot.truncated) {
+            return failure("The screen tree snapshot exceeded its node, depth, or time budget; no scroll was attempted. Request a fresh screen observation.")
+        }
+        val scrollable = snapshot.nodes.firstOrNull { it.isScrollable }
             ?: return failure("The foreground app exposes no scrollable control.")
         val action = when (direction) {
             "down" -> AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
@@ -261,23 +296,57 @@ class AccessibilityAutomationService : AccessibilityService() {
     private fun activeRoot(): AccessibilityNodeInfo? =
         rootInActiveWindow?.takeIf { it.isVisibleToUser }
 
-    private fun collectNodes(root: AccessibilityNodeInfo): List<AccessibilityNodeInfo> {
+    private fun collectNodes(root: AccessibilityNodeInfo): AccessibilityNodeSnapshot {
         val nodes = ArrayList<AccessibilityNodeInfo>(MAX_TRAVERSED_NODES)
         val queue = ArrayDeque<Pair<AccessibilityNodeInfo, Int>>()
+        val deadline = SystemClock.uptimeMillis() + MAX_TREE_CAPTURE_MS
+        var visited = 0
+        var truncated = false
         queue.addLast(root to 0)
-        while (queue.isNotEmpty() && nodes.size < MAX_TRAVERSED_NODES) {
+        while (queue.isNotEmpty()) {
+            if (isAccessibilityTreeReadBudgetExceeded(
+                    SystemClock.uptimeMillis(),
+                    deadline,
+                    visited,
+                    MAX_TRAVERSED_NODES
+                )
+            ) {
+                truncated = true
+                break
+            }
             val entry = queue.removeFirst()
             val node = entry.first
             val depth = entry.second
+            visited++
             if (node.isVisibleToUser) nodes += node
-            if (depth >= MAX_TREE_DEPTH) continue
-            for (index in 0 until node.childCount) {
+            val childCount = node.childCount
+            if (depth >= MAX_TREE_DEPTH) {
+                if (childCount > 0) truncated = true
+                if (truncated) break
+                continue
+            }
+            for (index in 0 until childCount) {
+                if (isAccessibilityTreeReadBudgetExceeded(
+                        SystemClock.uptimeMillis(),
+                        deadline,
+                        visited,
+                        MAX_TRAVERSED_NODES
+                    )
+                ) {
+                    truncated = true
+                    break
+                }
+                if (!canQueueAccessibilityTreeNode(visited, queue.size, MAX_TRAVERSED_NODES)) {
+                    truncated = true
+                    break
+                }
                 val child = node.getChild(index) ?: continue
                 queue.addLast(child to depth + 1)
-                if (queue.size + nodes.size >= MAX_TRAVERSED_NODES) break
             }
+            if (truncated) break
         }
-        return nodes
+        if (queue.isNotEmpty()) truncated = true
+        return AccessibilityNodeSnapshot(nodes, truncated)
     }
 
     private fun nodeLabels(node: AccessibilityNodeInfo): List<String> = buildList {
@@ -312,6 +381,7 @@ class AccessibilityAutomationService : AccessibilityService() {
         private const val MAX_TRAVERSED_NODES = 160
         private const val MAX_OUTPUT_NODES = 90
         private const val MAX_TREE_DEPTH = 18
+        private const val MAX_TREE_CAPTURE_MS = 250L
         private const val MAX_CLICK_ANCESTORS = 6
         private const val MAX_SCREEN_CHARACTERS = 6_000
         private const val MAX_TYPED_CHARACTERS = 4_000

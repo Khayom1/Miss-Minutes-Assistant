@@ -9,6 +9,7 @@ import java.util.zip.ZipOutputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -140,6 +141,44 @@ class SkillArchiveScannerTest {
         assertNotNull(malformed.blockedReason)
         assertNotNull(oversized.blockedReason)
         assertNotNull(oversizedStream.blockedReason)
+    }
+
+    @Test
+    fun callerCannotRaiseAbsoluteSkillArchiveScanLimits() {
+        assertThrows(IllegalArgumentException::class.java) {
+            SkillArchiveScanLimits(maxArchiveBytes = 4 * 1024 * 1024 + 1)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            SkillArchiveScanLimits(maxEntries = 129)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            SkillArchiveScanLimits(maxFileBytes = 256 * 1024 + 1)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            SkillArchiveScanLimits(maxTotalBytes = 1024 * 1024 + 1)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            SkillArchiveScanLimits(maxPathCharacters = 241)
+        }
+    }
+
+    @Test
+    fun rejectsCentralDirectoryCrcThatDisagreesWithLocalDataDescriptor() {
+        val archive = zip(
+            "demo/SKILL.md" to textBytes(
+                """---
+name: crc-check
+description: Validate ZIP metadata.
+---
+"""
+            )
+        )
+        val corrupted = corruptFirstCentralCrc(archive)
+        val result = SkillArchiveScanner.scan(corrupted)
+
+        assertNotNull(result.blockedReason)
+        assertFalse(result.scanPassed)
+        assertTrue(result.findings.any { it.ruleId == "SG000" })
     }
 
     @Test
@@ -421,6 +460,19 @@ class SkillArchiveScannerTest {
 
         assertFalse(result.findings.any { it.ruleId == "SG021" })
         assertTrue(result.scanPassed)
+    }
+
+    private fun corruptFirstCentralCrc(archive: ByteArray): ByteArray {
+        val result = archive.copyOf()
+        val endRecord = (result.size - 22 downTo maxOf(0, result.size - 22 - 65_535))
+            .firstOrNull { offset ->
+                readZipU32(result, offset) == 0x06054b50L &&
+                    offset + 22 + readZipU16(result, offset + 20) == result.size
+            } ?: throw AssertionError("ZIP end record was not found.")
+        val centralOffset = readZipU32(result, endRecord + 16).toInt()
+        val crcOffset = centralOffset + 16
+        writeZipU32(result, crcOffset, readZipU32(result, crcOffset) xor 1L)
+        return result
     }
 
     private fun markFirstCentralEntryAsUnixSymlink(archive: ByteArray): ByteArray {
