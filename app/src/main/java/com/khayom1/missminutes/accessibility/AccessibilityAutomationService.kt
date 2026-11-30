@@ -57,7 +57,7 @@ internal fun canQueueAccessibilityTreeNode(
 ): Boolean = visitedNodes + queuedNodes < maxNodes
 
 internal const val ACCESSIBILITY_SNAPSHOT_TRUNCATION_MARKER =
-    "Screen tree snapshot truncated by the node, depth, or time budget; some controls may be omitted.\n"
+    "Screen snapshot incomplete because the node, depth, time, or sensitive-field classification budget was exceeded; some controls may be omitted.\n"
 
 internal fun formatAccessibilityScreenSnapshot(
     packageName: String,
@@ -162,13 +162,19 @@ class AccessibilityAutomationService : AccessibilityService() {
         val snapshot = collectNodes(root)
         val renderedLines = ArrayList<String>(minOf(snapshot.nodes.size, MAX_OUTPUT_NODES))
         var outputTruncated = snapshot.truncated
+        val sensitiveScanDeadline = SystemClock.uptimeMillis() + MAX_SENSITIVE_FIELD_SCAN_MS
         for (node in snapshot.nodes) {
             if (renderedLines.size >= MAX_OUTPUT_NODES) {
                 outputTruncated = true
                 break
             }
             val type = node.className?.toString()?.substringAfterLast('.') ?: "View"
-            val sensitiveField = isSensitiveField(node)
+            val sensitiveAssessment = assessSensitiveField(node, root, sensitiveScanDeadline)
+            if (sensitiveAssessment == SensitiveFieldAssessment.INDETERMINATE) {
+                outputTruncated = true
+                break
+            }
+            val sensitiveField = shouldRedactSensitiveField(sensitiveAssessment)
             val text = if (sensitiveField) "[authentication field redacted]" else redactSensitiveScreenText(node.text?.toString()?.trim().orEmpty())
             val description = if (sensitiveField) "" else redactSensitiveScreenText(node.contentDescription?.toString()?.trim().orEmpty())
             val hint = if (sensitiveField) "" else redactSensitiveScreenText(node.hintText?.toString()?.trim().orEmpty())
@@ -236,10 +242,13 @@ class AccessibilityAutomationService : AccessibilityService() {
         if (snapshot.truncated) return null
         val output = StringBuilder(root.packageName?.toString().orEmpty())
         if (output.length > MAX_VERIFICATION_CHARACTERS) return null
+        val sensitiveScanDeadline = SystemClock.uptimeMillis() + MAX_SENSITIVE_FIELD_SCAN_MS
         for (node in snapshot.nodes) {
             val bounds = Rect()
             node.getBoundsInScreen(bounds)
-            val labels = if (isSensitiveField(node)) {
+            val sensitiveAssessment = assessSensitiveField(node, root, sensitiveScanDeadline)
+            if (sensitiveAssessment == SensitiveFieldAssessment.INDETERMINATE) return null
+            val labels = if (shouldRedactSensitiveField(sensitiveAssessment)) {
                 "[redacted]"
             } else {
                 nodeLabels(node).map(::redactSensitiveScreenText).distinct().joinToString("|")
@@ -361,7 +370,14 @@ class AccessibilityAutomationService : AccessibilityService() {
         if (editable.isEmpty()) return failure("No matching focused or labeled text field is available.")
         if (editable.size != 1) return failure("More than one editable field matched. Specify the field label.")
         val field = editable.single()
-        if (isSensitiveField(field)) return failure("Authentication and credential fields are blocked from assistant inspection and text entry.")
+        val sensitiveAssessment = assessSensitiveField(
+            field,
+            root,
+            SystemClock.uptimeMillis() + MAX_SENSITIVE_FIELD_SCAN_MS
+        )
+        if (!canEnterTextField(sensitiveAssessment)) {
+            return failure("Authentication, credential, or incompletely classified fields are blocked from assistant text entry.")
+        }
         field.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
         val arguments = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
@@ -399,15 +415,64 @@ class AccessibilityAutomationService : AccessibilityService() {
         }, "[payment number redacted]")
     }
 
-    private fun isSensitiveField(node: AccessibilityNodeInfo): Boolean {
-        if (node.isPassword || nodeLabels(node).any(AccessibilityAutomationPolicy::isSensitiveFieldLabel)) {
-            return true
+    private fun assessSensitiveField(
+        node: AccessibilityNodeInfo,
+        root: AccessibilityNodeInfo,
+        deadlineUptimeMillis: Long
+    ): SensitiveFieldAssessment {
+        if (SystemClock.uptimeMillis() >= deadlineUptimeMillis) {
+            return SensitiveFieldAssessment.INDETERMINATE
         }
-        val parent = node.parent ?: return false
-        return (0 until parent.childCount).any { index ->
-            val sibling = parent.getChild(index) ?: return@any false
-            nodeLabels(sibling).any(AccessibilityAutomationPolicy::isSensitiveFieldLabel)
+        val ownSensitive = node.isPassword ||
+            nodeLabels(node).any(AccessibilityAutomationPolicy::isSensitiveFieldLabel)
+        if (ownSensitive) {
+            return SensitiveFieldAssessment.SENSITIVE
         }
+        if (node === root) {
+            return SensitiveFieldAssessment.SAFE
+        }
+        if (SystemClock.uptimeMillis() >= deadlineUptimeMillis) {
+            return SensitiveFieldAssessment.INDETERMINATE
+        }
+        val parent = node.parent ?: return SensitiveFieldAssessment.INDETERMINATE
+        if (SystemClock.uptimeMillis() >= deadlineUptimeMillis) {
+            return SensitiveFieldAssessment.INDETERMINATE
+        }
+        val childCount = parent.childCount
+        var inspectedSiblings = 0
+        var siblingSensitive: Boolean? = false
+        while (
+            canInspectSensitiveSibling(
+                childCount = childCount,
+                inspectedSiblings = inspectedSiblings,
+                nowUptimeMillis = SystemClock.uptimeMillis(),
+                deadlineUptimeMillis = deadlineUptimeMillis,
+                maxSiblings = MAX_SENSITIVE_FIELD_SIBLINGS
+            )
+        ) {
+            val sibling = parent.getChild(inspectedSiblings)
+            if (sibling == null || SystemClock.uptimeMillis() >= deadlineUptimeMillis) {
+                siblingSensitive = null
+                break
+            }
+            if (nodeLabels(sibling).any(AccessibilityAutomationPolicy::isSensitiveFieldLabel)) {
+                siblingSensitive = true
+                break
+            }
+            inspectedSiblings++
+        }
+        val scanComplete = isSensitiveSiblingScanComplete(
+            childCount = childCount,
+            inspectedSiblings = inspectedSiblings,
+            nowUptimeMillis = SystemClock.uptimeMillis(),
+            deadlineUptimeMillis = deadlineUptimeMillis,
+            maxSiblings = MAX_SENSITIVE_FIELD_SIBLINGS
+        )
+        return classifySensitiveField(
+            ownSensitive = false,
+            siblingSensitive = siblingSensitive,
+            siblingScanComplete = scanComplete
+        )
     }
 
     private fun activeRoot(): AccessibilityNodeInfo? =
