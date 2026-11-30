@@ -85,6 +85,20 @@ class ScreenActionVerificationTest {
     }
 
     @Test
+    fun oversizedContextNoteIsTruncatedAndMarkerStillFitsOutputBudget() {
+        val rendered = formatAccessibilityScreenSnapshot(
+            packageName = "com.example.test",
+            nodeLines = listOf("button"),
+            truncated = false,
+            maxCharacters = 220,
+            contextNote = "x".repeat(180)
+        )
+
+        assertTrue(rendered.length <= 220)
+        assertTrue(rendered.endsWith(ACCESSIBILITY_SNAPSHOT_TRUNCATION_MARKER))
+    }
+
+    @Test
     fun fingerprintFailsClosedInsteadOfHashingOnlyAnOversizedPrefix() {
         assertTrue(canAppendScreenFingerprint(5_990, 10, 6_000))
         assertFalse(canAppendScreenFingerprint(5_990, 11, 6_000))

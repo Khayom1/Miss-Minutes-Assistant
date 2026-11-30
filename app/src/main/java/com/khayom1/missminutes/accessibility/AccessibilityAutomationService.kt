@@ -57,7 +57,7 @@ internal fun canQueueAccessibilityTreeNode(
 ): Boolean = visitedNodes + queuedNodes < maxNodes
 
 internal const val ACCESSIBILITY_SNAPSHOT_TRUNCATION_MARKER =
-    "Screen snapshot incomplete because the node, depth, time, or sensitive-field classification budget was exceeded; some controls may be omitted.\n"
+    "Screen snapshot incomplete; some controls may be omitted.\n"
 
 internal fun formatAccessibilityScreenSnapshot(
     packageName: String,
