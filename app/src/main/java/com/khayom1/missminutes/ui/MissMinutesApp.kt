@@ -87,7 +87,6 @@ import com.khayom1.missminutes.a2a.RemoteA2aDiscovery
 import com.khayom1.missminutes.a2a.RemoteA2aManager
 import com.khayom1.missminutes.a2a.buildA2aSendMessageToolDefinition
 import com.khayom1.missminutes.a2a.parseA2aSendMessageArguments
-import com.khayom1.missminutes.accessibility.AccessibilityAutomationService
 import com.khayom1.missminutes.backup.AndroidAppSettingsStore
 import com.khayom1.missminutes.backup.BackupArchive
 import com.khayom1.missminutes.backup.BackupPayloadAdapters
@@ -424,15 +423,15 @@ fun MissMinutesApp(
     val pluginManifestStore = remember(context) { AndroidPluginManifestStore(context) }
     val pluginRegistry = remember(context, deviceToolEngine, pluginManifestStore) {
         PluginRegistry(
-            handlers = AndroidDeviceStatusPlugin.handlers(deviceToolEngine) +
-                AndroidAccessibilityAutomationPlugin.handlers(),
+            handlers = AndroidDeviceStatusPlugin.handlers(deviceToolEngine),
             consentStore = pluginConsentStore,
             auditLog = FilePluginAuditLog(context),
             accessChecker = AndroidPluginAccessChecker(context)
         ).apply {
             install(AndroidDeviceStatusPlugin.manifest())
-            install(AndroidAccessibilityAutomationPlugin.manifest())
-            pluginManifestStore.load().forEach { manifest -> runCatching { install(manifest) } }
+            pluginManifestStore.load()
+                .filterNot { it.id == AndroidAccessibilityAutomationPlugin.PLUGIN_ID }
+                .forEach { manifest -> runCatching { install(manifest) } }
         }
     }
     val pluginPackageManager = remember(pluginRegistry, pluginConsentStore, pluginManifestStore) {
@@ -491,9 +490,6 @@ fun MissMinutesApp(
     }
     var wakeEnabled by remember { mutableStateOf(WakeWordServiceState.isEnabled(context)) }
     var wakeMessage by remember { mutableStateOf<String?>(null) }
-    var accessibilityEnabled by remember {
-        mutableStateOf(AccessibilityAutomationService.isServiceEnabled(context))
-    }
     var pendingVoiceCommand by remember { mutableStateOf(PendingVoiceCommandStore.peek(context)) }
     var isAppResumed by remember { mutableStateOf(false) }
     DisposableEffect(context) {
@@ -525,7 +521,6 @@ fun MissMinutesApp(
     }
     LaunchedEffect(isAppResumed) {
         if (isAppResumed) {
-            accessibilityEnabled = AccessibilityAutomationService.isServiceEnabled(context)
             pluginToolCatalogRevision++
         }
     }
@@ -1958,13 +1953,6 @@ fun MissMinutesApp(
                                 onClearApiKey = clearApiKey,
                                 wakeEnabled = wakeEnabled,
                                 wakeMessage = wakeMessage,
-                                accessibilityEnabled = accessibilityEnabled,
-                                onOpenAccessibilitySettings = {
-                                    context.startActivity(
-                                        Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
-                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    )
-                                },
                                 onEnableWakeListening = enableWakeListening,
                                 onDisableWakeListening = disableWakeListening,
                                 onLanguageChange = {
@@ -2475,8 +2463,6 @@ private fun SettingsScreen(
     onClearApiKey: () -> Unit,
     wakeEnabled: Boolean,
     wakeMessage: String?,
-    accessibilityEnabled: Boolean,
-    onOpenAccessibilitySettings: () -> Unit,
     onEnableWakeListening: () -> Unit,
     onDisableWakeListening: () -> Unit,
     onLanguageChange: (AppLanguage) -> Unit,
@@ -2551,7 +2537,6 @@ private fun SettingsScreen(
     ) {
         Text(copy.settingsTitle, style = MaterialTheme.typography.headlineMedium)
         AssistantRoleSettingsPanel()
-        SmsTriageSettingsPanel()
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(copy.language, fontWeight = FontWeight.SemiBold)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2759,10 +2744,14 @@ private fun SettingsScreen(
                 Text(if (wakeEnabled) wakeStop else wakeStart)
             }
         }
-        AccessibilityAutomationSettingsPanel(
-            language = language,
-            enabled = accessibilityEnabled,
-            onOpenSettings = onOpenAccessibilitySettings
+        Text(
+            when (language) {
+                AppLanguage.Tajik -> "Барои ҳифзи махфият, хондани SMS ва идоракунии экрани барномаҳои дигар дар ин версия ғайрифаъол аст."
+                AppLanguage.Russian -> "Для защиты конфиденциальности чтение SMS и управление экранами других приложений в этой версии отключены."
+                AppLanguage.English -> "For privacy protection, SMS reading and cross-app screen automation are disabled in this build."
+            },
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall
         )
         McpSettingsPanel(
             language = language,

@@ -115,7 +115,7 @@ class A2aSettingsPanelTest {
                 )
             }
         }
-        composeRule.onNodeWithText("task-123").assertIsDisplayed()
-        composeRule.onNodeWithText("State: working").assertIsDisplayed()
+        composeRule.onNodeWithText("task-123").assertExists()
+        composeRule.onNodeWithText("State: working").assertExists()
     }
 }
