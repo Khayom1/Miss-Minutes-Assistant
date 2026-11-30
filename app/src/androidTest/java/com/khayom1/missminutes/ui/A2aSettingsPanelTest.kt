@@ -97,6 +97,7 @@ class A2aSettingsPanelTest {
 
         composeRule.onNodeWithText("Retry delayed").assertIsDisplayed()
     }
+
     @Test
     fun persistedTaskHistoryShowsTaskIdAndState() {
         val task = A2aStoredTask("aabbccddeeff", "Research", "task-123", "working", 1_800_000_000_000)
@@ -115,7 +116,7 @@ class A2aSettingsPanelTest {
                 )
             }
         }
-        composeRule.onNodeWithText("task-123").assertExists()
-        composeRule.onNodeWithText("State: working").assertExists()
+        composeRule.onNodeWithText("Task ID: task-123", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("State: working").assertIsDisplayed()
     }
 }
