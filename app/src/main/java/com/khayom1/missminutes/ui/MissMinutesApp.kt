@@ -1492,7 +1492,7 @@ fun MissMinutesApp(
                                         }
                                     }
                                     AiToolExecutionResult(resultText)
-                                } else if (a2aTool?.name == A2A_SEND_MESSAGE_TOOL_NAME) {
+                                } else if (a2aTool != null && a2aTool.name == A2A_SEND_MESSAGE_TOOL_NAME) {
                                     val parsed = parseA2aSendMessageArguments(
                                         call.arguments,
                                         selectedA2aAgents.map { it.name }.toSet()
@@ -1548,7 +1548,7 @@ fun MissMinutesApp(
                                         }
                                     }
                                     AiToolExecutionResult(resultText)
-                                } else if (a2aTool?.name == A2A_GET_TASK_TOOL_NAME) {
+                                } else if (a2aTool != null && a2aTool.name == A2A_GET_TASK_TOOL_NAME) {
                                     val parsed = parseA2aGetTaskArguments(
                                         call.arguments,
                                         selectedA2aAgents.map { it.name }.toSet()
