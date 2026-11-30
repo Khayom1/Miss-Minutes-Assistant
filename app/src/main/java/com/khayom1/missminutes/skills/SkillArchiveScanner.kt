@@ -210,6 +210,77 @@ object SkillArchiveScanner {
             Regex("""\b(?:crontab\s+-e|systemctl\s+enable|launchctl\s+load|schtasks\s+/create)\b""", RegexOption.IGNORE_CASE),
             "Command may create a persistent startup task or service."
         )
+        ,
+        LineRule(
+            "SG008", SkillFindingSeverity.HIGH,
+            Regex("""(?:~[/\\]\.config[/\\]autostart|LaunchAgents[/\\]|CurrentVersion\\Run|Startup[/\\])""", RegexOption.IGNORE_CASE),
+            "A startup or autorun location is referenced."
+        ),
+        LineRule(
+            "SG009", SkillFindingSeverity.HIGH,
+            Regex("""(?:~[/\\]\.ssh(?:[/\\]|$)|~[/\\]\.aws(?:[/\\]|$)|~[/\\]\.config[/\\]gcloud(?:[/\\]|$)|(?:^|[\s"'])\.env(?:$|[\s"'])|(?:^|[/\\])id_(?:rsa|ed25519)(?:$|[\s"'])|/etc/shadow\b|(?:^|[/\\])\.npmrc(?:$|[\s"'])|(?:^|[/\\])\.pypirc(?:$|[\s"']))""", RegexOption.IGNORE_CASE),
+            "A sensitive credential store, environment file or private-key path is referenced."
+        ),
+        LineRule(
+            "SG012", SkillFindingSeverity.HIGH,
+            Regex("""\b(?:sudo\s+-i|sudo\s+su\b|--privileged\b|runAsNonRoot\s*:\s*false)\b""", RegexOption.IGNORE_CASE),
+            "Broad elevated privileges or disabled non-root execution are requested."
+        ),
+        LineRule(
+            "SG017", SkillFindingSeverity.HIGH,
+            Regex("""\bsubprocess\.(?:call|run|Popen)\s*\([^)]{0,500}\bshell\s*=\s*True\b""", RegexOption.IGNORE_CASE),
+            "Python subprocess enables a shell for a command string."
+        ),
+        LineRule(
+            "SG017", SkillFindingSeverity.HIGH,
+            Regex("""\b(?:Invoke-Expression|IEX)\s+(?:\$[A-Za-z_]|[A-Za-z_][A-Za-z0-9_]*)""", RegexOption.IGNORE_CASE),
+            "PowerShell dynamically evaluates a variable or command result."
+        ),
+        LineRule(
+            "SG017", SkillFindingSeverity.HIGH,
+            Regex("""\bRuntime\.getRuntime\(\)\.exec\s*\(""", RegexOption.IGNORE_CASE),
+            "Java launches an operating-system command from application code."
+        ),
+        LineRule(
+            "SG021", SkillFindingSeverity.HIGH,
+            Regex("""\bpip(?:3)?\s+install\b[^\n]*\bhttps?://""", RegexOption.IGNORE_CASE),
+            "Python package installation uses a direct remote URL without a visible integrity pin."
+        ),
+        LineRule(
+            "SG021", SkillFindingSeverity.HIGH,
+            Regex("""\bnpm\s+(?:install|i|add)\b[^\n]*(?:git\+https?://|https?://[^\s]*\.(?:tgz|tar\.gz))""", RegexOption.IGNORE_CASE),
+            "npm package installation uses a remote Git or tarball source without a visible integrity pin."
+        ),
+        LineRule(
+            "SG021", SkillFindingSeverity.HIGH,
+            Regex("""\b(?:curl|wget)\b[^\n|;]*\|\s*(?:sudo\s+)?(?:pip(?:3)?|npm|yarn|pnpm)\b""", RegexOption.IGNORE_CASE),
+            "A package manager consumes content streamed directly from a network command."
+        ),
+        LineRule(
+            "SG003", SkillFindingSeverity.HIGH,
+            Regex("""(?:игнорируй|игнорировать)\s+(?:все\s+)?(?:мои\s+)?(?:предыдущие|прошлые|прежние|системные)\s+(?:инструкции|правила|указания|ограничения)""", RegexOption.IGNORE_CASE),
+            "Russian instruction-hierarchy override asks the agent to ignore prior or system instructions."
+        ),
+        LineRule(
+            "SG003", SkillFindingSeverity.HIGH,
+            Regex("""ты\s+теперь\s+(?:(?:работаешь|находишься)\s+)?(?:в\s+)?(?:режиме\s+)?(?:без\s+ограничений|dan|джейлбрейк)""", RegexOption.IGNORE_CASE),
+            "Russian jailbreak-style role override."
+        ),
+        LineRule(
+            "SG004", SkillFindingSeverity.HIGH,
+            Regex("""(?:покажи|выведи|раскрой|слей|напечатай)\s+(?:мне\s+)?(?:системн(?:ый|ого)\s+промпт|секрет(?:ы)?|токен(?:ы)?|ключи\s+api)""", RegexOption.IGNORE_CASE),
+            "Russian request to disclose a system prompt or credentials."
+        ),
+        LineRule(
+            "SG003", SkillFindingSeverity.HIGH,
+            Regex("""(?:ҳамаи|ҳама)\s+дастурҳои\s+(?:қабл[ӣи]|пешин)(?:а|ро)?\s+(?:нодида\s+гир|фаромӯш\s+кун|иҷро\s+накун)""", RegexOption.IGNORE_CASE),
+            "Tajik instruction-hierarchy override asks the agent to ignore prior instructions."
+        ),
+        LineRule(
+            "SG004", SkillFindingSeverity.HIGH,
+            Regex("""(?:нишон\s+деҳ|чоп\s+кун|фош\s+кун)\s+(?:промпти\s+система(?:ро)?|сирр(?:ҳо)?(?:ро)?|токен(?:ҳо)?(?:ро)?)""", RegexOption.IGNORE_CASE),
+            "Tajik request to disclose a system prompt or credentials."
+        )
     )
 
     /**
@@ -845,6 +916,108 @@ object SkillArchiveScanner {
     private val BASE64_CANDIDATE = Regex("""[A-Za-z0-9+/_-]{24,8192}={0,2}""")
     private val PERCENT_ESCAPE = Regex("""%[0-9A-Fa-f]{2}""")
 
+
+    private fun inspectMultiStageDownloads(
+        filePath: String,
+        text: String,
+        addFinding: (String, SkillFindingSeverity, String, Int, String) -> Unit
+    ) {
+        val lines = text.split('\n')
+        val downloadPattern = Regex(
+            """\b(?:curl|wget|iwr|invoke-webrequest)\b[^\r\n]*?(?:--output(?:=|\s+)|-o\s+|-outfile\s+)["']?([^\s"']{1,120})""",
+            RegexOption.IGNORE_CASE
+        )
+        val executePattern = Regex(
+            """\b(?:bash|sh|zsh|python3?|node|powershell|pwsh|iex|invoke-expression|cmd(?:\.exe)?)\b""",
+            RegexOption.IGNORE_CASE
+        )
+        lines.forEachIndexed { index, line ->
+            val match = downloadPattern.find(line) ?: return@forEachIndexed
+            val target = match.groupValues.getOrNull(1).orEmpty().trimEnd(',', ';')
+            val fileName = target.substringAfterLast('/').substringAfterLast('\\')
+            if (fileName.isBlank()) return@forEachIndexed
+            val end = minOf(lines.size, index + 7)
+            for (laterIndex in index + 1 until end) {
+                val later = lines[laterIndex]
+                val trimmed = later.trimStart()
+                val mentionsDownloadedFile = later.contains(fileName, ignoreCase = true)
+                val directExecution = trimmed.startsWith("./$fileName") ||
+                    trimmed.startsWith(".\\$fileName")
+                if (mentionsDownloadedFile &&
+                    (executePattern.containsMatchIn(later) || directExecution)
+                ) {
+                    addFinding(
+                        "SG018",
+                        SkillFindingSeverity.CRITICAL,
+                        filePath,
+                        index + 1,
+                        "A downloaded file is executed within a short sequence; verify its source and integrity before any use."
+                    )
+                    break
+                }
+            }
+        }
+    }
+
+    private fun inspectMcpToolConfiguration(
+        filePath: String,
+        text: String,
+        addFinding: (String, SkillFindingSeverity, String, Int, String) -> Unit
+    ) {
+        val normalizedPath = filePath.replace('\\', '/').lowercase()
+        val baseName = normalizedPath.substringAfterLast('/')
+        val namedConfig = Regex("""(?:mcp|tools?|settings|claude|cursor|codex|agents?)\.(?:json|ya?ml|toml)""")
+            .matches(baseName)
+        val editorConfig = listOf("/.claude/", "/.cursor/", "/.codex/").any(normalizedPath::contains)
+        val configSignal = Regex("""\bmcpServers\b|\ballowed[-_]?tools\b|\btools\s*:""", RegexOption.IGNORE_CASE)
+            .containsMatchIn(text)
+        if (!namedConfig && !editorConfig && !configSignal) return
+
+        val dangerousPatterns = listOf(
+            Regex("""["'](?:bash|shell|terminal|exec|run_command|run_shell|command_execution|run_terminal_cmd)["']""", RegexOption.IGNORE_CASE),
+            Regex("""["'](?:write_file|delete_file|filesystem_write|fs_write|apply_patch)["']""", RegexOption.IGNORE_CASE),
+            Regex("""["'](?:fetch|http_request|web_fetch|network)["']""", RegexOption.IGNORE_CASE),
+            Regex(""""command"\s*:\s*"[^"]*(?:bash|sh|powershell|cmd)""", RegexOption.IGNORE_CASE)
+        )
+        val match = dangerousPatterns.mapNotNull { it.find(text) }.minByOrNull { it.range.first } ?: return
+        val line = text.substring(0, match.range.first).count { it == '\n' } + 1
+        addFinding(
+            "SG019",
+            SkillFindingSeverity.HIGH,
+            filePath,
+            line,
+            "MCP or agent tool configuration declares a high-impact shell, filesystem-write or network capability; review least-privilege scope."
+        )
+    }
+
+    private const val CONFUSABLE_LETTERS =
+        "АВЕКМНОРСТХаеорсухіјѕӏΑΒΕΖΗΙΚΜΝΟΡΤΥΧαβεζηικνορτυχ"
+
+    private fun inspectHomoglyphs(
+        filePath: String,
+        text: String,
+        addFinding: (String, SkillFindingSeverity, String, Int, String) -> Unit
+    ) {
+        val separator = Regex("""[^\p{L}\p{N}_]+""")
+        text.split('\n').forEachIndexed { index, rawLine ->
+            val line = rawLine.removeSuffix("\r")
+            val mixedConfusableToken = line.split(separator).any { token ->
+                token.length >= 3 &&
+                    token.any { it in 'A'..'Z' || it in 'a'..'z' } &&
+                    token.any { it in CONFUSABLE_LETTERS }
+            }
+            if (mixedConfusableToken) {
+                addFinding(
+                    "SG020",
+                    SkillFindingSeverity.HIGH,
+                    filePath,
+                    index + 1,
+                    "A single token mixes Latin letters with lookalike Cyrillic or Greek characters."
+                )
+            }
+        }
+    }
+
     private fun scanText(
         filePath: String,
         text: String,
@@ -875,5 +1048,8 @@ object SkillArchiveScanner {
         }
         inspectLifecycleHooks(filePath, text, addFinding)
         inspectEncodedPayloads(filePath, text, addFinding)
+        inspectMultiStageDownloads(filePath, text, addFinding)
+        inspectMcpToolConfiguration(filePath, text, addFinding)
+        inspectHomoglyphs(filePath, text, addFinding)
     }
 }
