@@ -182,6 +182,24 @@ class MainActivityTest {
     }
 
     @Test
+    fun settingsAreOrganizedIntoReadableSections() {
+        assertChatReady()
+        composeRule.onNodeWithText("Settings").performClick()
+
+        listOf(
+            "Language & appearance",
+            "AI & voice",
+            "Assistant controls",
+            "Connections & agents",
+            "Plugins & device tools",
+            "Tasks & memory",
+            "Backup & data"
+        ).forEach { heading ->
+            composeRule.onNodeWithText(heading).performScrollTo().assertIsDisplayed()
+        }
+    }
+
+    @Test
     fun chatComposerCallsInjectedProviderAndRendersItsResponse() {
         assertChatReady()
 
