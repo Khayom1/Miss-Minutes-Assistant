@@ -24,12 +24,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.khayom1.missminutes.a2a.A2aAgentConfig
 import com.khayom1.missminutes.a2a.A2aAgentHealth
+import com.khayom1.missminutes.a2a.A2aStoredTask
 
 @Composable
 internal fun A2aSettingsPanel(
     language: AppLanguage,
     agents: List<A2aAgentConfig>,
     health: List<A2aAgentHealth>,
+    tasks: List<A2aStoredTask> = emptyList(),
     storageError: Boolean,
     onAddAgent: (String, String) -> Boolean,
     onToggleAgent: (String, Boolean) -> Unit,
@@ -122,6 +124,25 @@ internal fun A2aSettingsPanel(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall
             )
+        }
+        if (tasks.isNotEmpty()) {
+            Text(
+                when {
+                    tajik -> "Вазифаҳои охирини дурдаст"
+                    russian -> "Последние удалённые задачи"
+                    else -> "Recent remote tasks"
+                },
+                fontWeight = FontWeight.SemiBold
+            )
+            tasks.takeLast(12).asReversed().forEach { task ->
+                Card(modifier = Modifier.fillMaxWidth().testTag("a2a_task_" + task.taskId)) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(task.agentName, fontWeight = FontWeight.Medium)
+                        Text((if (tajik) "ID: " else "Task ID: ") + task.taskId, style = MaterialTheme.typography.bodySmall)
+                        Text((if (tajik) "Ҳолат: " else "State: ") + task.state, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
         }
         agents.forEach { agent ->
             val state = health.firstOrNull { it.agentId == agent.id }

@@ -201,8 +201,13 @@ class RemoteA2aManager(
     @Volatile
     private var discoveredCards: Map<String, A2aAgentCard> = emptyMap()
     private val discoveryCooldown = A2aDiscoveryCooldown()
+    private val taskStore = AndroidA2aTaskStore(context)
 
     fun agents(): List<A2aAgentConfig> = store.load()
+
+    fun tasks(): List<A2aStoredTask> = taskStore.load()
+
+    fun hasTaskStorageError(): Boolean = taskStore.hasStorageError
 
     fun hasStorageError(): Boolean = store.hasStorageError
 
@@ -222,6 +227,7 @@ class RemoteA2aManager(
         if (removed) {
             discoveryCooldown.clear(agentId)
             discoveredCards = discoveredCards - agentId
+            taskStore.removeForAgent(agentId)
         }
         return removed
     }
@@ -282,6 +288,22 @@ class RemoteA2aManager(
             ?: throw SecurityException("The configured A2A agent is no longer available.")
         val card = discoveredCards[agent.id]
             ?: throw IOException("The A2A agent must be rediscovered before invocation.")
-        return client.sendMessage(card, message, userApproved)
+        val result = client.sendMessage(card, message, userApproved)
+        result.taskId?.let { taskStore.record(agent.id, agent.name, it, result.state) }
+        return result
+    }
+
+    suspend fun getTask(
+        agentName: String,
+        taskId: String,
+        userApproved: Boolean
+    ): A2aInvocationResult {
+        val agent = store.load().firstOrNull { it.enabled && it.name == agentName }
+            ?: throw SecurityException("The configured A2A agent is no longer available.")
+        val card = discoveredCards[agent.id]
+            ?: throw IOException("The A2A agent must be rediscovered before task lookup.")
+        val result = client.getTask(card, taskId, userApproved)
+        result.taskId?.let { taskStore.record(agent.id, agent.name, it, result.state) }
+        return result
     }
 }

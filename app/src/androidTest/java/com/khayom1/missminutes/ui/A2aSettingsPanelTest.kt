@@ -13,6 +13,7 @@ import org.junit.Rule
 import org.junit.Test
 import com.khayom1.missminutes.a2a.A2aAgentConfig
 import com.khayom1.missminutes.a2a.A2aAgentHealth
+import com.khayom1.missminutes.a2a.A2aStoredTask
 
 class A2aSettingsPanelTest {
     @get:Rule
@@ -95,5 +96,26 @@ class A2aSettingsPanelTest {
         }
 
         composeRule.onNodeWithText("Retry delayed").assertIsDisplayed()
+    }
+    @Test
+    fun persistedTaskHistoryShowsTaskIdAndState() {
+        val task = A2aStoredTask("aabbccddeeff", "Research", "task-123", "working", 1_800_000_000_000)
+        composeRule.setContent {
+            MaterialTheme {
+                A2aSettingsPanel(
+                    language = AppLanguage.English,
+                    agents = emptyList(),
+                    health = emptyList(),
+                    tasks = listOf(task),
+                    storageError = false,
+                    onAddAgent = { _, _ -> false },
+                    onToggleAgent = { _, _ -> },
+                    onRemoveAgent = {},
+                    onRefresh = {}
+                )
+            }
+        }
+        composeRule.onNodeWithText("task-123").assertIsDisplayed()
+        composeRule.onNodeWithText("State: working").assertIsDisplayed()
     }
 }

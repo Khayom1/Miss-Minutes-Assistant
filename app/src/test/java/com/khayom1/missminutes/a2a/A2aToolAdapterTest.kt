@@ -67,4 +67,47 @@ class A2aToolAdapterTest {
         assertNull(parseA2aSendMessageArguments(raw, setOf("Research")))
         assertNull(parseA2aSendMessageArguments("{not-json", setOf("Research")))
     }
+
+    @Test
+    fun taskLookupToolIsApprovalGatedAndListsOnlyEnabledAgents() {
+        val tool = buildA2aGetTaskToolDefinition(listOf(research, disabled))
+
+        assertNotNull(tool)
+        assertTrue(tool!!.sideEffect)
+        assertEquals(A2A_GET_TASK_TOOL_NAME, tool.name)
+        assertTrue(tool.parameters.toString().contains("Research"))
+        assertFalse(tool.parameters.toString().contains("Disabled"))
+        assertTrue(tool.parameters.toString().contains("task_id"))
+    }
+
+    @Test
+    fun taskLookupParserRequiresKnownAgentAndBoundedExactTaskId() {
+        val valid = parseA2aGetTaskArguments(
+            """{"agent":"Research","task_id":"task-123"}""",
+            setOf("Research")
+        )
+        assertEquals("Research", valid?.agentName)
+        assertEquals("task-123", valid?.taskId)
+
+        assertNull(parseA2aGetTaskArguments(
+            """{"agent":"Unknown","task_id":"task-123"}""",
+            setOf("Research")
+        ))
+        assertNull(parseA2aGetTaskArguments(
+            """{"agent":"Research","task_id":"task-123","extra":true}""",
+            setOf("Research")
+        ))
+        assertNull(parseA2aGetTaskArguments(
+            """{"agent":"Research","task_id":""}""",
+            setOf("Research")
+        ))
+        assertNull(parseA2aGetTaskArguments(
+            """{"agent":"Research","task_id":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}""",
+            setOf("Research")
+        ))
+        assertNull(parseA2aGetTaskArguments(
+            """{"agent":"Research","task_id":"task\n123"}""",
+            setOf("Research")
+        ))
+    }
 }

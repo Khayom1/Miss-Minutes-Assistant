@@ -211,6 +211,118 @@ class RemoteA2aClient(
         }
     }
 
+    /**
+     * Reads one previously returned task ID. This is a single bounded JSON-RPC request;
+     * no polling loop or automatic retry is performed by the transport.
+     */
+    suspend fun getTask(
+        card: A2aAgentCard,
+        taskId: String,
+        userApproved: Boolean,
+        bearerToken: String? = null
+    ): A2aInvocationResult = withContext(Dispatchers.IO) {
+        requireA2aApproval(userApproved)
+        require(
+            taskId.isNotBlank() && taskId.length <= MAX_A2A_TASK_ID_CHARS &&
+                taskId.none { Character.isISOControl(it) }
+        ) { "A2A task ID is invalid or exceeds the allowed size." }
+
+        val configured = normalizeA2aEndpoint(card.discoveredFrom)
+            ?: throw SecurityException("A2A discovery origin is invalid.")
+        val target = normalizeA2aEndpoint(card.endpointUrl)
+            ?: throw SecurityException("A2A agent endpoint is invalid.")
+        if (!sameA2aOrigin(configured, target)) {
+            throw SecurityException("A2A task endpoint differs from the discovered origin.")
+        }
+
+        val id = requestIds.getAndIncrement()
+        val body = buildA2aTaskGetRequest(id, taskId).toString()
+            .toRequestBody(JSON_MEDIA_TYPE)
+        val request = Request.Builder()
+            .url(target)
+            .header("Accept", "application/json")
+            .header("Content-Type", "application/json")
+            .apply { applyBearerToken(bearerToken) }
+            .post(body)
+            .build()
+
+        val response = try {
+            execute(request)
+        } catch (error: IOException) {
+            throw RemoteA2aCallException(
+                statusCode = null,
+                outcomeUncertain = true,
+                message = "A2A task status could not be retrieved. No retry was attempted.",
+                cause = error
+            )
+        }
+        response.use {
+            if (!it.isSuccessful) {
+                val uncertain = it.code == 408 || it.code == 425 || it.code == 429 || it.code >= 500
+                throw RemoteA2aCallException(
+                    statusCode = it.code,
+                    outcomeUncertain = uncertain,
+                    message = if (uncertain) {
+                        "A2A task status request returned HTTP ${it.code}; no retry was attempted."
+                    } else {
+                        "A2A task status request was rejected with HTTP ${it.code}; no retry was attempted."
+                    }
+                )
+            }
+            val raw = try {
+                readBoundedBody(it, MAX_RESULT_BYTES).toString(Charsets.UTF_8)
+            } catch (error: Exception) {
+                throw RemoteA2aCallException(
+                    statusCode = it.code,
+                    outcomeUncertain = true,
+                    message = "A2A task status response could not be read safely. No retry was attempted.",
+                    cause = error
+                )
+            }
+            val payload = runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull()
+                ?: throw RemoteA2aCallException(
+                    it.code, true,
+                    "A2A task status response was not valid JSON. No retry was attempted."
+                )
+            if (!isValidA2aJsonRpcResponse(payload, id)) {
+                throw RemoteA2aCallException(
+                    it.code, true,
+                    "A2A task status response ID or protocol version did not match. No retry was attempted."
+                )
+            }
+            if (payload["error"] != null) {
+                throw RemoteA2aCallException(
+                    it.code, false,
+                    "A2A server returned a task lookup error; no automatic retry was attempted."
+                )
+            }
+            val result = payload["result"] as? JsonObject
+                ?: throw RemoteA2aCallException(
+                    it.code, true,
+                    "A2A task status response contained no result. No retry was attempted."
+                )
+            val task = result["task"] as? JsonObject ?: result
+            val returnedTaskId = stringValue(task["id"]) ?: stringValue(result["id"])
+            if (returnedTaskId != taskId) {
+                throw RemoteA2aCallException(
+                    it.code, true,
+                    "A2A task status response did not match the requested task ID. No retry was attempted."
+                )
+            }
+            val status = task["status"] as? JsonObject
+            val text = (extractA2aText(result) + extractA2aText(task))
+                .distinct()
+                .joinToString("\n")
+                .take(MAX_RESULT_CHARS)
+                .ifBlank { "Remote agent returned no task text content." }
+            A2aInvocationResult(
+                taskId = returnedTaskId,
+                state = stringValue(status?.get("state")),
+                text = text
+            )
+        }
+    }
+
     private fun Request.Builder.applyBearerToken(token: String?): Request.Builder {
         if (token == null) return this
         val value = token.trim()
@@ -334,6 +446,19 @@ internal fun sameA2aOrigin(first: String, second: String): Boolean = runCatching
         effectivePort(left) == effectivePort(right)
 }.getOrDefault(false)
 
+internal fun buildA2aTaskGetRequest(id: Long, taskId: String): JsonObject {
+    require(
+        taskId.isNotBlank() && taskId.length <= MAX_A2A_TASK_ID_CHARS &&
+            taskId.none { Character.isISOControl(it) }
+    ) { "A2A task ID is invalid or exceeds the allowed size." }
+    return buildJsonObject {
+        put("jsonrpc", "2.0")
+        put("id", id)
+        put("method", "tasks/get")
+        put("params", buildJsonObject { put("id", taskId) })
+    }
+}
+
 internal fun buildA2aMessageRequest(id: Long, message: String): JsonObject {
     require(message.isNotBlank() && message.length <= 4_000)
     return buildJsonObject {
@@ -414,6 +539,7 @@ internal fun extractA2aText(element: JsonElement?): List<String> {
     return output
 }
 
+private const val MAX_A2A_TASK_ID_CHARS = 128
 private const val MAX_CARD_INTERFACES = 8
 private const val MAX_CARD_SKILLS = 32
 private const val MAX_A2A_RESULT_NODES = 256
