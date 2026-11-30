@@ -36,6 +36,13 @@ class ScreenChangeWatchTest {
     }
 
     @Test
+    fun lateUnchangedScreenIsUnavailableRatherThanNoChange() {
+        val watch = ScreenChangeWatch("screen-a", 100L, 300L)
+
+        assertEquals(ScreenChangeWatchDecision.UNAVAILABLE, watch.observe("screen-a", 401L))
+    }
+
+    @Test
     fun reversedMonotonicTimeFailsClosed() {
         val watch = ScreenChangeWatch("screen-a", 100L, 300L)
 

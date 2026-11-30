@@ -111,6 +111,19 @@ internal fun canAppendScreenFingerprint(
 ): Boolean = currentCharacters >= 0 && nextRecordCharacters >= 0 &&
     currentCharacters.toLong() + nextRecordCharacters.toLong() <= maxCharacters.toLong()
 
+/** Only a complete snapshot actually shown to the model may authorize a GUI action. */
+internal fun canIssueScreenObservationLease(
+    outputTruncated: Boolean,
+    renderedSnapshot: String
+): Boolean = !outputTruncated &&
+    !renderedSnapshot.endsWith(ACCESSIBILITY_SNAPSHOT_TRUNCATION_MARKER)
+
+/** A stale service instance must not clear state owned by a replacement instance. */
+internal fun isCurrentAccessibilityServiceInstance(
+    currentService: Any?,
+    candidate: Any?
+): Boolean = currentService != null && currentService === candidate
+
 class AccessibilityAutomationService : AccessibilityService() {
     private data class AccessibilityNodeSnapshot(
         val nodes: List<AccessibilityNodeInfo>,
@@ -118,9 +131,11 @@ class AccessibilityAutomationService : AccessibilityService() {
     )
     override fun onServiceConnected() {
         super.onServiceConnected()
-        screenObservationLease.clear()
-        screenObservationJournal.clear()
-        connectedService = this
+        synchronized(serviceLifecycleLock) {
+            screenObservationLease.clear()
+            screenObservationJournal.clear()
+            connectedService = this
+        }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -130,9 +145,13 @@ class AccessibilityAutomationService : AccessibilityService() {
     override fun onInterrupt() = Unit
 
     override fun onDestroy() {
-        if (connectedService === this) connectedService = null
-        screenObservationLease.clear()
-        screenObservationJournal.clear()
+        synchronized(serviceLifecycleLock) {
+            if (isCurrentAccessibilityServiceInstance(connectedService, this)) {
+                connectedService = null
+                screenObservationLease.clear()
+                screenObservationJournal.clear()
+            }
+        }
         super.onDestroy()
     }
 
@@ -171,14 +190,12 @@ class AccessibilityAutomationService : AccessibilityService() {
         val observedAt = SystemClock.uptimeMillis()
         val fingerprint = activeScreenFingerprint(root, snapshot)
         val journalUpdate = if (fingerprint != null) {
-            screenObservationLease.record(fingerprint, observedAt)
             screenObservationJournal.record(
                 fingerprint,
                 observedAt,
                 ScreenObservationOrigin.MODEL_INSPECTION
             )
         } else {
-            screenObservationLease.clear()
             null
         }
         val contextNote = buildList {
@@ -189,15 +206,19 @@ class AccessibilityAutomationService : AccessibilityService() {
                 add("This screen matches a recent earlier screen; re-check its current state before acting.")
             }
         }.joinToString(" ")
-        return success(
-            formatAccessibilityScreenSnapshot(
-                packageName = packageName,
-                nodeLines = renderedLines,
-                truncated = outputTruncated,
-                maxCharacters = MAX_SCREEN_CHARACTERS,
-                contextNote = contextNote
-            )
+        val renderedSnapshot = formatAccessibilityScreenSnapshot(
+            packageName = packageName,
+            nodeLines = renderedLines,
+            truncated = outputTruncated,
+            maxCharacters = MAX_SCREEN_CHARACTERS,
+            contextNote = contextNote
         )
+        if (fingerprint != null && canIssueScreenObservationLease(outputTruncated, renderedSnapshot)) {
+            screenObservationLease.record(fingerprint, observedAt)
+        } else {
+            screenObservationLease.clear()
+        }
+        return success(renderedSnapshot)
     }
     /**
      * Builds a bounded, on-demand fingerprint for post-action verification.
@@ -491,6 +512,7 @@ class AccessibilityAutomationService : AccessibilityService() {
         private const val SCREEN_VERIFY_WINDOW_MS = 750L
         private const val SCREEN_VERIFY_POLL_INTERVAL_MS = 150L
         private const val MAX_SCREEN_WATCH_SAMPLES = 6
+        private val serviceLifecycleLock = Any()
         private val mainHandler = Handler(Looper.getMainLooper())
         private val repeatActionGuard = AccessibilityActionRepeatGuard()
         private val screenObservationLease = ScreenObservationLease(SCREEN_OBSERVATION_LEASE_MS)

@@ -35,13 +35,7 @@ internal class ScreenChangeWatch(
             return finish(ScreenChangeWatchDecision.UNAVAILABLE)
         }
         if (nowUptimeMillis > deadlineUptimeMillis) {
-            return finish(
-                if (currentFingerprint == baselineFingerprint) {
-                    ScreenChangeWatchDecision.NO_CHANGE
-                } else {
-                    ScreenChangeWatchDecision.UNAVAILABLE
-                }
-            )
+            return finish(ScreenChangeWatchDecision.UNAVAILABLE)
         }
 
         samples++

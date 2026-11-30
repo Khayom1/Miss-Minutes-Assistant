@@ -92,6 +92,32 @@ class ScreenActionVerificationTest {
     }
 
     @Test
+    fun onlyCompleteRenderedObservationsCanIssueActionLeases() {
+        val complete = formatAccessibilityScreenSnapshot(
+            packageName = "com.example.test",
+            nodeLines = listOf("button"),
+            truncated = false,
+            maxCharacters = 220
+        )
+        val nodeTruncated = formatAccessibilityScreenSnapshot(
+            packageName = "com.example.test",
+            nodeLines = listOf("button"),
+            truncated = true,
+            maxCharacters = 220
+        )
+        val characterTruncated = formatAccessibilityScreenSnapshot(
+            packageName = "com.example.test",
+            nodeLines = listOf("x".repeat(512)),
+            truncated = false,
+            maxCharacters = 160
+        )
+
+        assertTrue(canIssueScreenObservationLease(false, complete))
+        assertFalse(canIssueScreenObservationLease(true, nodeTruncated))
+        assertFalse(canIssueScreenObservationLease(false, characterTruncated))
+    }
+
+    @Test
     fun observationLeaseIsBounded() {
         assertTrue(AccessibilityAutomationService.SCREEN_OBSERVATION_LEASE_MS in 1L..15_000L)
     }
