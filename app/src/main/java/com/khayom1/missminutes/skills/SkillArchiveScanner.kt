@@ -38,7 +38,7 @@ private fun sha256Hex(bytes: ByteArray): String {
  * Binds a completed static scan to the exact archive bytes and scanner rule-set version.
  * This is an integrity receipt, not publisher provenance and not import authorization.
  */
-data class SkillArchiveIntegrityReceipt internal constructor(
+class SkillArchiveIntegrityReceipt internal constructor(
     val archiveSha256: String,
     val archiveBytes: Int,
     val scannerVersion: Int
