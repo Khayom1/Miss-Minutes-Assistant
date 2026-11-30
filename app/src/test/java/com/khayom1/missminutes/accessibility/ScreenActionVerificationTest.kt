@@ -71,6 +71,20 @@ class ScreenActionVerificationTest {
     }
 
     @Test
+    fun boundedContextNoteCannotPushScreenSnapshotPastItsOutputLimit() {
+        val rendered = formatAccessibilityScreenSnapshot(
+            packageName = "com.example.test",
+            nodeLines = listOf("button"),
+            truncated = false,
+            maxCharacters = 220,
+            contextNote = "The foreground screen differs from the previous model observation."
+        )
+
+        assertTrue(rendered.length <= 220)
+        assertTrue(rendered.contains("differs from the previous model observation"))
+    }
+
+    @Test
     fun fingerprintFailsClosedInsteadOfHashingOnlyAnOversizedPrefix() {
         assertTrue(canAppendScreenFingerprint(5_990, 10, 6_000))
         assertFalse(canAppendScreenFingerprint(5_990, 11, 6_000))

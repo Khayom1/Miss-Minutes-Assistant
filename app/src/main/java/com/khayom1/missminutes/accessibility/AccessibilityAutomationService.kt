@@ -63,12 +63,17 @@ internal fun formatAccessibilityScreenSnapshot(
     packageName: String,
     nodeLines: List<String>,
     truncated: Boolean,
-    maxCharacters: Int = 6_000
+    maxCharacters: Int = 6_000,
+    contextNote: String? = null
 ): String {
     require(maxCharacters > ACCESSIBILITY_SNAPSHOT_TRUNCATION_MARKER.length)
     val contentBudget = maxCharacters - ACCESSIBILITY_SNAPSHOT_TRUNCATION_MARKER.length
     val output = StringBuilder()
-    val header = "Foreground application: $packageName\n"
+    val note = contextNote?.trim()?.take(180)?.takeIf { it.isNotBlank() }
+    val header = buildString {
+        append("Foreground application: ").append(packageName).append('\n')
+        if (note != null) append(note).append('\n')
+    }
     var wasTruncated = truncated
     var canAppendLines = true
     if (header.length > contentBudget) {
@@ -114,6 +119,7 @@ class AccessibilityAutomationService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         screenObservationLease.clear()
+        screenObservationJournal.clear()
         connectedService = this
     }
 
@@ -124,10 +130,9 @@ class AccessibilityAutomationService : AccessibilityService() {
     override fun onInterrupt() = Unit
 
     override fun onDestroy() {
-        if (connectedService === this) {
-            connectedService = null
-            screenObservationLease.clear()
-        }
+        if (connectedService === this) connectedService = null
+        screenObservationLease.clear()
+        screenObservationJournal.clear()
         super.onDestroy()
     }
 
@@ -163,16 +168,34 @@ class AccessibilityAutomationService : AccessibilityService() {
                 if (node.isScrollable) append(" scrollable")
             }
         }
+        val observedAt = SystemClock.uptimeMillis()
         val fingerprint = activeScreenFingerprint(root, snapshot)
-        if (fingerprint != null) {
-            screenObservationLease.record(fingerprint, SystemClock.uptimeMillis())
+        val journalUpdate = if (fingerprint != null) {
+            screenObservationLease.record(fingerprint, observedAt)
+            screenObservationJournal.record(
+                fingerprint,
+                observedAt,
+                ScreenObservationOrigin.MODEL_INSPECTION
+            )
+        } else {
+            screenObservationLease.clear()
+            null
         }
+        val contextNote = buildList {
+            if (journalUpdate?.changedSinceLastInspection == true) {
+                add("The foreground screen differs from the previous model observation; discard earlier target assumptions.")
+            }
+            if (journalUpdate?.revisitedRecentScreen == true) {
+                add("This screen matches a recent earlier screen; re-check its current state before acting.")
+            }
+        }.joinToString(" ")
         return success(
             formatAccessibilityScreenSnapshot(
                 packageName = packageName,
                 nodeLines = renderedLines,
                 truncated = outputTruncated,
-                maxCharacters = MAX_SCREEN_CHARACTERS
+                maxCharacters = MAX_SCREEN_CHARACTERS,
+                contextNote = contextNote
             )
         )
     }
@@ -467,9 +490,11 @@ class AccessibilityAutomationService : AccessibilityService() {
         private const val HEX_DIGITS = "0123456789abcdef"
         private const val SCREEN_VERIFY_WINDOW_MS = 750L
         private const val SCREEN_VERIFY_POLL_INTERVAL_MS = 150L
+        private const val MAX_SCREEN_WATCH_SAMPLES = 6
         private val mainHandler = Handler(Looper.getMainLooper())
         private val repeatActionGuard = AccessibilityActionRepeatGuard()
         private val screenObservationLease = ScreenObservationLease(SCREEN_OBSERVATION_LEASE_MS)
+        private val screenObservationJournal = ScreenObservationJournal()
 
         @Volatile
         private var connectedService: AccessibilityAutomationService? = null
@@ -576,9 +601,14 @@ class AccessibilityAutomationService : AccessibilityService() {
             if (remaining <= 0L) {
                 return unverified("Android accepted the action, but the verification budget expired. Inspect the screen before retrying.")
             }
-            val after = awaitScreenFingerprint(before, minOf(SCREEN_VERIFY_WINDOW_MS, remaining))
+            val watchDecision = awaitScreenChange(before, minOf(SCREEN_VERIFY_WINDOW_MS, remaining))
             val summary = actionResult.removePrefix("OK:").trim()
-            val verification = classifyScreenActionVerification(before, after)
+            val verification = when (watchDecision) {
+                ScreenChangeWatchDecision.CHANGED -> ScreenActionVerification.VISIBLE_CHANGE
+                ScreenChangeWatchDecision.NO_CHANGE -> ScreenActionVerification.NO_VISIBLE_CHANGE
+                ScreenChangeWatchDecision.WAITING,
+                ScreenChangeWatchDecision.UNAVAILABLE -> ScreenActionVerification.UNAVAILABLE
+            }
             repeatActionGuard.complete(
                 screenScopedActionKey,
                 visibleChange = verification == ScreenActionVerification.VISIBLE_CHANGE
@@ -618,23 +648,38 @@ class AccessibilityAutomationService : AccessibilityService() {
          * The worker waits on a bounded latch while the main handler performs short,
          * on-demand reads. The Android main thread is never blocked by this verification wait.
          */
-        private fun awaitScreenFingerprint(before: String?, timeoutMillis: Long): String? {
-            if (before == null || timeoutMillis <= 0L || Looper.myLooper() == Looper.getMainLooper()) return null
-            val result = AtomicReference<String?>()
+        private fun awaitScreenChange(before: String, timeoutMillis: Long): ScreenChangeWatchDecision {
+            if (timeoutMillis <= 0L || Looper.myLooper() == Looper.getMainLooper()) {
+                return ScreenChangeWatchDecision.UNAVAILABLE
+            }
+            val startedAt = SystemClock.uptimeMillis()
+            val watch = ScreenChangeWatch(
+                baselineFingerprint = before,
+                startedAtUptimeMillis = startedAt,
+                windowMillis = minOf(timeoutMillis, SCREEN_VERIFY_WINDOW_MS),
+                maxSamples = MAX_SCREEN_WATCH_SAMPLES
+            )
+            val result = AtomicReference(ScreenChangeWatchDecision.UNAVAILABLE)
             val finished = CountDownLatch(1)
-            val deadline = SystemClock.uptimeMillis() + timeoutMillis
             lateinit var poll: Runnable
             poll = Runnable {
+                val now = SystemClock.uptimeMillis()
                 val current = connectedService?.activeScreenFingerprint()
-                if (current == null || current != before || SystemClock.uptimeMillis() >= deadline) {
-                    result.set(current)
+                val decision = watch.observe(current, now)
+                if (decision == ScreenChangeWatchDecision.CHANGED && current != null) {
+                    screenObservationJournal.record(current, now, ScreenObservationOrigin.POST_ACTION)
+                }
+                if (decision != ScreenChangeWatchDecision.WAITING) {
+                    result.set(decision)
                     finished.countDown()
                 } else if (!mainHandler.postDelayed(poll, SCREEN_VERIFY_POLL_INTERVAL_MS)) {
-                    result.set(null)
+                    result.set(ScreenChangeWatchDecision.UNAVAILABLE)
                     finished.countDown()
                 }
             }
-            if (!mainHandler.postDelayed(poll, minOf(SCREEN_VERIFY_POLL_INTERVAL_MS, timeoutMillis))) return null
+            if (!mainHandler.postDelayed(poll, minOf(SCREEN_VERIFY_POLL_INTERVAL_MS, timeoutMillis))) {
+                return ScreenChangeWatchDecision.UNAVAILABLE
+            }
             val completed = try {
                 finished.await(timeoutMillis, TimeUnit.MILLISECONDS)
             } catch (_: InterruptedException) {
@@ -643,7 +688,7 @@ class AccessibilityAutomationService : AccessibilityService() {
                 false
             }
             if (!completed) mainHandler.removeCallbacks(poll)
-            return if (completed) result.get() else null
+            return if (completed) result.get() else ScreenChangeWatchDecision.UNAVAILABLE
         }
 
         private fun invokeService(
