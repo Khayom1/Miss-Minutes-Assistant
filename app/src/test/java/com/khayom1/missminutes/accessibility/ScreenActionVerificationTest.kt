@@ -78,6 +78,11 @@ class ScreenActionVerificationTest {
     }
 
     @Test
+    fun observationLeaseIsBounded() {
+        assertTrue(AccessibilityAutomationService.SCREEN_OBSERVATION_LEASE_MS in 1L..15_000L)
+    }
+
+    @Test
     fun actionDispatchRequiresTheExactFreshObservation() {
         assertTrue(isScreenObservationFresh("screen-a", "screen-a"))
         assertFalse(isScreenObservationFresh("screen-a", "screen-b"))

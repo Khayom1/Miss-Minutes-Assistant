@@ -113,6 +113,7 @@ class AccessibilityAutomationService : AccessibilityService() {
     )
     override fun onServiceConnected() {
         super.onServiceConnected()
+        screenObservationLease.clear()
         connectedService = this
     }
 
@@ -123,11 +124,15 @@ class AccessibilityAutomationService : AccessibilityService() {
     override fun onInterrupt() = Unit
 
     override fun onDestroy() {
-        if (connectedService === this) connectedService = null
+        if (connectedService === this) {
+            connectedService = null
+            screenObservationLease.clear()
+        }
         super.onDestroy()
     }
 
     private fun inspectActiveWindow(): String {
+        screenObservationLease.clear()
         val root = activeRoot() ?: return failure("No accessible foreground app window is available.")
         val packageName = root.packageName?.toString().orEmpty()
         val snapshot = collectNodes(root)
@@ -158,6 +163,10 @@ class AccessibilityAutomationService : AccessibilityService() {
                 if (node.isScrollable) append(" scrollable")
             }
         }
+        val fingerprint = activeScreenFingerprint(root, snapshot)
+        if (fingerprint != null) {
+            screenObservationLease.record(fingerprint, SystemClock.uptimeMillis())
+        }
         return success(
             formatAccessibilityScreenSnapshot(
                 packageName = packageName,
@@ -167,14 +176,19 @@ class AccessibilityAutomationService : AccessibilityService() {
             )
         )
     }
-
     /**
      * Builds a bounded, on-demand fingerprint for post-action verification.
      * Credential fields are represented only by a redacted marker; only a SHA-256 digest leaves this method.
      */
     private fun activeScreenFingerprint(): String? {
         val root = activeRoot() ?: return null
-        val snapshot = collectNodes(root)
+        return activeScreenFingerprint(root, collectNodes(root))
+    }
+
+    private fun activeScreenFingerprint(
+        root: AccessibilityNodeInfo,
+        snapshot: AccessibilityNodeSnapshot
+    ): String? {
         if (snapshot.truncated) return null
         val output = StringBuilder(root.packageName?.toString().orEmpty())
         if (output.length > MAX_VERIFICATION_CHARACTERS) return null
@@ -214,7 +228,6 @@ class AccessibilityAutomationService : AccessibilityService() {
             }
         }
     }
-
     private fun clickVisibleText(requestedText: String, allowDangerousAction: Boolean): String {
         val query = requestedText.trim()
         if (query.isEmpty() || query.length > MAX_LABEL_CHARACTERS) {
@@ -447,6 +460,7 @@ class AccessibilityAutomationService : AccessibilityService() {
         private const val MAX_TYPED_CHARACTERS = 4_000
         private const val MAX_LABEL_CHARACTERS = 128
         internal const val ACTION_VERIFICATION_BUDGET_MS = 4_000L
+        internal const val SCREEN_OBSERVATION_LEASE_MS = 15_000L
         private const val ACTION_PHASE_TIMEOUT_MS = 1_500L
         private const val SERVICE_CALL_TIMEOUT_MS = 3_000L
         private const val MAX_VERIFICATION_CHARACTERS = 6_000
@@ -455,6 +469,7 @@ class AccessibilityAutomationService : AccessibilityService() {
         private const val SCREEN_VERIFY_POLL_INTERVAL_MS = 150L
         private val mainHandler = Handler(Looper.getMainLooper())
         private val repeatActionGuard = AccessibilityActionRepeatGuard()
+        private val screenObservationLease = ScreenObservationLease(SCREEN_OBSERVATION_LEASE_MS)
 
         @Volatile
         private var connectedService: AccessibilityAutomationService? = null
@@ -527,7 +542,13 @@ class AccessibilityAutomationService : AccessibilityService() {
                 timeoutMillis = ACTION_PHASE_TIMEOUT_MS
             )
             val before = beforeResponse.takeIf { it.startsWith("OK:") }?.removePrefix("OK: ")
-                ?: return failure("The foreground screen could not be captured before the action; no action was attempted.")
+            if (before == null) {
+                screenObservationLease.clear()
+                return failure("The foreground screen could not be captured before the action; no action was attempted.")
+            }
+            if (!screenObservationLease.consume(before, SystemClock.uptimeMillis())) {
+                return failure("No fresh one-shot screen observation is available or the foreground screen changed after inspection. Call inspect_screen again before taking an action.")
+            }
 
             val screenScopedActionKey = actionFingerprint("screen_action", actionKey, before)
             if (!repeatActionGuard.tryBegin(screenScopedActionKey)) {
