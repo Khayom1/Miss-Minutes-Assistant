@@ -63,6 +63,22 @@ class SkillArchiveScannerTest {
     }
 
     @Test
+    fun integrityReceiptDoesNotExposeDataClassCopyFactory() {
+        val skill = """
+            ---
+            name: immutable
+            description: Receipt cannot be copied.
+            ---
+        """.trimIndent()
+        val archive = zip("demo/SKILL.md" to textBytes(skill))
+        val receipt = SkillArchiveScanner.scan(archive).integrityReceipt
+
+        assertNotNull(receipt)
+        assertTrue(receipt!!.matchesArchive(archive))
+        assertFalse(receipt.javaClass.methods.any { it.name == "copy" })
+    }
+
+    @Test
     fun rejectsTraversalAndAbsoluteZipPaths() {
         val traversal = SkillArchiveScanner.scan(
             zip("../outside.txt" to textBytes("not safe"))
