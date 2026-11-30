@@ -9,7 +9,7 @@
 
 This work keeps one Android application/APK and the existing shared agent/tool execution loop. It does not introduce a second assistant runtime, launcher, or application identity.
 
-**Latest validated PR head:** `3b4601d2c751c94b1e0572664d30cbabf1086ea1`. Exact-head run [46330744348](https://github.com/Khayom1/Miss-Minutes-Assistant/actions/runs/46330744348) completed successfully with the PR `head_sha` matching this commit. All required workflow stages passed: tracked-tree secret scanning, Kotlin formatting/reachability, JVM tests, debug/release builds and lint, dependency-lock verification, OSV and API 34 instrumentation. Release-evidence artifact [15338780925](https://github.com/Khayom1/Miss-Minutes-Assistant/actions/runs/46330744348) was uploaded; its ZIP digest is `dcf62f3a03c2fe34e28994f4c0df06f0a9a59b552a02b972132c8eda96c1adc3`. The APK checksum has not yet been independently read from that artifact in this update. The next commit adds approval-gated A2A task lookup, bounded local task metadata and a scan-only Skill ZIP UI; those additions require their own exact-head validation.
+**Validation snapshot (2026-11-30):** At the time of this audit, the PR head was `1e72a7192dd01c2b1bd2241dde92c6f74a2703f4`, and exact-head run [46337434309](https://github.com/Khayom1/Miss-Minutes-Assistant/actions/runs/46337434309) was the active validation candidate. The preceding head `a08aeac0c5cde1b11942b2d06258e848172c0331` failed run [46334861779](https://github.com/Khayom1/Miss-Minutes-Assistant/actions/runs/46334861779) only at API 34 instrumentation: `A2aSettingsPanelTest.persistedTaskHistoryShowsTaskIdAndState` searched for the task ID without the rendered `Task ID:` label. The later `9ca620242893446f2e0d5192cecbd7e9008ebbb0` run [46336896149](https://github.com/Khayom1/Miss-Minutes-Assistant/actions/runs/46336896149) was cancelled when the branch advanced while that run was active. Commit `1e72a7192dd01c2b1bd2241dde92c6f74a2703f4` corrects the task-label matcher. The older green run [46330744348](https://github.com/Khayom1/Miss-Minutes-Assistant/actions/runs/46330744348) validates only `3b4601d2c751c94b1e0572664d30cbabf1086ea1`, not later source. No APK is claimed here: report one only when a completed workflow run has `head_sha` equal to the current PR head and its installable debug APK checksum has been independently verified.
 
 ### Earlier historical APK evidence (927cb950)
 
@@ -33,7 +33,7 @@ The workflow uses `concurrency.cancel-in-progress: true` for a ref. Do not push 
 
 ### Existing app and shared runtime
 
-- The existing Miss Minutes Android app, package identity, permissions, accessibility service, voice services, local plugin registry, task orchestrator and conversation storage remain the application foundation.
+- The Miss Minutes application identity remains `com.khayom1.missminutes` with the `Miss Minutes` app label. Voice interaction/recognition, wake-word and overlay services remain registered. Commit `9ca620242893446f2e0d5192cecbd7e9008ebbb0` removed SMS triage (permissions, receiver, processing/UI and tests) and removed the AccessibilityService manifest registration, metadata XML and settings panel to reduce high-risk access. Accessibility automation source and JVM tests remain, but `MissMinutesApp` filters the plugin out of the tool catalog and Android cannot bind the service; cross-app screen automation is therefore not active in the current app build. This follow-up does not change the manifest, application ID or remaining services.
 - Local plugins remain closed-world: only compiled handlers execute. Imported plugin manifests are declarative metadata and cannot load scripts or arbitrary code.
 - Remote tools use the existing bounded AI tool loop and approval gate. Every remote MCP tool is marked `sideEffect = true`, and the loop's canonical-argument fingerprint guard prevents identical side-effect calls from being replayed across rounds even when the model changes call IDs. Remote output is untrusted data, not instructions.
 - MCP and A2A transports are clients/seams around the same application; neither creates a second agent runtime.
@@ -51,9 +51,10 @@ The workflow uses `concurrency.cancel-in-progress: true` for a ref. Do not push 
 
 **Credential migration note:** credentials encrypted by the earlier version without server-ID AAD cannot be decrypted by the new binding. Users may need to remove/re-add the affected server and enter its token again. No plaintext migration fallback is used because it would reintroduce cross-server ciphertext substitution.
 
-### Android screen automation
+### Android screen automation (hardened source; runtime disabled)
 
-- Each action starts from a fresh foreground observation and resolves its target against the current accessibility tree; the bridge captures bounded fingerprints before and after supported actions.
+- **Activation status:** the current manifest no longer registers `AccessibilityAutomationService`, and the plugin is excluded from the runtime tool catalog. The implementation below is retained and hardened in source, but Android cannot bind it in the current APK. Do not claim cross-app screen automation is enabled unless the owner explicitly restores the accessibility service and completes a new permission review.
+- Each action starts from a fresh foreground observation; it resolves its target against the current accessibility tree and captures bounded fingerprints before and after supported actions.
 - A failed pre-action observation prevents the action from running.
 - Immediately before dispatch, the main-handler action phase captures a second bounded fingerprint and compares it with the observation used to plan the action. If the screen changed or the fresh fingerprint is unavailable, dispatch is blocked and the repeat-guard reservation is released.
 - Android accepting a click, text entry, scroll or Back action is not treated as proof of task completion.
@@ -84,7 +85,7 @@ It performs bounded in-memory ZIP inspection only:
 - Unsupported or binary members keep the scan incomplete and import blocked.
 - `executionAllowed` is always false. The scanner has no interpreter, process launcher, dynamic loader or execution method.
 
-**Skill import is not enabled yet.** The scanner is a prerequisite gate, not an import UI or runtime. A future importer must require `scanPassed`, explicit user consent, provenance/integrity verification and a separate permission review; it must re-scan the exact archive bytes being imported. Scanned content must remain data and must never be executed.
+**Skill import is not enabled yet.** A scan-only `SkillArchiveScanPanel` is integrated into Settings. It uses the Storage Access Framework to open one selected ZIP, reads it through the bounded `InputStream` scanner on `Dispatchers.IO`, and displays the result; there is no import/install action. `importAllowed` remains false for every result. A future importer must require `scanPassed`, explicit user consent, provenance/integrity verification and a separate permission review; it must re-scan the exact archive bytes being imported. Scanned content must remain data and must never be executed.
 
 ### A2A discovery/invocation
 
@@ -100,19 +101,19 @@ A bounded A2A client and directory now exist under `app/src/main/java/com/khayom
 - Every `message/send` call requires explicit user approval. HTTP 404, 408, 425, 429, 5xx, transport loss and malformed responses are treated as uncertain where appropriate; no automatic retry is attempted.
 - Remote result text is prefixed as untrusted data and is never executed or treated as instructions.
 
-**Remaining A2A gaps:** authenticated A2A endpoints are not exposed by the Settings directory; task polling, subscriptions, push updates, persistent task state, cancellation UI and cross-invocation recovery are not implemented. The current tool starts one approved message/send operation and returns the bounded immediate response only.
+**Remaining A2A gaps:** `tasks/get` is a one-shot approved lookup, not a polling loop. There are no subscriptions, push updates, cancellation controls, authenticated A2A Settings, or direct UI action to re-query a stored task. The last 32 task metadata records are persisted locally, but discovered Agent Cards are memory-only and must be rediscovered after process restart; remote result text is not persisted.
 
 ## Upstream repository audit and licensing
 
-The audited repositories were `Khayom1/Gimi`, `Khayom1/MD3-Agent`, `Khayom1/OpenPhoneUse`, `Khayom1/SkillGuard` and `Khayom1/Veyrost`. Relevant tests were also reviewed: Gimi's card-fetch cancellation/redirect/no-retry and remote-failure tests; MD3-Agent's screen-diff, repeat-guard, skill path-escape and permission tests; OpenPhoneUse's fresh-screen reuse, interruption and tree-compression tests; SkillGuard's scanner/files tests; and Veyrost's advanced-security/protected-control tests.
+The following source files and their associated tests were reviewed on the repositories' default branches. The review was used to extract protocol and safety requirements; it was not a source merge.
 
-| Repository | License observed | Relevant audit result |
+| Repository | License observed | Source and test audit |
 |---|---|---|
-| Gimi | Apache-2.0 | Agent Card discovery uses bounded, cancellable HTTP with retries and redirects disabled; remote failures are isolated and not blindly replayed. |
-| MD3-Agent | GPL-3.0 | Screen-tree and skill/archive behavior were reviewed for requirements only. No MD3-Agent source was copied. |
-| OpenPhoneUse | MIT | Reviewed bounded tree compression, fresh-screen checks, stale-target handling and interruption recovery. |
-| SkillGuard | MIT | Reviewed offline archive scanning, prompt-injection, secret, hidden-Unicode and dangerous-command rule coverage. The scanner here is an independent implementation. |
-| Veyrost | No `LICENSE` file was found at the audited default-branch root | Security tests were reviewed for transient browser credentials, proxy boundaries and protected-control behavior. No Veyrost source was copied. |
+| [Gimi](https://github.com/Khayom1/Gimi) | Apache-2.0 | Reviewed `MobileObservationGuard.kt` and `MobileActionDelivery.kt`, plus `MobileObservationGuardTest`, `MobileActionDeliveryTest`, `OfficialMcpIntegrationTest` and `SkillArchiveReaderTest`. The useful requirements were observation ownership/freshness, one-shot action delivery, cancellation and fail-closed remote outcomes. |
+| [MD3-Agent](https://github.com/Khayom1/MD3-Agent) | GPL-3.0 | Reviewed `ScreenTree.kt`, `SkillArchive.kt`, `SkillInstaller.kt`, `ScreenChangesTest` and `SkillsTest` for bounded tree snapshots, repeat-action checks, path escapes and permission handling. Requirements only: **no MD3-Agent source was copied**. |
+| [OpenPhoneUse](https://github.com/Khayom1/OpenPhoneUse) | MIT | Reviewed `TreeCompressor.kt`, `AccessibilityTreeReader.kt`, `ScreenWatch.kt` and `McpClient.kt`, plus `ScreenSafetyTest`, `ScreenCaptureReuseTest` and `McpClientTest`. The audit focused on bounded observations, stale-screen rejection, interruption handling and transport/session behavior. |
+| [SkillGuard](https://github.com/Khayom1/SkillGuard) | MIT | Reviewed `scanner.js`, `files.js` and `safe-fs.js`, plus `scanner.test.js` and `files.test.js`. The audit covered bounded archive/file analysis, symlink and traversal defenses, secret redaction, encoded payloads, prompt injection, hidden Unicode and dangerous commands. The Kotlin ZIP scanner is an independent implementation, not copied source. |
+| [Veyrost](https://github.com/Khayom1/Veyrost) | No root `LICENSE` file was found | Reviewed `README.md`, `advanced-security.test.cjs`, `protected-control.test.cjs`, `protected-control-source.test.cjs` and `matter-engine.test.cjs`. The review covered transient credentials, server-side proxy boundaries and protected-control lifecycle behavior. No Veyrost source was copied. |
 
 No third-party repository was bulk-merged. No GPL-3.0 MD3-Agent implementation was copied, and the Miss Minutes project's licensing was not changed. The new scanner, A2A client and Android integrations are independent implementations using documented formats and bounded protocols.
 
@@ -127,12 +128,14 @@ No third-party repository was bulk-merged. No GPL-3.0 MD3-Agent implementation w
 - `RemoteA2aClientTest`: endpoint policy, well-known path, same-origin card validation, JSON-RPC request/response validation, approval, bounded dispatch and text traversal, redirect rejection, cancellation and ambiguous-outcome/no-retry behavior.
 - `A2aToolAdapterTest`: side-effect tool definition, enabled-agent allowlist, strict argument parsing and message-size limits.
 - `AndroidA2aAgentStoreTest` (API 34 instrumentation): metadata-only persistence, duplicate and count limits, enable/disable/remove, non-loopback cleartext rejection, corrupt/incomplete metadata preservation and bidi/control-character sanitization.
-- `A2aSettingsPanelTest` (Compose instrumentation): name/endpoint-only add flow and visible fail-closed storage warning with mutation controls disabled.
+- `A2aSettingsPanelTest` (Compose instrumentation): name/endpoint-only add flow, visible fail-closed storage warning, retry-delayed discovery state and task-history ID/state rendering using the full `Task ID:` label.
+- `McpSettingsPanelTest` (Compose instrumentation): bearer-token field is not restored from saved instance state and is cleared after submission, including an unsuccessful add callback.
+- `RemoteMcpNetworkSecurityPolicyTest` (API 34 instrumentation): Android's runtime cleartext policy permits only `localhost` and `127.0.0.1` and denies external hosts, matching MCP endpoint validation.
 - `A2aDiscoveryCooldownTest`: concurrent discovery deduplication, monotonic 60-second failure cooldown, success recovery, cancellation release, per-agent isolation and explicit state clearing. `A2aSettingsPanelTest` also verifies that retry-delayed discovery status is visible.
 - `RemoteA2aManagerCooldownTest` (API 34 instrumentation): an actual manager discovery failure is suppressed during cooldown, and disabling/re-enabling the agent clears the cooldown so a later discovery can recover.
 - `AccessibilityActionRepeatGuardTest`: two unchanged attempts are permitted, the third is blocked, and a new screen, different action, visible change or rejected dispatch resets the relevant retry budget.
 
-Validation is commit-specific: `927cb9500815563fcb23901ba408b64d16c258e6` passed run `46296409676`; `26b6f485c2ab40185d9b1147898d1dca3ad1149d` passed run `46316323594`; `f67eacc167eeb6b9871c502e4c2de1925eb63437` passed run `46318433568`; and current validated head `ba7b73cb88552fea4b755f6cb1be0ba831a9aa61` passed run `46324472343`, including JVM tests, debug/release builds and lint, dependency-lock verification, OSV and API 34 instrumentation. The A2A store integrity, screen repeat guard and 60-second discovery cooldown are validated at `ba7b73c`. The manager-level cooldown instrumentation tests and fresh-screen pre-dispatch guard in this follow-up are pending their own exact-head CI.
+Validation is commit-specific. Historical exact-head successes include `927cb9500815563fcb23901ba408b64d16c258e6` / run `46296409676`, `26b6f485c2ab40185d9b1147898d1dca3ad1149d` / run `46316323594`, `f67eacc167eeb6b9871c502e4c2de1925eb63437` / run `46318433568`, `ba7b73cb88552fea4b755f6cb1be0ba831a9aa61` / run `46324472343`, and `3b4601d2c751c94b1e0572664d30cbabf1086ea1` / run `46330744348`. Head `a08aeac0c5cde1b11942b2d06258e848172c0331` failed run `46334861779` at the task-history Compose assertion; `9ca620242893446f2e0d5192cecbd7e9008ebbb0` run `46336896149` was cancelled when the branch advanced; `1e72a7192dd01c2b1bd2241dde92c6f74a2703f4` corrects that assertion and was being validated by run `46337434309` at the time of this audit. Always compare the completed run's `head_sha` with the current PR head. A later source or documentation commit requires its own exact-head validation; older green runs never validate a newer commit.
 
 ## Required exact-head validation
 
@@ -153,10 +156,11 @@ The workflow's release-evidence artifact contains the debug APK, unsigned releas
 - Before reporting status, inspect the latest workflow run and confirm its `head_sha` equals the PR head; a green run for an older commit does not validate the current branch. An APK is verified only when the same exact-head run publishes the artifact and its SHA-256 is read and checked.
 - A scan-only Skill ZIP picker/preview is now integrated. Durable skill import, provenance/integrity verification and post-import permission review are not implemented. Import remains disabled.
 - A2A discovery, one-shot message/send and approval-gated `tasks/get` are connected to the existing shared AI tool catalog. Task IDs/status metadata are persisted locally with a 32-record cap; remote response text is not persisted. Subscriptions, push updates, cancellation UI, authenticated A2A Settings and cross-invocation task recovery remain unimplemented. Corrupt agent/task metadata fails closed; no in-app repair/export workflow exists.
-- Screen automation still depends on accessibility nodes exposed by the foreground app. A second bounded fingerprint now rejects a stale screen immediately before dispatch, but Canvas/custom-rendered controls, target re-resolution across multi-step plans, scroll continuation and full recovery from external app interruptions need more implementation and device testing.
+- Cross-app screen automation is currently disabled in the app build because the AccessibilityService registration and Settings entry point were removed by commit `9ca6202`. Its source retains fresh observations, bounded fingerprints, post-action checks and non-success outcomes, but it cannot run until the owner explicitly restores the high-risk service and completes a new permission review. If restored, Canvas/custom-rendered controls, target re-resolution across multi-step plans, scroll continuation and recovery from external app interruptions still need implementation and device testing.
 - Voice full-duplex streaming, VAD/AEC and the licensed rigged Miss Minutes 3D avatar are not completed by this integration batch.
 - ZIP64 and multi-disk archives are intentionally rejected. The Kotlin scanner implements a focused independent SkillGuard-style rule subset, not full parity. It does not yet validate arbitrary MCP-tool declarations, detect mixed-script homoglyphs, analyze sensitive-file access or unverified package installs, correlate secrets with network sinks, or provide full multilingual, provenance and integrity analysis. Those gaps keep skill import disabled until deliberately addressed and reviewed.
 - No physical Samsung Galaxy A35 install/acceptance test has been recorded for this PR.
+- Removing SMS and AccessibilityService declarations reduces sensitive access but does not guarantee Google Play Protect approval. The remaining microphone, overlay and voice-interaction capabilities, APK provenance and Play Protect reputation can still affect installation; this integration does not bypass or override Play Protect.
 - Android Keystore ciphertext from the pre-AAD format may require token re-entry as described above.
 
 ## Merge and release gate
