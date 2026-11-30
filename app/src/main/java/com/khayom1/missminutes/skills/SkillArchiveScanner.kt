@@ -9,6 +9,7 @@ import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.util.Base64
+import java.util.Collections
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 
@@ -82,17 +83,22 @@ data class SkillArchiveScanLimits(
     }
 }
 
-data class SkillArchiveScanResult(
+class SkillArchiveScanResult internal constructor(
     val filesScanned: Int,
     val bytesScanned: Int,
     val skillDocuments: Int,
-    val findings: List<SkillArchiveFinding>,
-    val rejectedEntries: List<String>,
-    val unscannedEntries: List<String>,
+    findings: List<SkillArchiveFinding>,
+    rejectedEntries: List<String>,
+    unscannedEntries: List<String>,
     val blockedReason: String?,
     val findingsTruncated: Boolean = false,
     val integrityReceipt: SkillArchiveIntegrityReceipt? = null
 ) {
+    // Defensive snapshots prevent callers from mutating validated scan output.
+    val findings: List<SkillArchiveFinding> = Collections.unmodifiableList(ArrayList(findings))
+    val rejectedEntries: List<String> = Collections.unmodifiableList(ArrayList(rejectedEntries))
+    val unscannedEntries: List<String> = Collections.unmodifiableList(ArrayList(unscannedEntries))
+
     /** True only when the complete text archive passed static checks with a current byte receipt. */
     val scanPassed: Boolean
         get() = integrityReceipt?.scannerVersion == SkillArchiveScanner.SCANNER_VERSION &&
@@ -430,9 +436,9 @@ object SkillArchiveScanner {
             filesScanned = filesScanned,
             bytesScanned = bytesScanned,
             skillDocuments = skillDocuments,
-            findings = findings.toList(),
-            rejectedEntries = rejected.toList(),
-            unscannedEntries = unscanned.toList(),
+            findings = findings,
+            rejectedEntries = rejected,
+            unscannedEntries = unscanned,
             blockedReason = blockedReason,
             findingsTruncated = findingsTruncated,
             integrityReceipt = integrityReceipt
