@@ -43,6 +43,11 @@ class AndroidPluginAccessChecker(
                 "Notification reading is not implemented in this build; no notification-listener service is registered."
             )
             PluginCapability.ACCESSIBILITY_AUTOMATION -> {
+                if (!isAccessibilityServiceDeclared()) {
+                    return PluginAccessDecision.Unavailable(
+                        "Cross-app automation is dormant because this build does not register its AccessibilityService."
+                    )
+                }
                 if (!AccessibilityAutomationService.isServiceEnabled(appContext)) {
                     return PluginAccessDecision.PermissionRequired(
                         id = "android.accessibility_service",
@@ -88,6 +93,16 @@ class AndroidPluginAccessChecker(
             androidPermission = missingPermission
         )
     }
+
+    private fun isAccessibilityServiceDeclared(): Boolean = runCatching {
+        val packageInfo = appContext.packageManager.getPackageInfo(
+            appContext.packageName,
+            PackageManager.GET_SERVICES
+        )
+        packageInfo.services.orEmpty().any {
+            it.name == AccessibilityAutomationService::class.java.name
+        }
+    }.getOrDefault(false)
 
     private fun requiredDeviceCapability(actionId: String): DeviceToolCapability? = when (actionId) {
         "device_info" -> DeviceToolCapability.DEVICE_INFO

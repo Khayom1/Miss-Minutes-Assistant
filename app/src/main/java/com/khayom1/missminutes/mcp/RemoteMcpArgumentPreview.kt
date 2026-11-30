@@ -1,5 +1,6 @@
 package com.khayom1.missminutes.mcp
 
+import java.text.Normalizer
 import com.khayom1.missminutes.ai.sanitizeApprovalDisplayText
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -62,7 +63,7 @@ private fun previewJsonValue(
         val allowed = schema["enum"] as? JsonArray ?: return null
         if (value !in allowed) return null
     }
-    if (SENSITIVE_FIELD.containsMatchIn(fieldName)) return "[redacted]"
+    if (isSensitiveFieldName(fieldName)) return "[redacted]"
     if (value is JsonPrimitive && value.isString && containsSecretLikeValue(value.content)) return "[redacted]"
 
     return when (value) {
@@ -202,9 +203,26 @@ private val SECRET_VALUE_PATTERNS = listOf(
 )
 
 private val EMPTY_SCHEMA = JsonObject(emptyMap())
-private val SENSITIVE_FIELD = Regex(
-    "(?i)(password|passwd|secret|token|credential|api[_-]?key|private[_-]?key|authorization|otp|pin|one[_-]?time[_-]?code|cvv|cvc|card[_-]?number|account[_-]?number)"
+private val SENSITIVE_FIELD_TOKENS = listOf(
+    "password", "passwd", "passphrase", "secret", "token", "credential",
+    "apikey", "privatekey", "accesskey", "authorization", "otp", "pin",
+    "onetimecode", "cvv", "cvc", "cardnumber", "accountnumber"
 )
+
+private fun isSensitiveFieldName(fieldName: String): Boolean {
+    val normalized = Normalizer.normalize(fieldName, Normalizer.Form.NFKC)
+    val compact = normalized.asSequence()
+        .filterNot {
+            Character.isIdentifierIgnorable(it) ||
+                Character.getType(it) == Character.FORMAT.toInt() ||
+                it.isISOControl()
+        }
+        .filter { it.isLetterOrDigit() }
+        .joinToString("")
+        .lowercase()
+    return SENSITIVE_FIELD_TOKENS.any { token -> compact.contains(token) }
+}
+
 private const val MAX_PREVIEW_FIELDS = 8
 private const val MAX_PREVIEW_DEPTH = 4
 private const val MAX_PREVIEW_VALUE_CHARS = 120

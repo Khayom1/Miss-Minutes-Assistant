@@ -167,4 +167,21 @@ class RemoteMcpPolicyTest {
         assertTrue(rendered.contains("[redacted]"))
         assertFalse(rendered.contains(secret))
     }
+
+    @Test
+    fun remoteMcpApprovalPreviewRedactsFieldNamesWithHiddenOrCompatibilityUnicode() {
+        val schema = Json.parseToJsonElement(
+            """{"type":"object","properties":{"payload":{"type":"object","properties":{"pass\u200Bword":{"type":"string"},"ａｐｉＫｅｙ":{"type":"string"}}}}}"""
+        ).jsonObject
+        val preview = remoteMcpArgumentPreview(
+            """{"payload":{"pass\u200Bword":"hidden-password-value","ａｐｉＫｅｙ":"hidden-api-key-value"}}""",
+            schema
+        )
+        val rendered = preview.orEmpty().joinToString(" ")
+
+        assertTrue(rendered.contains("[redacted]"))
+        assertFalse(rendered.contains("hidden-password-value"))
+        assertFalse(rendered.contains("hidden-api-key-value"))
+    }
+
 }

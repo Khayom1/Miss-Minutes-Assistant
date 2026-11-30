@@ -38,7 +38,7 @@ class ScreenActionVerificationTest {
     @Test
     fun actionVerificationBudgetFitsTheAccessibilityPluginTimeout() {
         assertTrue(
-            AccessibilityAutomationService.ACTION_VERIFICATION_BUDGET_MS <
+            AccessibilityAutomationService.ACTION_VERIFICATION_BUDGET_MS + 250L <
                 AndroidAccessibilityAutomationPlugin.PLUGIN_EXECUTION_TIMEOUT_MS
         )
     }

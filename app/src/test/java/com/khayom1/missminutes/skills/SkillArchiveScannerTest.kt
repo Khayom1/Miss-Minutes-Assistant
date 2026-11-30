@@ -364,6 +364,53 @@ class SkillArchiveScannerTest {
         return result
     }
 
+    private fun insertCentralSignatureGapBeforeSecondLocalEntry(archive: ByteArray): ByteArray {
+        val endRecord = (archive.size - 22 downTo maxOf(0, archive.size - 22 - 65_535))
+            .firstOrNull { offset ->
+                readZipU32(archive, offset) == 0x06054b50L &&
+                    offset + 22 + readZipU16(archive, offset + 20) == archive.size
+            } ?: throw AssertionError("ZIP end record was not found.")
+        val centralOffset = readZipU32(archive, endRecord + 16).toInt()
+        val firstNameLength = readZipU16(archive, centralOffset + 28)
+        val firstExtraLength = readZipU16(archive, centralOffset + 30)
+        val firstCommentLength = readZipU16(archive, centralOffset + 32)
+        val secondCentral = centralOffset + 46 + firstNameLength + firstExtraLength + firstCommentLength
+        val secondLocalOffset = readZipU32(archive, secondCentral + 42).toInt()
+        val gap = byteArrayOf(0x50, 0x4b, 0x01, 0x02)
+        val result = ByteArray(archive.size + gap.size)
+
+        System.arraycopy(archive, 0, result, 0, secondLocalOffset)
+        System.arraycopy(gap, 0, result, secondLocalOffset, gap.size)
+        System.arraycopy(
+            archive,
+            secondLocalOffset,
+            result,
+            secondLocalOffset + gap.size,
+            archive.size - secondLocalOffset
+        )
+
+        val shiftedSecondCentral = secondCentral + gap.size
+        writeZipU32(result, shiftedSecondCentral + 42, secondLocalOffset.toLong() + gap.size)
+        writeZipU32(result, endRecord + gap.size + 16, centralOffset.toLong() + gap.size)
+        return result
+    }
+
+    private fun readZipU16(bytes: ByteArray, offset: Int): Int =
+        (bytes[offset].toInt() and 0xff) or
+            ((bytes[offset + 1].toInt() and 0xff) shl 8)
+
+    private fun readZipU32(bytes: ByteArray, offset: Int): Long =
+        (bytes[offset].toLong() and 0xffL) or
+            ((bytes[offset + 1].toLong() and 0xffL) shl 8) or
+            ((bytes[offset + 2].toLong() and 0xffL) shl 16) or
+            ((bytes[offset + 3].toLong() and 0xffL) shl 24)
+
+    private fun writeZipU32(bytes: ByteArray, offset: Int, value: Long) {
+        repeat(4) { index ->
+            bytes[offset + index] = ((value ushr (index * 8)) and 0xff).toByte()
+        }
+    }
+
     private fun zip(vararg entries: Pair<String, ByteArray>): ByteArray {
         val output = ByteArrayOutputStream()
         ZipOutputStream(output).use { stream ->
@@ -377,6 +424,24 @@ class SkillArchiveScannerTest {
     }
 
     private fun textBytes(value: String): ByteArray = value.toByteArray(Charsets.UTF_8)
+
+    @Test
+    fun rejectsCentralDirectoryEntriesThatAreNotReachedByTheLocalEntryStream() {
+        val archive = zip(
+            "demo/SKILL.md" to textBytes(
+                "---\nname: demo\ndescription: A safe test skill.\n---\nSummarize the input."
+            ),
+            "demo/README.md" to textBytes("# Reference")
+        )
+        val gapArchive = insertCentralSignatureGapBeforeSecondLocalEntry(archive)
+
+        val result = SkillArchiveScanner.scan(gapArchive)
+
+        assertFalse(result.scanPassed)
+        assertFalse(result.importAllowed)
+        assertNotNull(result.blockedReason)
+        assertTrue(result.findings.any { it.ruleId == "SG000" })
+    }
 
     @Test
     fun aggregateInflationLimitIsEnforcedAcrossMembers() {

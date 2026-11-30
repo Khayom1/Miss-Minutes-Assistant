@@ -302,6 +302,8 @@ object SkillArchiveScanner {
             return block("Input is not a recognizable ZIP archive.")
         }
         validateZipCentralDirectory(archive, limits)?.let { reason -> return block(reason) }
+        val expectedEntryCount = zipCentralDirectoryEntryCount(archive)
+            ?: return block("ZIP central-directory entry count could not be verified.")
 
         val seenPaths = HashSet<String>()
         var entryCount = 0
@@ -369,6 +371,9 @@ object SkillArchiveScanner {
                     scanText(safePath, text, ::addFinding)
                 }
             }
+            if (entryCount != expectedEntryCount) {
+                return block("ZIP streamed entry count does not match its central directory.")
+            }
         } catch (_: Exception) {
             return block("ZIP parsing or bounded decompression failed.")
         }
@@ -388,6 +393,20 @@ object SkillArchiveScanner {
      * ZIP64/multi-disk archives, encrypted entries, mismatched local names and overlapping
      * local records before any member is inspected.
      */
+    private fun zipCentralDirectoryEntryCount(archive: ByteArray): Int? {
+        if (archive.size < 22) return null
+        val searchStart = maxOf(0, archive.size - 22 - 65_535)
+        for (offset in archive.size - 22 downTo searchStart) {
+            if (readZipU32(archive, offset) == ZIP_EOCD_SIGNATURE) {
+                val commentLength = readZipU16(archive, offset + 20)
+                if (offset + 22 + commentLength == archive.size) {
+                    return readZipU16(archive, offset + 10)
+                }
+            }
+        }
+        return null
+    }
+
     private fun validateZipCentralDirectory(
         archive: ByteArray,
         limits: SkillArchiveScanLimits
