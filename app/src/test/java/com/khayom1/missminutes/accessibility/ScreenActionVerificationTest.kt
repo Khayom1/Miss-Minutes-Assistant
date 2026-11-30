@@ -58,6 +58,26 @@ class ScreenActionVerificationTest {
     }
 
     @Test
+    fun truncatedScreenObservationAlwaysKeepsItsMarkerWithinTheOutputBudget() {
+        val rendered = formatAccessibilityScreenSnapshot(
+            packageName = "com.example.test",
+            nodeLines = listOf("x".repeat(512)),
+            truncated = false,
+            maxCharacters = 160
+        )
+
+        assertTrue(rendered.length <= 160)
+        assertTrue(rendered.endsWith(ACCESSIBILITY_SNAPSHOT_TRUNCATION_MARKER))
+    }
+
+    @Test
+    fun fingerprintFailsClosedInsteadOfHashingOnlyAnOversizedPrefix() {
+        assertTrue(canAppendScreenFingerprint(5_990, 10, 6_000))
+        assertFalse(canAppendScreenFingerprint(5_990, 11, 6_000))
+        assertFalse(canAppendScreenFingerprint(6_001, 0, 6_000))
+    }
+
+    @Test
     fun actionDispatchRequiresTheExactFreshObservation() {
         assertTrue(isScreenObservationFresh("screen-a", "screen-a"))
         assertFalse(isScreenObservationFresh("screen-a", "screen-b"))

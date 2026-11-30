@@ -307,6 +307,15 @@ object SkillArchiveScanner {
             while (true) {
                 val count = input.read(buffer)
                 if (count < 0) break
+                if (count == 0) {
+                    val single = input.read()
+                    if (single < 0) break
+                    if (output.size() >= limits.maxArchiveBytes) {
+                        return blockedInput("Compressed archive exceeds the input-size limit.")
+                    }
+                    output.write(single)
+                    continue
+                }
                 if (output.size() + count > limits.maxArchiveBytes) {
                     return blockedInput("Compressed archive exceeds the input-size limit.")
                 }
@@ -550,6 +559,7 @@ object SkillArchiveScanner {
                 val localOffset = readZipU32(archive, cursor + 42)
                 val recordEnd = cursor.toLong() + 46L + nameLength + extraLength + commentLength
                 if (recordEnd > centralEnd) return "ZIP central-directory entry exceeds its declared bounds."
+                validateZipExtraFields(archive, cursor + 46 + nameLength, extraLength)?.let { return it }
 
                 val nameBytes = archive.copyOfRange(cursor + 46, cursor + 46 + nameLength)
                 val name = decodeZipName(nameBytes)
@@ -564,7 +574,13 @@ object SkillArchiveScanner {
                 if ((unixMode and 0xf000) == 0xa000) {
                     return "ZIP symbolic-link entries are rejected."
                 }
-                if (flags and 0x0001 != 0) return "Encrypted ZIP entries are unsupported."
+                val supportedFlags = 0x080e // deflate options, data descriptor, and UTF-8 name
+                if (flags and supportedFlags.inv() != 0) {
+                    return "ZIP member uses unsupported encryption or general-purpose flags."
+                }
+                if (method == ZipEntry.STORED && flags and 0x0006 != 0) {
+                    return "Stored ZIP member uses deflate-only flags."
+                }
                 if (method != ZipEntry.STORED && method != ZipEntry.DEFLATED) {
                     return "Unsupported ZIP compression method."
                 }
@@ -602,6 +618,7 @@ object SkillArchiveScanner {
                 val localNameStart = local + 30
                 val localNameEnd = localNameStart + localNameLength
                 val dataStart = localNameEnd + localExtraLength
+                validateZipExtraFields(archive, localNameEnd, localExtraLength)?.let { return it }
                 val dataEnd = dataStart.toLong() + compressedSize
                 if (dataStart.toLong() > centralOffset || dataEnd > centralOffset) {
                     return "ZIP member data exceeds the local data region."
@@ -663,6 +680,24 @@ object SkillArchiveScanner {
         }
     }
 
+    private fun validateZipExtraFields(bytes: ByteArray, offset: Int, length: Int): String? {
+        if (offset < 0 || length < 0 || offset.toLong() + length > bytes.size.toLong()) {
+            return "ZIP extra-field bounds are invalid."
+        }
+        val end = offset + length
+        var cursor = offset
+        while (cursor < end) {
+            if (cursor + 4 > end) return "ZIP extra-field header is truncated."
+            val headerId = readZipU16(bytes, cursor)
+            val dataLength = readZipU16(bytes, cursor + 2)
+            val next = cursor.toLong() + 4L + dataLength
+            if (next > end.toLong()) return "ZIP extra field exceeds its declared bounds."
+            if (headerId == 0x0001) return "ZIP64 extra fields are unsupported by the bounded scanner."
+            cursor = next.toInt()
+        }
+        return null
+    }
+
     private fun readZipU16(bytes: ByteArray, offset: Int): Int {
         require(offset >= 0 && offset + 2 <= bytes.size)
         return (bytes[offset].toInt() and 0xff) or
@@ -691,6 +726,15 @@ object SkillArchiveScanner {
         while (true) {
             val count = input.read(buffer)
             if (count < 0) break
+            if (count == 0) {
+                val single = input.read()
+                if (single < 0) break
+                if (output.size() >= maxBytes) {
+                    throw IllegalArgumentException("ZIP member exceeds its uncompressed-size limit.")
+                }
+                output.write(single)
+                continue
+            }
             if (output.size() + count > maxBytes) throw IllegalArgumentException("ZIP member exceeds its uncompressed-size limit.")
             output.write(buffer, 0, count)
         }

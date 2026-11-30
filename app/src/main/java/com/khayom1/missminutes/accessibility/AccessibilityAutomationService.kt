@@ -56,6 +56,56 @@ internal fun canQueueAccessibilityTreeNode(
     maxNodes: Int
 ): Boolean = visitedNodes + queuedNodes < maxNodes
 
+internal const val ACCESSIBILITY_SNAPSHOT_TRUNCATION_MARKER =
+    "Screen tree snapshot truncated by the node, depth, or time budget; some controls may be omitted.\n"
+
+internal fun formatAccessibilityScreenSnapshot(
+    packageName: String,
+    nodeLines: List<String>,
+    truncated: Boolean,
+    maxCharacters: Int = 6_000
+): String {
+    require(maxCharacters > ACCESSIBILITY_SNAPSHOT_TRUNCATION_MARKER.length)
+    val contentBudget = maxCharacters - ACCESSIBILITY_SNAPSHOT_TRUNCATION_MARKER.length
+    val output = StringBuilder()
+    val header = "Foreground application: $packageName\n"
+    var wasTruncated = truncated
+    var canAppendLines = true
+    if (header.length > contentBudget) {
+        output.append(header.take(contentBudget))
+        wasTruncated = true
+        canAppendLines = false
+    } else {
+        output.append(header)
+    }
+
+    if (canAppendLines) {
+        for (line in nodeLines) {
+            val rendered = "$line\n"
+            if (output.length + rendered.length > contentBudget) {
+                wasTruncated = true
+                break
+            }
+            output.append(rendered)
+        }
+    }
+
+    if (nodeLines.isEmpty()) {
+        val fallback = "No readable controls were exposed by this app."
+        if (output.length + fallback.length <= contentBudget) output.append(fallback)
+        else wasTruncated = true
+    }
+    if (wasTruncated) output.append(ACCESSIBILITY_SNAPSHOT_TRUNCATION_MARKER)
+    return output.toString()
+}
+
+internal fun canAppendScreenFingerprint(
+    currentCharacters: Int,
+    nextRecordCharacters: Int,
+    maxCharacters: Int
+): Boolean = currentCharacters >= 0 && nextRecordCharacters >= 0 &&
+    currentCharacters.toLong() + nextRecordCharacters.toLong() <= maxCharacters.toLong()
+
 class AccessibilityAutomationService : AccessibilityService() {
     private data class AccessibilityNodeSnapshot(
         val nodes: List<AccessibilityNodeInfo>,
@@ -80,12 +130,14 @@ class AccessibilityAutomationService : AccessibilityService() {
     private fun inspectActiveWindow(): String {
         val root = activeRoot() ?: return failure("No accessible foreground app window is available.")
         val packageName = root.packageName?.toString().orEmpty()
-        val output = StringBuilder()
-        output.append("Foreground application: ").append(packageName).append('\n')
         val snapshot = collectNodes(root)
-        var included = 0
+        val renderedLines = ArrayList<String>(minOf(snapshot.nodes.size, MAX_OUTPUT_NODES))
+        var outputTruncated = snapshot.truncated
         for (node in snapshot.nodes) {
-            if (included >= MAX_OUTPUT_NODES) break
+            if (renderedLines.size >= MAX_OUTPUT_NODES) {
+                outputTruncated = true
+                break
+            }
             val type = node.className?.toString()?.substringAfterLast('.') ?: "View"
             val sensitiveField = isSensitiveField(node)
             val text = if (sensitiveField) "[authentication field redacted]" else redactSensitiveScreenText(node.text?.toString()?.trim().orEmpty())
@@ -95,23 +147,25 @@ class AccessibilityAutomationService : AccessibilityService() {
                 !node.isEditable && !node.isClickable && !node.isScrollable
             ) continue
 
-            output.append('[').append(type).append(']')
-            if (text.isNotBlank()) output.append(" text=").append(text)
-            if (description.isNotBlank() && description != text) output.append(" description=").append(description)
-            if (hint.isNotBlank() && hint != text && hint != description) output.append(" hint=").append(hint)
-            if (node.isEditable) output.append(" editable")
-            if (node.isFocused) output.append(" focused")
-            if (node.isClickable) output.append(" clickable")
-            if (node.isScrollable) output.append(" scrollable")
-            output.append('\n')
-            included++
-            if (output.length >= MAX_SCREEN_CHARACTERS) break
+            renderedLines += buildString {
+                append('[').append(type).append(']')
+                if (text.isNotBlank()) append(" text=").append(text)
+                if (description.isNotBlank() && description != text) append(" description=").append(description)
+                if (hint.isNotBlank() && hint != text && hint != description) append(" hint=").append(hint)
+                if (node.isEditable) append(" editable")
+                if (node.isFocused) append(" focused")
+                if (node.isClickable) append(" clickable")
+                if (node.isScrollable) append(" scrollable")
+            }
         }
-        if (snapshot.truncated) {
-            output.append("Screen tree snapshot truncated by the node, depth, or time budget; some controls may be omitted.\n")
-        }
-        if (included == 0) output.append("No readable controls were exposed by this app.")
-        return success(output.toString().take(MAX_SCREEN_CHARACTERS))
+        return success(
+            formatAccessibilityScreenSnapshot(
+                packageName = packageName,
+                nodeLines = renderedLines,
+                truncated = outputTruncated,
+                maxCharacters = MAX_SCREEN_CHARACTERS
+            )
+        )
     }
 
     /**
@@ -123,8 +177,8 @@ class AccessibilityAutomationService : AccessibilityService() {
         val snapshot = collectNodes(root)
         if (snapshot.truncated) return null
         val output = StringBuilder(root.packageName?.toString().orEmpty())
+        if (output.length > MAX_VERIFICATION_CHARACTERS) return null
         for (node in snapshot.nodes) {
-            if (output.length >= MAX_VERIFICATION_CHARACTERS) break
             val bounds = Rect()
             node.getBoundsInScreen(bounds)
             val labels = if (isSensitiveField(node)) {
@@ -132,18 +186,24 @@ class AccessibilityAutomationService : AccessibilityService() {
             } else {
                 nodeLabels(node).map(::redactSensitiveScreenText).distinct().joinToString("|")
             }
-            output.append('\n')
-                .append(node.className?.toString().orEmpty())
-                .append('@').append(bounds.toShortString())
-                .append('|').append(labels)
-                .append('|').append(node.isClickable)
-                .append('|').append(node.isEditable)
-                .append('|').append(node.isScrollable)
-                .append('|').append(node.isFocused)
-                .append('|').append(node.isChecked)
-                .append('|').append(node.isSelected)
+            val record = buildString {
+                append('\n')
+                    .append(node.className?.toString().orEmpty())
+                    .append('@').append(bounds.toShortString())
+                    .append('|').append(labels)
+                    .append('|').append(node.isClickable)
+                    .append('|').append(node.isEditable)
+                    .append('|').append(node.isScrollable)
+                    .append('|').append(node.isFocused)
+                    .append('|').append(node.isChecked)
+                    .append('|').append(node.isSelected)
+            }
+            if (!canAppendScreenFingerprint(output.length, record.length, MAX_VERIFICATION_CHARACTERS)) {
+                return null
+            }
+            output.append(record)
         }
-        val fingerprintText = output.toString().take(MAX_VERIFICATION_CHARACTERS)
+        val fingerprintText = output.toString()
         if (fingerprintText.isBlank()) return null
         val digest = MessageDigest.getInstance("SHA-256").digest(fingerprintText.toByteArray(Charsets.UTF_8))
         return buildString(digest.size * 2) {

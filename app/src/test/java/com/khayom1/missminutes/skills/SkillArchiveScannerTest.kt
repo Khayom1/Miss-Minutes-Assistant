@@ -2,6 +2,7 @@ package com.khayom1.missminutes.skills
 
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.nio.charset.StandardCharsets
 import java.util.Base64
 import java.util.zip.ZipEntry
@@ -141,6 +142,64 @@ class SkillArchiveScannerTest {
         assertNotNull(malformed.blockedReason)
         assertNotNull(oversized.blockedReason)
         assertNotNull(oversizedStream.blockedReason)
+    }
+
+    @Test
+    fun inputStreamScannerMakesProgressWhenBulkReadReturnsZero() {
+        val archive = zip(
+            "demo/SKILL.md" to textBytes(
+                "---\nname: stream-read\ndescription: Tests stream progress.\n---\nSummarize the input."
+            )
+        )
+        val delegate = ByteArrayInputStream(archive)
+        val input = object : InputStream() {
+            private var firstBulkRead = true
+
+            override fun read(): Int = delegate.read()
+
+            override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                if (firstBulkRead) {
+                    firstBulkRead = false
+                    return 0
+                }
+                return delegate.read(buffer, offset, length)
+            }
+        }
+
+        val result = SkillArchiveScanner.scan(input)
+
+        assertTrue(result.scanPassed)
+        assertEquals(1, result.skillDocuments)
+    }
+
+    @Test
+    fun rejectsZip64ExtraFieldsEvenWhenLegacySizeFieldsFit() {
+        val archive = zipWithExtra(
+            "demo/SKILL.md",
+            textBytes("---\nname: zip64-extra\ndescription: Reject unsupported ZIP64 metadata.\n---\n"),
+            extraId = 0x0001,
+            extraData = byteArrayOf()
+        )
+
+        val result = SkillArchiveScanner.scan(archive)
+
+        assertFalse(result.scanPassed)
+        assertNotNull(result.blockedReason)
+        assertTrue(result.findings.any { it.ruleId == "SG000" })
+    }
+
+    @Test
+    fun rejectsUnsupportedStrongEncryptionFlagWithoutClassicEncryptionBit() {
+        val archive = zip(
+            "demo/SKILL.md" to textBytes("---\nname: encrypted-flag\ndescription: Reject unsupported flags.\n---\n")
+        )
+        val flagged = setFirstEntryFlags(archive, 0x0040)
+
+        val result = SkillArchiveScanner.scan(flagged)
+
+        assertFalse(result.scanPassed)
+        assertNotNull(result.blockedReason)
+        assertTrue(result.findings.any { it.ruleId == "SG000" })
     }
 
     @Test
@@ -460,6 +519,48 @@ description: Validate ZIP metadata.
 
         assertFalse(result.findings.any { it.ruleId == "SG021" })
         assertTrue(result.scanPassed)
+    }
+
+    private fun zipWithExtra(
+        name: String,
+        content: ByteArray,
+        extraId: Int,
+        extraData: ByteArray
+    ): ByteArray {
+        val extra = ByteArray(4 + extraData.size)
+        extra[0] = (extraId and 0xff).toByte()
+        extra[1] = ((extraId ushr 8) and 0xff).toByte()
+        extra[2] = (extraData.size and 0xff).toByte()
+        extra[3] = ((extraData.size ushr 8) and 0xff).toByte()
+        System.arraycopy(extraData, 0, extra, 4, extraData.size)
+        val output = ByteArrayOutputStream()
+        ZipOutputStream(output).use { stream ->
+            val entry = ZipEntry(name)
+            entry.extra = extra
+            stream.putNextEntry(entry)
+            stream.write(content)
+            stream.closeEntry()
+        }
+        return output.toByteArray()
+    }
+
+    private fun setFirstEntryFlags(archive: ByteArray, flags: Int): ByteArray {
+        val result = archive.copyOf()
+        val endRecord = (result.size - 22 downTo maxOf(0, result.size - 22 - 65_535))
+            .firstOrNull { offset ->
+                readZipU32(result, offset) == 0x06054b50L &&
+                    offset + 22 + readZipU16(result, offset + 20) == result.size
+            } ?: throw AssertionError("ZIP end record was not found.")
+        val centralOffset = readZipU32(result, endRecord + 16).toInt()
+        val localOffset = readZipU32(result, centralOffset + 42).toInt()
+        writeZipU16(result, localOffset + 6, flags)
+        writeZipU16(result, centralOffset + 8, flags)
+        return result
+    }
+
+    private fun writeZipU16(bytes: ByteArray, offset: Int, value: Int) {
+        bytes[offset] = (value and 0xff).toByte()
+        bytes[offset + 1] = ((value ushr 8) and 0xff).toByte()
     }
 
     private fun corruptFirstCentralCrc(archive: ByteArray): ByteArray {
