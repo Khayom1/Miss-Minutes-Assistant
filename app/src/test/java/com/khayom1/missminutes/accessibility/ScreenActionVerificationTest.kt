@@ -2,6 +2,7 @@ package com.khayom1.missminutes.accessibility
 
 import com.khayom1.missminutes.plugins.AndroidAccessibilityAutomationPlugin
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -40,5 +41,14 @@ class ScreenActionVerificationTest {
             AccessibilityAutomationService.ACTION_VERIFICATION_BUDGET_MS <
                 AndroidAccessibilityAutomationPlugin.PLUGIN_EXECUTION_TIMEOUT_MS
         )
+    }
+
+    @Test
+    fun actionDispatchRequiresTheExactFreshObservation() {
+        assertTrue(isScreenObservationFresh("screen-a", "screen-a"))
+        assertFalse(isScreenObservationFresh("screen-a", "screen-b"))
+        assertFalse(isScreenObservationFresh("screen-a", null))
+        assertFalse(isScreenObservationFresh(null, "screen-a"))
+        assertFalse(isScreenObservationFresh("", "screen-a"))
     }
 }
