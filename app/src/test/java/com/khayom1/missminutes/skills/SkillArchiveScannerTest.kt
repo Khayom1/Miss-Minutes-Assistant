@@ -527,22 +527,66 @@ description: Validate ZIP metadata.
         extraId: Int,
         extraData: ByteArray
     ): ByteArray {
+        val archive = zip(name to content)
         val extra = ByteArray(4 + extraData.size)
-        extra[0] = (extraId and 0xff).toByte()
-        extra[1] = ((extraId ushr 8) and 0xff).toByte()
-        extra[2] = (extraData.size and 0xff).toByte()
-        extra[3] = ((extraData.size ushr 8) and 0xff).toByte()
+        writeZipU16(extra, 0, extraId)
+        writeZipU16(extra, 2, extraData.size)
         System.arraycopy(extraData, 0, extra, 4, extraData.size)
-        val output = ByteArrayOutputStream()
-        ZipOutputStream(output).use { stream ->
-            val entry = ZipEntry(name)
-            entry.extra = extra
-            stream.putNextEntry(entry)
-            stream.write(content)
-            stream.closeEntry()
-        }
-        return output.toByteArray()
+
+        // Inject the reserved field into the raw local and central records.
+        // ZipOutputStream may normalize/drop ZIP64 field 0x0001 for small entries.
+        val originalEnd = findEndOfCentralDirectory(archive)
+        val originalCentralOffset = readZipU32(archive, originalEnd + 16).toInt()
+        val originalCentralSize = readZipU32(archive, originalEnd + 12)
+
+        val localOffset = readZipU32(archive, originalCentralOffset + 42).toInt()
+        val localNameLength = readZipU16(archive, localOffset + 26)
+        val localExtraLength = readZipU16(archive, localOffset + 28)
+        val localExtraOffset = localOffset + 30 + localNameLength + localExtraLength
+        val withLocalExtra = insertBytes(archive, localExtraOffset, extra)
+        writeZipU16(withLocalExtra, localOffset + 28, localExtraLength + extra.size)
+
+        val shiftedCentralOffset = originalCentralOffset + extra.size
+        val endAfterLocal = findEndOfCentralDirectory(withLocalExtra)
+        writeZipU32(withLocalExtra, endAfterLocal + 16, shiftedCentralOffset.toLong())
+
+        val centralNameLength = readZipU16(withLocalExtra, shiftedCentralOffset + 28)
+        val centralExtraLength = readZipU16(withLocalExtra, shiftedCentralOffset + 30)
+        val centralExtraOffset = shiftedCentralOffset + 46 + centralNameLength + centralExtraLength
+        val withBothExtras = insertBytes(withLocalExtra, centralExtraOffset, extra)
+        writeZipU16(
+            withBothExtras,
+            shiftedCentralOffset + 30,
+            centralExtraLength + extra.size
+        )
+
+        val finalEnd = findEndOfCentralDirectory(withBothExtras)
+        writeZipU32(withBothExtras, finalEnd + 12, originalCentralSize + extra.size)
+        writeZipU32(withBothExtras, finalEnd + 16, shiftedCentralOffset.toLong())
+        return withBothExtras
     }
+
+    private fun insertBytes(source: ByteArray, offset: Int, inserted: ByteArray): ByteArray {
+        require(offset in 0..source.size)
+        return ByteArray(source.size + inserted.size).also { result ->
+            System.arraycopy(source, 0, result, 0, offset)
+            System.arraycopy(inserted, 0, result, offset, inserted.size)
+            System.arraycopy(
+                source,
+                offset,
+                result,
+                offset + inserted.size,
+                source.size - offset
+            )
+        }
+    }
+
+    private fun findEndOfCentralDirectory(bytes: ByteArray): Int =
+        (bytes.size - 22 downTo maxOf(0, bytes.size - 22 - 65_535))
+            .firstOrNull { offset ->
+                readZipU32(bytes, offset) == 0x06054b50L &&
+                    offset + 22 + readZipU16(bytes, offset + 20) == bytes.size
+            } ?: throw AssertionError("ZIP end record was not found.")
 
     private fun setFirstEntryFlags(archive: ByteArray, flags: Int): ByteArray {
         val result = archive.copyOf()
