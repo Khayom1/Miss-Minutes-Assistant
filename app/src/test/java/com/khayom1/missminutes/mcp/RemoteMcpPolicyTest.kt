@@ -8,6 +8,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import okhttp3.OkHttpClient
 
 class RemoteMcpPolicyTest {
     @Test
@@ -30,6 +31,22 @@ class RemoteMcpPolicyTest {
         assertNull(normalizeMcpEndpoint("https://user:pass@example.com/mcp"))
         assertNull(normalizeMcpEndpoint("https://example.com/mcp#fragment"))
         assertNull(normalizeMcpEndpoint("not a url"))
+    }
+
+    @Test
+    fun injectedHttpClientsCannotReenableAutomaticRetriesOrRedirects() {
+        val callerConfigured = OkHttpClient.Builder()
+            .retryOnConnectionFailure(true)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .build()
+
+        val hardened = hardenedMcpHttpClient(callerConfigured)
+
+        assertFalse(hardened.retryOnConnectionFailure)
+        assertFalse(hardened.followRedirects)
+        assertFalse(hardened.followSslRedirects)
+        assertTrue(callerConfigured.retryOnConnectionFailure)
     }
 
     @Test

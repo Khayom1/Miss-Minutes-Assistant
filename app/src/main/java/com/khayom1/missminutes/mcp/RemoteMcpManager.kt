@@ -178,12 +178,23 @@ internal fun normalizeMcpEndpoint(raw: String): String? = runCatching {
 }.getOrNull()
 
 /**
+ * Applies the MCP transport's no-replay/no-redirect policy even when a caller injects a
+ * preconfigured OkHttp client. Interceptors and test transports are retained.
+ */
+internal fun hardenedMcpHttpClient(client: OkHttpClient): OkHttpClient =
+    client.newBuilder()
+        .retryOnConnectionFailure(false)
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .build()
+
+/**
  * Streamable HTTP MCP client. It supports JSON and SSE responses, bounds payload sizes,
  * rejects non-loopback cleartext endpoints, and never executes tools outside the discovered catalog.
  */
 class RemoteMcpManager(
     context: Context,
-    private val http: OkHttpClient = OkHttpClient.Builder()
+    http: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(25, TimeUnit.SECONDS)
         .callTimeout(30, TimeUnit.SECONDS)
@@ -192,6 +203,7 @@ class RemoteMcpManager(
         .followSslRedirects(false)
         .build()
 ) {
+    private val http = hardenedMcpHttpClient(http)
     private val store = AndroidMcpServerStore(context)
     private val credentials = AndroidMcpCredentialVault(context)
     private val json = Json { ignoreUnknownKeys = true; explicitNulls = false }

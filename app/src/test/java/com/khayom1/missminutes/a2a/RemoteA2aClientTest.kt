@@ -110,6 +110,7 @@ class RemoteA2aClientTest {
         ).jsonObject
 
         assertEquals("https://agent.example/rpc", parseA2aAgentCard(valid, "https://agent.example")?.endpointUrl)
+        assertEquals("1.0", parseA2aAgentCard(valid, "https://agent.example")?.protocolVersion)
         assertNull(parseA2aAgentCard(crossOrigin, "https://agent.example"))
         assertNull(parseA2aAgentCard(unsupported, "https://agent.example"))
     }
@@ -127,6 +128,29 @@ class RemoteA2aClientTest {
             "Summarize this document.",
             message["parts"]!!.let { (it as kotlinx.serialization.json.JsonArray).single().jsonObject["text"]?.toString()?.trim('"') }
         )
+    }
+
+    @Test
+    fun a2a10UsesPascalCaseMethodsAndRoleEnum() {
+        val message = buildA2aMessageRequest(43, "Hello Gimi.", "1.0")
+        assertEquals("SendMessage", message["method"]?.toString()?.trim('"'))
+        val userMessage = message["params"]!!.jsonObject["message"]!!.jsonObject
+        assertEquals("ROLE_USER", userMessage["role"]?.toString()?.trim('"'))
+        assertEquals(
+            "Hello Gimi.",
+            userMessage["parts"]!!.let { (it as JsonArray).single().jsonObject["text"]?.toString()?.trim('"') }
+        )
+        assertNull(userMessage["parts"]!!.let { (it as JsonArray).single().jsonObject["kind"] })
+
+        val task = buildA2aTaskGetRequest(44, "task-123", "1.0")
+        assertEquals("GetTask", task["method"]?.toString()?.trim('"'))
+        assertEquals("task-123", task["params"]!!.jsonObject["id"]?.toString()?.trim('"'))
+    }
+
+    @Test
+    fun unsupportedA2aProtocolVersionsAreRejected() {
+        assertTrue(runCatching { buildA2aMessageRequest(1, "hello", "2.0") }.isFailure)
+        assertTrue(runCatching { buildA2aTaskGetRequest(1, "task-1", "2.0") }.isFailure)
     }
 
     @Test
@@ -228,6 +252,69 @@ class RemoteA2aClientTest {
         assertEquals("remote result", result.text)
         val request = Json.parseToJsonElement(capturedBody!!).jsonObject
         assertEquals("message/send", request["method"]?.toString()?.trim('"'))
+    }
+
+    @Test
+    fun a2a10SendAndTaskLookupUseAdvertisedJsonRpcVersion() = runBlocking {
+        val requests = mutableListOf<Pair<Request, String>>()
+        val http = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            val buffer = Buffer()
+            request.body?.writeTo(buffer)
+            val raw = buffer.readUtf8()
+            requests += request to raw
+            val id = Json.parseToJsonElement(raw).jsonObject["id"]!!.toString()
+            val body = when (Json.parseToJsonElement(raw).jsonObject["method"]?.toString()?.trim('"')) {
+                "SendMessage" ->
+                    """{"jsonrpc":"2.0","id":$id,"result":{"task":{"id":"task-v1","status":{"state":"TASK_STATE_WORKING"}}}}"""
+                "GetTask" ->
+                    """{"jsonrpc":"2.0","id":$id,"result":{"id":"task-v1","status":{"state":"TASK_STATE_COMPLETED"},"artifacts":[{"parts":[{"text":"finished"}]}]}}"""
+                else -> throw AssertionError("Unexpected A2A 1.0 method.")
+            }
+            Response.Builder()
+                .request(request)
+                .protocol(Protocol.HTTP_1_1)
+                .code(200)
+                .message("OK")
+                .body(body.toResponseBody("application/json".toMediaType()))
+                .build()
+        }.build()
+        val card = parseA2aAgentCard(
+            Json.parseToJsonElement(
+                """
+                {
+                  "name":"Gimi sample",
+                  "version":"1.0.0",
+                  "supportedInterfaces":[
+                    {
+                      "url":"https://agent.example/a2a/jsonrpc",
+                      "protocolBinding":"JSONRPC",
+                      "protocolVersion":"1.0"
+                    }
+                  ]
+                }
+                """.trimIndent()
+            ).jsonObject,
+            "https://agent.example"
+        )!!
+        val client = RemoteA2aClient(http)
+
+        val sent = client.sendMessage(card, "Hello Gimi.", userApproved = true)
+        val fetched = client.getTask(card, "task-v1", userApproved = true)
+
+        assertEquals("task-v1", sent.taskId)
+        assertEquals("TASK_STATE_WORKING", sent.state)
+        assertEquals("task-v1", fetched.taskId)
+        assertEquals("TASK_STATE_COMPLETED", fetched.state)
+        assertEquals("finished", fetched.text)
+        assertEquals(2, requests.size)
+        val sendRequest = Json.parseToJsonElement(requests[0].second).jsonObject
+        val taskRequest = Json.parseToJsonElement(requests[1].second).jsonObject
+        assertEquals("1.0", requests[0].first.header("A2A-Version"))
+        assertEquals("SendMessage", sendRequest["method"]?.toString()?.trim('"'))
+        assertEquals("ROLE_USER", sendRequest["params"]!!.jsonObject["message"]!!.jsonObject["role"]?.toString()?.trim('"'))
+        assertEquals("1.0", requests[1].first.header("A2A-Version"))
+        assertEquals("GetTask", taskRequest["method"]?.toString()?.trim('"'))
     }
 
     @Test

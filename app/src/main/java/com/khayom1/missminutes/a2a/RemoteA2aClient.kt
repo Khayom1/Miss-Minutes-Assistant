@@ -42,7 +42,8 @@ data class A2aAgentCard(
     val version: String,
     val endpointUrl: String,
     val discoveredFrom: String,
-    val skills: List<A2aAgentSkill>
+    val skills: List<A2aAgentSkill>,
+    val protocolVersion: String = "0.3"
 )
 
 data class A2aInvocationResult(
@@ -131,12 +132,13 @@ class RemoteA2aClient(
         }
 
         val id = requestIds.getAndIncrement()
-        val body = buildA2aMessageRequest(id, message).toString()
+        val body = buildA2aMessageRequest(id, message, card.protocolVersion).toString()
             .toRequestBody(JSON_MEDIA_TYPE)
         val request = Request.Builder()
             .url(target)
             .header("Accept", "application/json")
             .header("Content-Type", "application/json")
+            .header("A2A-Version", card.protocolVersion)
             .apply { applyBearerToken(bearerToken) }
             .post(body)
             .build()
@@ -236,12 +238,13 @@ class RemoteA2aClient(
         }
 
         val id = requestIds.getAndIncrement()
-        val body = buildA2aTaskGetRequest(id, taskId).toString()
+        val body = buildA2aTaskGetRequest(id, taskId, card.protocolVersion).toString()
             .toRequestBody(JSON_MEDIA_TYPE)
         val request = Request.Builder()
             .url(target)
             .header("Accept", "application/json")
             .header("Content-Type", "application/json")
+            .header("A2A-Version", card.protocolVersion)
             .apply { applyBearerToken(bearerToken) }
             .post(body)
             .build()
@@ -406,22 +409,30 @@ internal fun parseA2aAgentCard(payload: JsonObject, configuredEndpoint: String):
     val supportedInterfaces = payload["supportedInterfaces"] as? JsonArray
     if (supportedInterfaces != null && supportedInterfaces.size > MAX_CARD_INTERFACES) return null
     val interfaceObjects = supportedInterfaces?.mapNotNull { it as? JsonObject }.orEmpty()
-    val selectedInterface = interfaceObjects.firstOrNull { candidate ->
-        val binding = stringValue(candidate["protocolBinding"])
-        binding == null || binding.equals("JSONRPC", ignoreCase = true)
+    val jsonRpcInterfaces = interfaceObjects.filter {
+        stringValue(it["protocolBinding"])?.equals("JSONRPC", ignoreCase = true) == true
+    }
+    val selectedInterface = jsonRpcInterfaces.firstOrNull {
+        stringValue(it["protocolVersion"]) == "1.0"
+    } ?: jsonRpcInterfaces.firstOrNull {
+        stringValue(it["protocolVersion"]) == "0.3"
     }
     if (supportedInterfaces != null && supportedInterfaces.isNotEmpty() && selectedInterface == null) return null
-    val rawEndpoint = stringValue(selectedInterface?.get("url"))
-        ?: stringValue(payload["url"])
-        ?: return null
+    val protocolVersion = (
+        stringValue(selectedInterface?.get("protocolVersion"))
+            ?: stringValue(payload["protocolVersion"])
+            ?: "0.3"
+        ).take(40)
+    if (protocolVersion !in SUPPORTED_A2A_PROTOCOL_VERSIONS) return null
+    val rawEndpoint = stringValue(selectedInterface?.get("url")) ?: (
+        if (supportedInterfaces == null || supportedInterfaces.isEmpty()) stringValue(payload["url"]) else null
+    ) ?: return null
     val endpoint = normalizeA2aEndpoint(rawEndpoint) ?: return null
     if (!sameA2aOrigin(configured, endpoint)) return null
 
     val name = stringValue(payload["name"])?.takeIf { it.isNotBlank() && it.length <= 100 } ?: return null
     val description = stringValue(payload["description"]).orEmpty().take(512)
-    val version = (
-        stringValue(payload["version"]) ?: stringValue(selectedInterface?.get("protocolVersion"))
-        ).orEmpty().take(40).ifBlank { "unknown" }
+    val version = stringValue(payload["version"]).orEmpty().take(40).ifBlank { "unknown" }
     val skillsElement = payload["skills"]
     if (skillsElement != null && skillsElement !is JsonArray) return null
     val skillArray = skillsElement as? JsonArray ?: JsonArray(emptyList())
@@ -434,7 +445,7 @@ internal fun parseA2aAgentCard(payload: JsonObject, configuredEndpoint: String):
         val skillDescription = stringValue(skill["description"]).orEmpty().take(320)
         A2aAgentSkill(id, skillName, skillDescription)
     }
-    A2aAgentCard(name, description, version, endpoint, configured, skills)
+    A2aAgentCard(name, description, version, endpoint, configured, skills, protocolVersion)
 }.getOrNull()
 
 internal fun sameA2aOrigin(first: String, second: String): Boolean = runCatching {
@@ -446,7 +457,12 @@ internal fun sameA2aOrigin(first: String, second: String): Boolean = runCatching
         effectivePort(left) == effectivePort(right)
 }.getOrDefault(false)
 
-internal fun buildA2aTaskGetRequest(id: Long, taskId: String): JsonObject {
+internal fun buildA2aTaskGetRequest(
+    id: Long,
+    taskId: String,
+    protocolVersion: String = "0.3"
+): JsonObject {
+    requireSupportedA2aProtocolVersion(protocolVersion)
     require(
         taskId.isNotBlank() && taskId.length <= MAX_A2A_TASK_ID_CHARS &&
             taskId.none { Character.isISOControl(it) }
@@ -454,28 +470,44 @@ internal fun buildA2aTaskGetRequest(id: Long, taskId: String): JsonObject {
     return buildJsonObject {
         put("jsonrpc", "2.0")
         put("id", id)
-        put("method", "tasks/get")
+        put("method", if (protocolVersion == "1.0") "GetTask" else "tasks/get")
         put("params", buildJsonObject { put("id", taskId) })
     }
 }
 
-internal fun buildA2aMessageRequest(id: Long, message: String): JsonObject {
+internal fun buildA2aMessageRequest(
+    id: Long,
+    message: String,
+    protocolVersion: String = "0.3"
+): JsonObject {
+    requireSupportedA2aProtocolVersion(protocolVersion)
     require(message.isNotBlank() && message.length <= 4_000)
     return buildJsonObject {
         put("jsonrpc", "2.0")
         put("id", id)
-        put("method", "message/send")
+        put("method", if (protocolVersion == "1.0") "SendMessage" else "message/send")
         put("params", buildJsonObject {
             put("message", buildJsonObject {
                 put("messageId", UUID.randomUUID().toString())
-                put("role", "user")
+                put("role", if (protocolVersion == "1.0") "ROLE_USER" else "user")
                 put("parts", buildJsonArray {
-                    add(buildJsonObject { put("text", message) })
+                    add(buildJsonObject {
+                        if (protocolVersion == "0.3") put("kind", "text")
+                        put("text", message)
+                    })
                 })
             })
         })
     }
 }
+
+internal fun requireSupportedA2aProtocolVersion(protocolVersion: String) {
+    require(protocolVersion in SUPPORTED_A2A_PROTOCOL_VERSIONS) {
+        "Unsupported A2A JSON-RPC protocol version."
+    }
+}
+
+private val SUPPORTED_A2A_PROTOCOL_VERSIONS = setOf("0.3", "1.0")
 
 internal fun isValidA2aJsonRpcResponse(payload: JsonObject, expectedId: Long): Boolean =
     runCatching {
