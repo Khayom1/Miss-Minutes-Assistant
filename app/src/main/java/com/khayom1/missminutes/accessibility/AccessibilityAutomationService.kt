@@ -15,6 +15,7 @@ import java.security.MessageDigest
 import java.util.ArrayDeque
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -134,12 +135,14 @@ class AccessibilityAutomationService : AccessibilityService() {
         synchronized(serviceLifecycleLock) {
             screenObservationLease.clear()
             screenObservationJournal.clear()
+            screenEventGeneration.incrementAndGet()
             connectedService = this
         }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        // No passive screen scraping. The active window is inspected on demand.
+        // Retain only an invalidation epoch; never read or store event text, labels, or node data.
+        if (event != null) screenEventGeneration.incrementAndGet()
     }
 
     override fun onInterrupt() = Unit
@@ -147,6 +150,7 @@ class AccessibilityAutomationService : AccessibilityService() {
     override fun onDestroy() {
         synchronized(serviceLifecycleLock) {
             if (isCurrentAccessibilityServiceInstance(connectedService, this)) {
+                screenEventGeneration.incrementAndGet()
                 connectedService = null
                 screenObservationLease.clear()
                 screenObservationJournal.clear()
@@ -157,6 +161,7 @@ class AccessibilityAutomationService : AccessibilityService() {
 
     private fun inspectActiveWindow(): String {
         screenObservationLease.clear()
+        val inspectionEventGeneration = screenEventGeneration.get()
         val root = activeRoot() ?: return failure("No accessible foreground app window is available.")
         val packageName = root.packageName?.toString().orEmpty()
         val snapshot = collectNodes(root)
@@ -194,6 +199,8 @@ class AccessibilityAutomationService : AccessibilityService() {
             }
         }
         val observedAt = SystemClock.uptimeMillis()
+        val eventGenerationStable = inspectionEventGeneration == screenEventGeneration.get()
+        if (!eventGenerationStable) outputTruncated = true
         val fingerprint = activeScreenFingerprint(root, snapshot)
         val journalUpdate = if (fingerprint != null) {
             screenObservationJournal.record(
@@ -211,6 +218,9 @@ class AccessibilityAutomationService : AccessibilityService() {
             if (journalUpdate?.revisitedRecentScreen == true) {
                 add("This screen matches a recent earlier screen; re-check its current state before acting.")
             }
+            if (!eventGenerationStable) {
+                add("Accessibility events changed during capture; request a fresh screen observation.")
+            }
         }.joinToString(" ")
         val renderedSnapshot = formatAccessibilityScreenSnapshot(
             packageName = packageName,
@@ -219,8 +229,10 @@ class AccessibilityAutomationService : AccessibilityService() {
             maxCharacters = MAX_SCREEN_CHARACTERS,
             contextNote = contextNote
         )
-        if (fingerprint != null && canIssueScreenObservationLease(outputTruncated, renderedSnapshot)) {
-            screenObservationLease.record(fingerprint, observedAt)
+        if (fingerprint != null && eventGenerationStable &&
+            canIssueScreenObservationLease(outputTruncated, renderedSnapshot)
+        ) {
+            screenObservationLease.record(fingerprint, observedAt, inspectionEventGeneration)
         } else {
             screenObservationLease.clear()
         }
@@ -594,6 +606,7 @@ class AccessibilityAutomationService : AccessibilityService() {
         private val repeatActionGuard = AccessibilityActionRepeatGuard()
         private val screenObservationLease = ScreenObservationLease(SCREEN_OBSERVATION_LEASE_MS)
         private val screenObservationJournal = ScreenObservationJournal()
+        private val screenEventGeneration = AtomicLong(0L)
 
         @Volatile
         private var connectedService: AccessibilityAutomationService? = null
@@ -658,10 +671,17 @@ class AccessibilityAutomationService : AccessibilityService() {
                 return unverified("GUI actions must run on a worker thread so screen verification never blocks the main thread.")
             }
             val startedAt = SystemClock.uptimeMillis()
+            val beforeEventGeneration = AtomicLong(-1L)
             val beforeResponse = invokeService(
                 action = { service ->
-                    service.activeScreenFingerprint()?.let(::success)
-                        ?: failure("The foreground screen could not be captured.")
+                    val generation = screenEventGeneration.get()
+                    val fingerprint = service.activeScreenFingerprint()
+                    if (fingerprint != null && generation == screenEventGeneration.get()) {
+                        beforeEventGeneration.set(generation)
+                        success(fingerprint)
+                    } else {
+                        failure("The foreground screen could not be captured consistently.")
+                    }
                 },
                 timeoutMillis = ACTION_PHASE_TIMEOUT_MS
             )
@@ -670,8 +690,15 @@ class AccessibilityAutomationService : AccessibilityService() {
                 screenObservationLease.clear()
                 return failure("The foreground screen could not be captured before the action; no action was attempted.")
             }
-            if (!screenObservationLease.consume(before, SystemClock.uptimeMillis())) {
-                return failure("No fresh one-shot screen observation is available or the foreground screen changed after inspection. Call inspect_screen again before taking an action.")
+            val expectedEventGeneration = beforeEventGeneration.get()
+            if (expectedEventGeneration < 0L ||
+                !screenObservationLease.consume(
+                    before,
+                    SystemClock.uptimeMillis(),
+                    screenEventGeneration.get()
+                )
+            ) {
+                return failure("No fresh one-shot screen observation is available, an accessibility event occurred, or the foreground screen changed after inspection. Call inspect_screen again before taking an action.")
             }
 
             val screenScopedActionKey = actionFingerprint("screen_action", actionKey, before)
@@ -681,10 +708,17 @@ class AccessibilityAutomationService : AccessibilityService() {
 
             val actionResult = invokeService(
                 action = { service ->
-                    if (!isScreenObservationFresh(before, service.activeScreenFingerprint())) {
-                        failure("The foreground screen changed after the initial observation; no action was dispatched. Inspect the screen and request a fresh observation.")
+                    if (screenEventGeneration.get() != expectedEventGeneration) {
+                        failure("An accessibility event occurred after the screen was inspected; no action was dispatched. Inspect the screen again.")
                     } else {
-                        action(service)
+                        val currentFingerprint = service.activeScreenFingerprint()
+                        if (screenEventGeneration.get() != expectedEventGeneration) {
+                            failure("An accessibility event occurred during the final screen check; no action was dispatched. Inspect the screen again.")
+                        } else if (!isScreenObservationFresh(before, currentFingerprint)) {
+                            failure("The foreground screen changed after the initial observation; no action was dispatched. Inspect the screen and request a fresh observation.")
+                        } else {
+                            action(service)
+                        }
                     }
                 },
                 timeoutMillis = ACTION_PHASE_TIMEOUT_MS

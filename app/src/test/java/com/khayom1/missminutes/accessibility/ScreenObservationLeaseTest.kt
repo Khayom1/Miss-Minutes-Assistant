@@ -54,4 +54,22 @@ class ScreenObservationLeaseTest {
         lease.record("screen-b", 202L)
         assertTrue(lease.consume("screen-b", 203L))
     }
+
+    @Test
+    fun accessibilityEventInvalidatesLeaseEvenWhenFingerprintIsUnchanged() {
+        val lease = ScreenObservationLease()
+        lease.record("screen-a", 100L, eventGeneration = 7L)
+
+        assertFalse(lease.consume("screen-a", 101L, currentEventGeneration = 8L))
+        assertFalse(lease.consume("screen-a", 102L, currentEventGeneration = 7L))
+    }
+
+    @Test
+    fun unchangedEventGenerationAllowsOneShotConsumption() {
+        val lease = ScreenObservationLease()
+        lease.record("screen-a", 100L, eventGeneration = 7L)
+
+        assertTrue(lease.consume("screen-a", 101L, currentEventGeneration = 7L))
+        assertFalse(lease.consume("screen-a", 102L, currentEventGeneration = 7L))
+    }
 }

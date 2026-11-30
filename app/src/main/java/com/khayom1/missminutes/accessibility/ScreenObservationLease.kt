@@ -9,7 +9,8 @@ internal class ScreenObservationLease(
 ) {
     private data class Observation(
         val fingerprint: String,
-        val observedAtUptimeMillis: Long
+        val observedAtUptimeMillis: Long,
+        val eventGeneration: Long
     )
 
     private var observation: Observation? = null
@@ -19,20 +20,33 @@ internal class ScreenObservationLease(
     }
 
     @Synchronized
-    fun record(fingerprint: String?, observedAtUptimeMillis: Long) {
+    fun record(
+        fingerprint: String?,
+        observedAtUptimeMillis: Long,
+        eventGeneration: Long = 0L
+    ) {
         observation = fingerprint
             ?.takeIf(String::isNotBlank)
-            ?.let { Observation(it, observedAtUptimeMillis) }
+            ?.takeIf { eventGeneration >= 0L && observedAtUptimeMillis >= 0L }
+            ?.let { Observation(it, observedAtUptimeMillis, eventGeneration) }
     }
 
     @Synchronized
-    fun consume(currentFingerprint: String?, nowUptimeMillis: Long): Boolean {
+    fun consume(
+        currentFingerprint: String?,
+        nowUptimeMillis: Long,
+        currentEventGeneration: Long = 0L
+    ): Boolean {
         val recorded = observation
         observation = null
-        if (recorded == null || currentFingerprint.isNullOrBlank()) return false
+        if (recorded == null || currentFingerprint.isNullOrBlank() || currentEventGeneration < 0L) {
+            return false
+        }
         if (nowUptimeMillis < recorded.observedAtUptimeMillis) return false
         val age = nowUptimeMillis - recorded.observedAtUptimeMillis
-        return age <= maxAgeMillis && recorded.fingerprint == currentFingerprint
+        return age <= maxAgeMillis &&
+            recorded.eventGeneration == currentEventGeneration &&
+            recorded.fingerprint == currentFingerprint
     }
 
     @Synchronized
