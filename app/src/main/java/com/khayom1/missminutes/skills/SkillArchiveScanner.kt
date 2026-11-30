@@ -7,6 +7,7 @@ import java.net.URLDecoder
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
 import java.util.Base64
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
@@ -20,6 +21,42 @@ data class SkillArchiveFinding(
     val line: Int,
     val message: String
 )
+
+private fun sha256Hex(bytes: ByteArray): String {
+    val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
+    val hex = "0123456789abcdef"
+    return buildString(digest.size * 2) {
+        digest.forEach { byte ->
+            val value = byte.toInt() and 0xff
+            append(hex[value ushr 4])
+            append(hex[value and 0x0f])
+        }
+    }
+}
+
+/**
+ * Binds a completed static scan to the exact archive bytes and scanner rule-set version.
+ * This is an integrity receipt, not publisher provenance and not import authorization.
+ */
+data class SkillArchiveIntegrityReceipt internal constructor(
+    val archiveSha256: String,
+    val archiveBytes: Int,
+    val scannerVersion: Int
+) {
+    fun matchesArchive(archive: ByteArray): Boolean {
+        if (archive.size != archiveBytes ||
+            archive.size > SkillArchiveScanLimits.HARD_MAX_ARCHIVE_BYTES ||
+            scannerVersion != SkillArchiveScanner.SCANNER_VERSION
+        ) {
+            return false
+        }
+        val actual = sha256Hex(archive)
+        return MessageDigest.isEqual(
+            archiveSha256.toByteArray(StandardCharsets.US_ASCII),
+            actual.toByteArray(StandardCharsets.US_ASCII)
+        )
+    }
+}
 
 data class SkillArchiveScanLimits(
     val maxArchiveBytes: Int = 4 * 1024 * 1024,
@@ -53,15 +90,21 @@ data class SkillArchiveScanResult(
     val rejectedEntries: List<String>,
     val unscannedEntries: List<String>,
     val blockedReason: String?,
-    val findingsTruncated: Boolean = false
+    val findingsTruncated: Boolean = false,
+    val integrityReceipt: SkillArchiveIntegrityReceipt? = null
 ) {
-    /** True only when the complete text archive passed static checks. */
+    /** True only when the complete text archive passed static checks with a current byte receipt. */
     val scanPassed: Boolean
-        get() = !findingsTruncated && blockedReason == null &&
+        get() = integrityReceipt?.scannerVersion == SkillArchiveScanner.SCANNER_VERSION &&
+            !findingsTruncated && blockedReason == null &&
             rejectedEntries.isEmpty() &&
             unscannedEntries.isEmpty() &&
             skillDocuments > 0 &&
             findings.none { it.severity != SkillFindingSeverity.INFO }
+
+    /** Re-checks that a future importer is using the exact bytes that were scanned. */
+    fun matchesArchive(archive: ByteArray): Boolean =
+        integrityReceipt?.matchesArchive(archive) == true
 
     /** Import is deliberately disabled until a reviewed importer and approval flow exist. */
     val importAllowed: Boolean get() = false
@@ -77,6 +120,8 @@ data class SkillArchiveScanResult(
  * loads classes, or executes any content. Unsupported/binary members keep import blocked.
  */
 object SkillArchiveScanner {
+    const val SCANNER_VERSION = 1
+
     private const val MAX_FINDINGS = 200
     private const val MAX_REPORTED_ENTRIES = 50
     private const val MAX_BASE64_CANDIDATES_PER_FILE = 24
@@ -351,6 +396,15 @@ object SkillArchiveScanner {
         var bytesScanned = 0
         var skillDocuments = 0
         var findingsTruncated = false
+        val integrityReceipt = if (archive.size <= limits.maxArchiveBytes) {
+            SkillArchiveIntegrityReceipt(
+                archiveSha256 = sha256Hex(archive),
+                archiveBytes = archive.size,
+                scannerVersion = SCANNER_VERSION
+            )
+        } else {
+            null
+        }
 
         fun safeReportPath(path: String): String =
             redactSecretLikeValues(path.replace(Regex("[\\u0000-\\u001F\\u007F]"), "?"))
@@ -378,7 +432,8 @@ object SkillArchiveScanner {
             rejectedEntries = rejected.toList(),
             unscannedEntries = unscanned.toList(),
             blockedReason = blockedReason,
-            findingsTruncated = findingsTruncated
+            findingsTruncated = findingsTruncated,
+            integrityReceipt = integrityReceipt
         )
 
         fun block(reason: String, entry: String = "archive"): SkillArchiveScanResult {

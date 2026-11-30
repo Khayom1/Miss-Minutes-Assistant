@@ -32,6 +32,34 @@ class SkillArchiveScannerTest {
         assertFalse(result.importAllowed)
         assertFalse(result.executionAllowed)
         assertTrue(result.findings.isEmpty())
+        assertNotNull(result.integrityReceipt)
+        assertEquals(64, result.integrityReceipt?.archiveSha256?.length)
+        assertEquals(archive.size, result.integrityReceipt?.archiveBytes)
+        assertEquals(SkillArchiveScanner.SCANNER_VERSION, result.integrityReceipt?.scannerVersion)
+        assertTrue(result.matchesArchive(archive))
+    }
+
+    @Test
+    fun scanReceiptIsBoundToExactArchiveBytesAndCurrentScannerVersion() {
+        val skill = """
+            ---
+            name: receipt
+            description: Exact archive binding.
+            ---
+            Summarize the supplied text.
+        """.trimIndent()
+        val archive = zip("demo/SKILL.md" to textBytes(skill))
+        val result = SkillArchiveScanner.scan(archive)
+        val modified = archive.copyOf().also { bytes ->
+            bytes[bytes.lastIndex] = (bytes.last().toInt() xor 1).toByte()
+        }
+
+        assertTrue(result.scanPassed)
+        assertTrue(result.matchesArchive(archive))
+        assertFalse(result.matchesArchive(modified))
+        assertEquals(SkillArchiveScanner.SCANNER_VERSION, result.integrityReceipt?.scannerVersion)
+        assertFalse(result.importAllowed)
+        assertFalse(result.executionAllowed)
     }
 
     @Test
@@ -142,6 +170,8 @@ class SkillArchiveScannerTest {
         assertNotNull(malformed.blockedReason)
         assertNotNull(oversized.blockedReason)
         assertNotNull(oversizedStream.blockedReason)
+        assertEquals(null, oversizedStream.integrityReceipt)
+        assertFalse(oversizedStream.scanPassed)
     }
 
     @Test
@@ -170,6 +200,7 @@ class SkillArchiveScannerTest {
 
         assertTrue(result.scanPassed)
         assertEquals(1, result.skillDocuments)
+        assertTrue(result.matchesArchive(archive))
     }
 
     @Test
