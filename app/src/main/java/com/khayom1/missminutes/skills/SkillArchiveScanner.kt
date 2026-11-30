@@ -34,27 +34,50 @@ private fun sha256Hex(bytes: ByteArray): String {
     }
 }
 
+private fun sha256Matches(expectedHex: String, bytes: ByteArray): Boolean {
+    val actualHex = sha256Hex(bytes)
+    return MessageDigest.isEqual(
+        expectedHex.toByteArray(StandardCharsets.US_ASCII),
+        actualHex.toByteArray(StandardCharsets.US_ASCII)
+    )
+}
+
+data class SkillArchiveEntryIntegrity internal constructor(
+    val path: String,
+    val bytes: Int,
+    val sha256: String
+)
+
 /**
- * Binds a completed static scan to the exact archive bytes and scanner rule-set version.
- * This is an integrity receipt, not publisher provenance and not import authorization.
+ * Binds a completed static scan to the exact archive bytes, normalized member contents,
+ * and scanner rule-set version. This is not publisher provenance or import authorization.
  */
 data class SkillArchiveIntegrityReceipt internal constructor(
     val archiveSha256: String,
     val archiveBytes: Int,
-    val scannerVersion: Int
+    val scannerVersion: Int,
+    val entries: List<SkillArchiveEntryIntegrity>
 ) {
-    fun matchesArchive(archive: ByteArray): Boolean {
-        if (archive.size != archiveBytes ||
-            archive.size > SkillArchiveScanLimits.HARD_MAX_ARCHIVE_BYTES ||
-            scannerVersion != SkillArchiveScanner.SCANNER_VERSION
-        ) {
+    fun matchesArchive(archive: ByteArray): Boolean =
+        archive.size == archiveBytes &&
+            archive.size <= SkillArchiveScanLimits.HARD_MAX_ARCHIVE_BYTES &&
+            scannerVersion == SkillArchiveScanner.SCANNER_VERSION &&
+            sha256Matches(archiveSha256, archive)
+
+    /**
+     * Verifies an in-memory extraction candidate against the exact normalized file set and
+     * member hashes observed by the scanner. It does not inspect filesystem modes or paths.
+     */
+    fun matchesExtractedFiles(files: Map<String, ByteArray>): Boolean {
+        if (scannerVersion != SkillArchiveScanner.SCANNER_VERSION || files.size != entries.size) {
             return false
         }
-        val actual = sha256Hex(archive)
-        return MessageDigest.isEqual(
-            archiveSha256.toByteArray(StandardCharsets.US_ASCII),
-            actual.toByteArray(StandardCharsets.US_ASCII)
-        )
+        val expectedByPath = entries.associateBy { it.path }
+        if (expectedByPath.size != entries.size || files.keys != expectedByPath.keys) return false
+        return entries.all { entry ->
+            val bytes = files[entry.path] ?: return@all false
+            bytes.size == entry.bytes && sha256Matches(entry.sha256, bytes)
+        }
     }
 }
 
@@ -105,6 +128,10 @@ data class SkillArchiveScanResult(
     /** Re-checks that a future importer is using the exact bytes that were scanned. */
     fun matchesArchive(archive: ByteArray): Boolean =
         integrityReceipt?.matchesArchive(archive) == true
+
+    /** Verifies the exact in-memory file set that a future importer proposes to extract. */
+    fun matchesExtractedFiles(files: Map<String, ByteArray>): Boolean =
+        integrityReceipt?.matchesExtractedFiles(files) == true
 
     /** Import is deliberately disabled until a reviewed importer and approval flow exist. */
     val importAllowed: Boolean get() = false
@@ -396,15 +423,8 @@ object SkillArchiveScanner {
         var bytesScanned = 0
         var skillDocuments = 0
         var findingsTruncated = false
-        val integrityReceipt = if (archive.size <= limits.maxArchiveBytes) {
-            SkillArchiveIntegrityReceipt(
-                archiveSha256 = sha256Hex(archive),
-                archiveBytes = archive.size,
-                scannerVersion = SCANNER_VERSION
-            )
-        } else {
-            null
-        }
+        val archiveSha256 = if (archive.size <= limits.maxArchiveBytes) sha256Hex(archive) else null
+        val entryIntegrity = mutableListOf<SkillArchiveEntryIntegrity>()
 
         fun safeReportPath(path: String): String =
             redactSecretLikeValues(path.replace(Regex("[\\u0000-\\u001F\\u007F]"), "?"))
@@ -433,7 +453,14 @@ object SkillArchiveScanner {
             unscannedEntries = unscanned.toList(),
             blockedReason = blockedReason,
             findingsTruncated = findingsTruncated,
-            integrityReceipt = integrityReceipt
+            integrityReceipt = archiveSha256?.let { digest ->
+                SkillArchiveIntegrityReceipt(
+                    archiveSha256 = digest,
+                    archiveBytes = archive.size,
+                    scannerVersion = SCANNER_VERSION,
+                    entries = entryIntegrity.toList()
+                )
+            }
         )
 
         fun block(reason: String, entry: String = "archive"): SkillArchiveScanResult {
@@ -479,6 +506,11 @@ object SkillArchiveScanner {
                     val remaining = limits.maxTotalBytes - bytesScanned
                     if (remaining <= 0) return block("Archive uncompressed-size limit reached.", safePath)
                     val member = readBounded(input, minOf(limits.maxFileBytes, remaining))
+                    entryIntegrity += SkillArchiveEntryIntegrity(
+                        path = safePath,
+                        bytes = member.size,
+                        sha256 = sha256Hex(member)
+                    )
                     input.closeEntry()
                     bytesScanned += member.size
                     if (member.any { it == 0.toByte() }) {

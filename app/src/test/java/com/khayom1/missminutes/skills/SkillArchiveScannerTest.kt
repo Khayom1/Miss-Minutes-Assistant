@@ -37,6 +37,10 @@ class SkillArchiveScannerTest {
         assertEquals(archive.size, result.integrityReceipt?.archiveBytes)
         assertEquals(SkillArchiveScanner.SCANNER_VERSION, result.integrityReceipt?.scannerVersion)
         assertTrue(result.matchesArchive(archive))
+        assertEquals(
+            setOf("demo/SKILL.md", "demo/README.md"),
+            result.integrityReceipt?.entries?.map { it.path }?.toSet()
+        )
     }
 
     @Test
@@ -58,6 +62,39 @@ class SkillArchiveScannerTest {
         assertTrue(result.matchesArchive(archive))
         assertFalse(result.matchesArchive(modified))
         assertEquals(SkillArchiveScanner.SCANNER_VERSION, result.integrityReceipt?.scannerVersion)
+        assertFalse(result.importAllowed)
+        assertFalse(result.executionAllowed)
+    }
+
+    @Test
+    fun extractedFileManifestDetectsModifiedAddedAndMissingMembers() {
+        val skill = """
+            ---
+            name: manifest
+            description: Verifies extracted file bytes.
+            ---
+            Summarize the supplied text.
+        """.trimIndent()
+        val skillBytes = textBytes(skill)
+        val readmeBytes = textBytes("# Reference")
+        val archive = zip(
+            "demo/SKILL.md" to skillBytes,
+            "demo/README.md" to readmeBytes
+        )
+        val result = SkillArchiveScanner.scan(archive)
+        val extracted = mapOf(
+            "demo/SKILL.md" to skillBytes,
+            "demo/README.md" to readmeBytes
+        )
+        val modified = extracted + ("demo/README.md" to textBytes("# Changed"))
+        val added = extracted + ("demo/extra.txt" to textBytes("extra"))
+        val missing = extracted - "demo/README.md"
+
+        assertTrue(result.scanPassed)
+        assertTrue(result.matchesExtractedFiles(extracted))
+        assertFalse(result.matchesExtractedFiles(modified))
+        assertFalse(result.matchesExtractedFiles(added))
+        assertFalse(result.matchesExtractedFiles(missing))
         assertFalse(result.importAllowed)
         assertFalse(result.executionAllowed)
     }
