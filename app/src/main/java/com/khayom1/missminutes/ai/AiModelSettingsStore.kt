@@ -136,7 +136,7 @@ class AiModelSettingsStore(context: Context) {
         private const val KEY_MAX_OUTPUT_TOKENS = "max_output_tokens"
         private const val DEFAULT_MAX_OUTPUT_TOKENS = 384
         private const val DEFAULT_ENDPOINT = "https://api.deepseek.com/chat/completions"
-        private const val DEFAULT_MODEL = "deepseek-chat"
+        private const val DEFAULT_MODEL = "deepseek-flash"
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
         private const val IV_BYTES = 12
