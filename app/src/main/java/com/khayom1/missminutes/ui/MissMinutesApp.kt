@@ -140,7 +140,7 @@ import com.khayom1.missminutes.mcp.RemoteMcpDiscovery
 import com.khayom1.missminutes.mcp.RemoteMcpManager
 import com.khayom1.missminutes.mcp.RemoteMcpCallException
 import com.khayom1.missminutes.mcp.remoteMcpArgumentPreview
-import com.khayom1.missminutes.ai.AiProviderException
+import com.khayom1.missminutes.ai.AndroidLocalModelManager\nimport com.khayom1.missminutes.ai.AiProviderException
 import com.khayom1.missminutes.ai.AiRequest
 import com.khayom1.missminutes.ai.AiRole
 import com.khayom1.missminutes.ai.DeepSeekApiKeyStore
