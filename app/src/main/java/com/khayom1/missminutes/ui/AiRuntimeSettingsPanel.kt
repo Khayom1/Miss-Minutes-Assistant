@@ -145,16 +145,8 @@ internal fun AiRuntimeSettingsPanel(
                 FilterChip(
                     selected = config.mode == AiRuntimeMode.LOCAL,
                     onClick = {
-                        if (modelReady) {
-                            config = config.copy(mode = AiRuntimeMode.LOCAL)
-                            configMessage = null
-                        } else {
-                            configMessage = tr(
-                                "Аввал моделро зеркашӣ ё ворид кунед.",
-                                "Сначала скачайте или импортируйте модель.",
-                                "Download or import a model first."
-                            )
-                        }
+                        config = config.copy(mode = AiRuntimeMode.LOCAL)
+                        configMessage = null
                     },
                     label = { Text(tr("Офлайн / Маҳаллӣ", "Офлайн / Локально", "Offline / Local")) }
                 )
