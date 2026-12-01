@@ -75,24 +75,24 @@ class CustomJsonAiProvider(
                 add(buildJsonObject {
                     put("role", if (message.role == AiRole.ASSISTANT) "assistant" else "user")
                     putJsonArray("content") {
-                        if (message.content.isNotBlank()) {
-                            add(buildJsonObject { put("type", "text"); put("text", message.content) })
-                        }
-                        message.toolCalls.forEach { call ->
-                            add(buildJsonObject {
-                                put("type", "tool_use")
-                                put("id", call.id)
-                                put("name", call.name)
-                                put("input", json.parseToJsonElement(call.arguments))
-                            })
-                        }
                         if (message.role == AiRole.TOOL) {
-                            removeAll { true }
                             add(buildJsonObject {
                                 put("type", "tool_result")
                                 put("tool_use_id", message.toolCallId.orEmpty())
                                 put("content", message.content)
                             })
+                        } else {
+                            if (message.content.isNotBlank()) {
+                                add(buildJsonObject { put("type", "text"); put("text", message.content) })
+                            }
+                            message.toolCalls.forEach { call ->
+                                add(buildJsonObject {
+                                    put("type", "tool_use")
+                                    put("id", call.id)
+                                    put("name", call.name)
+                                    put("input", json.parseToJsonElement(call.arguments))
+                                })
+                            }
                         }
                     }
                 })
