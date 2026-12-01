@@ -393,8 +393,9 @@ internal class UpdateCheckWorker(
         when (val check = UpdateRepository(applicationContext).checkLatest()) {
             is UpdateCheckResult.Available -> {
                 val store = UpdateStore(applicationContext)
-                if (store.lastNotifiedVersion() != check.manifest.versionCode) {
+                if (store.lastNotifiedVersion() != check.manifest.versionCode &&
                     UpdateNotifier.showUpdateAvailable(applicationContext, check.manifest)
+                ) {
                     store.markNotified(check.manifest.versionCode)
                 }
                 Result.success()
@@ -407,14 +408,14 @@ internal class UpdateCheckWorker(
 }
 
 private object UpdateNotifier {
-    fun showUpdateAvailable(context: Context, manifest: UpdateManifest) {
+    fun showUpdateAvailable(context: Context, manifest: UpdateManifest): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(
                 context,
                 Manifest.permission.POST_NOTIFICATIONS
             ) != PackageManager.PERMISSION_GRANTED
-        ) return
-        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
+        ) return false
+        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
 
         val notificationManager = context.getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -449,17 +450,15 @@ private object UpdateNotifier {
             .setAutoCancel(true)
             .build()
         NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
+        return true
     }
 }
 
-private fun isTrustedGithubHost(url: HttpUrl): Boolean {
-    val host = url.host
-    return url.isHttps && (
-        host == "github.com" ||
-            host == "release-assets.githubusercontent.com" ||
-            host.endsWith(".githubusercontent.com")
-        )
-}
+private fun isTrustedGithubHost(url: HttpUrl): Boolean =
+    url.isHttps && url.host in setOf(
+        "github.com",
+        "release-assets.githubusercontent.com"
+    )
 
 private fun readBounded(input: java.io.InputStream, maximumBytes: Int): ByteArray {
     val output = ByteArrayOutputStream()
