@@ -69,6 +69,10 @@ internal fun AiRuntimeSettingsPanel(
     var downloading by remember { mutableStateOf(false) }
     var downloadPercent by remember { mutableIntStateOf(0) }
     var refreshing by remember { mutableIntStateOf(0) }
+    var outputTokensText by remember { mutableStateOf(config.localMaxOutputTokens.toString()) }
+    var temperatureText by remember { mutableStateOf(config.localTemperature.toString()) }
+    var topKText by remember { mutableStateOf(config.localTopK.toString()) }
+    var topPText by remember { mutableStateOf(config.localTopP.toString()) }
 
     val isTg = language == AppLanguage.Tajik
     val isRu = language == AppLanguage.Russian
@@ -309,6 +313,88 @@ internal fun AiRuntimeSettingsPanel(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                Text(
+                    tr("Танзимоти иҷрои модели маҳаллӣ", "Параметры локальной модели", "Local inference settings"),
+                    style = MaterialTheme.typography.titleSmall
+                )
+                Text(
+                    tr(
+                        "Backend-ро интихоб кунед. Auto аввал GPU-ро месанҷад ва дар сурати номувофиқ будан ба CPU мегузарад.",
+                        "Выберите backend. Auto сначала пробует GPU и при несовместимости переключается на CPU.",
+                        "Choose a backend. Auto tries GPU first and falls back to CPU if unsupported."
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("Auto", "CPU", "GPU").forEach { backend ->
+                        val selected = config.localBackend.name.equals(backend, ignoreCase = true)
+                        FilterChip(
+                            selected = selected,
+                            onClick = {
+                                config = config.copy(localBackend = when (backend) {
+                                    "GPU" -> com.khayom1.missminutes.ai.AiLocalBackend.GPU
+                                    "Auto" -> com.khayom1.missminutes.ai.AiLocalBackend.AUTO
+                                    else -> com.khayom1.missminutes.ai.AiLocalBackend.CPU
+                                })
+                            },
+                            label = { Text(backend) }
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = outputTokensText,
+                    onValueChange = { value ->
+                        outputTokensText = value.filter(Char::isDigit).take(3)
+                        outputTokensText.toIntOrNull()?.takeIf { it in 64..768 }?.let {
+                            config = config.copy(localMaxOutputTokens = it)
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text(tr("Ҳадди токенҳои ҷавоб (64–768)", "Макс. токены ответа (64–768)", "Max output tokens (64–768)")) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                )
+                OutlinedTextField(
+                    value = temperatureText,
+                    onValueChange = { value ->
+                        temperatureText = value.filter { it.isDigit() || it == '.' }.take(4)
+                        temperatureText.toDoubleOrNull()?.takeIf { it in 0.0..2.0 }?.let {
+                            config = config.copy(localTemperature = it)
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text(tr("Ҳарорат (0.0–2.0)", "Температура (0.0–2.0)", "Temperature (0.0–2.0)")) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                )
+                OutlinedTextField(
+                    value = topKText,
+                    onValueChange = { value ->
+                        topKText = value.filter(Char::isDigit).take(3)
+                        topKText.toIntOrNull()?.takeIf { it in 1..128 }?.let {
+                            config = config.copy(localTopK = it)
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text(tr("Top-K (1–128)", "Top-K (1–128)", "Top-K (1–128)")) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                )
+                OutlinedTextField(
+                    value = topPText,
+                    onValueChange = { value ->
+                        topPText = value.filter { it.isDigit() || it == '.' }.take(4)
+                        topPText.toDoubleOrNull()?.takeIf { it in 0.1..1.0 }?.let {
+                            config = config.copy(localTopP = it)
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text(tr("Top-P (0.1–1.0)", "Top-P (0.1–1.0)", "Top-P (0.1–1.0)")) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                )
+
                 if (downloading) {
                     CircularProgressIndicator(progress = { downloadPercent / 100f })
                     Text(
