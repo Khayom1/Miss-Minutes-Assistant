@@ -17,7 +17,7 @@ import com.khayom1.missminutes.ai.AiToolExecutor
 import com.khayom1.missminutes.ai.AndroidAiRuntimeConfigStore
 import com.khayom1.missminutes.ai.AndroidDeepSeekApiKeyStore
 import com.khayom1.missminutes.ai.AiRuntimeMode
-import com.khayom1.missminutes.ai.OpenAiCompatibleAiProvider
+import com.khayom1.missminutes.ai.ConfigurableApiAiProvider
 import com.khayom1.missminutes.ai.OkHttpAiHttpTransport
 import com.khayom1.missminutes.plugins.AndroidAccessibilityAutomationPlugin
 import com.khayom1.missminutes.plugins.AndroidPluginConsentStore
@@ -67,7 +67,7 @@ internal object BackgroundVoiceCommandExecutor {
                 )
             }
             val definitions = PluginToolSchemaFactory.toAiToolDefinitions(readyTools)
-            val provider = OpenAiCompatibleAiProvider(
+            val provider = ConfigurableApiAiProvider(
                 configSource = { runtimeConfig },
                 apiKeySource = { apiKey },
                 transport = OkHttpAiHttpTransport()

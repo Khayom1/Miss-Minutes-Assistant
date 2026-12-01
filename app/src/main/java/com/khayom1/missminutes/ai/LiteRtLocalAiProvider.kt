@@ -43,10 +43,6 @@ class LiteRtLocalAiProvider(
         return withContext(dispatcher) {
             if (closed.get()) throw AiProviderException.Unavailable()
             val config = configSource()
-            val sameLoadedModel = engine != null && loadedModelPath == modelFile.absolutePath
-            if (!sameLoadedModel && !modelSuitabilitySource(modelFile)) {
-                throw AiProviderException.DeviceIncompatibleModel()
-            }
             ensureEngine(modelFile, config.localBackend)
 
             // This first local runtime is deliberately chat-only. API-backed mode
@@ -93,6 +89,10 @@ class LiteRtLocalAiProvider(
                     model = "Local · ${modelFile.name}",
                     toolCalls = emptyList()
                 )
+            } catch (error: OutOfMemoryError) {
+                throw AiProviderException.DeviceIncompatibleModel()
+            } catch (error: OutOfMemoryError) {
+                throw AiProviderException.DeviceIncompatibleModel()
             } finally {
                 conversation.close()
             }
@@ -109,6 +109,11 @@ class LiteRtLocalAiProvider(
         loadedBackendPreference = null
         previousEngine?.close()
 
+        // Check available RAM only after releasing any previous model instance.
+        if (!modelSuitabilitySource(modelFile)) {
+            throw AiProviderException.DeviceIncompatibleModel()
+        }
+
         // Per LiteRT-LM lifecycle requirements, do not retain or close an Engine
         // instance if initialize() throws. AUTO can safely fall back to a fresh CPU engine.
         val initialized = try {
@@ -123,6 +128,8 @@ class LiteRtLocalAiProvider(
             }
         } catch (error: AiProviderException) {
             throw error
+        } catch (error: OutOfMemoryError) {
+            throw AiProviderException.DeviceIncompatibleModel()
         } catch (error: Exception) {
             throw AiProviderException.UnsupportedLocalModel(error)
         }
@@ -169,19 +176,14 @@ class LiteRtLocalAiProvider(
     }
 }
 
-/** Chooses the current API or on-device runtime at request time, so Settings changes apply immediately. */
+/** Routes API requests through the selected wire protocol, independent of chat or voice entrypoint. */
 class ConfigurableAiProvider(
     private val configSource: () -> AiRuntimeConfig,
     apiKeySource: suspend () -> String?,
     transport: AiHttpTransport,
     private val localProvider: AiProvider
 ) : AiProvider {
-    private val apiProvider = OpenAiCompatibleAiProvider(
-        configSource = configSource,
-        apiKeySource = apiKeySource,
-        transport = transport
-    )
-    private val customJsonProvider = CustomJsonAiProvider(
+    private val apiProvider = ConfigurableApiAiProvider(
         configSource = configSource,
         apiKeySource = apiKeySource,
         transport = transport
@@ -190,11 +192,10 @@ class ConfigurableAiProvider(
     override suspend fun complete(request: AiRequest): AiCompletion {
         val config = configSource()
         return when (config.mode) {
-            AiRuntimeMode.LOCAL -> localProvider.complete(request)
-            AiRuntimeMode.API -> when (config.apiProtocol) {
-                AiApiProtocol.OPENAI_CHAT -> apiProvider.complete(request)
-                AiApiProtocol.CUSTOM_JSON -> customJsonProvider.complete(request)
-            }
+            AiRuntimeMode.LOCAL -> localProvider.complete(
+                request.copy(maxOutputTokens = config.localMaxOutputTokens)
+            )
+            AiRuntimeMode.API -> apiProvider.complete(request, config)
         }
     }
 }

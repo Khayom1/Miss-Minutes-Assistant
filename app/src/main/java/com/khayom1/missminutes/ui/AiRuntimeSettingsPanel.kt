@@ -39,6 +39,8 @@ import com.khayom1.missminutes.ai.AiApiProtocol
 import com.khayom1.missminutes.ai.AiCustomToolCallFormat
 import com.khayom1.missminutes.ai.AndroidAiRuntimeConfigStore
 import com.khayom1.missminutes.ai.AndroidLocalModelManager
+import com.khayom1.missminutes.ai.LocalModelFormat
+import com.khayom1.missminutes.ai.localModelFormat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -81,6 +83,9 @@ internal fun AiRuntimeSettingsPanel(
     var modelReady by remember(context) { mutableStateOf(modelManager.activeModel() != null) }
     var downloading by remember { mutableStateOf(false) }
     var downloadPercent by remember { mutableIntStateOf(0) }
+    var modelDownloadUrl by remember { mutableStateOf("") }
+    var modelDownloadName by remember { mutableStateOf("") }
+    var modelDownloadSha256 by remember { mutableStateOf("") }
     var refreshing by remember { mutableIntStateOf(0) }
     var outputTokensText by remember { mutableStateOf(config.localMaxOutputTokens.toString()) }
     var temperatureText by remember { mutableStateOf(config.localTemperature.toString()) }
@@ -146,6 +151,7 @@ internal fun AiRuntimeSettingsPanel(
 
     val assessment = remember(context, refreshing, modelReady) { modelManager.assessDevice() }
     val activeModel = remember(context, refreshing, modelReady) { modelManager.activeModel() }
+    val activeModelFormat = activeModel?.localModelFormat()
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -439,7 +445,7 @@ internal fun AiRuntimeSettingsPanel(
                         tr("Барои зеркашии модел камаш 750 MB хотираи холӣ кунед.",
                             "Освободите не менее 750 МБ памяти для загрузки модели.",
                             "Free at least 750 MB of storage before downloading the model.")
-                    assessment.availableRamBytes < 1_500L * 1024L * 1024L ->
+                    assessment.availableRamBytes < 2L * 1024L * 1024L * 1024L ->
                         tr("Барномаҳои дигарро пӯшед, то RAM озод шавад.",
                             "Закройте другие приложения, чтобы освободить ОЗУ.",
                             "Close other apps to free up RAM before loading the model.")
@@ -476,29 +482,41 @@ internal fun AiRuntimeSettingsPanel(
                     tr("Танзимоти иҷрои модели маҳаллӣ", "Параметры локальной модели", "Local inference settings"),
                     style = MaterialTheme.typography.titleSmall
                 )
-                Text(
-                    tr(
-                        "Backend-ро интихоб кунед. Auto аввал GPU-ро месанҷад ва дар сурати номувофиқ будан ба CPU мегузарад.",
-                        "Выберите backend. Auto сначала пробует GPU и при несовместимости переключается на CPU.",
-                        "Choose a backend. Auto tries GPU first and falls back to CPU if unsupported."
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("Auto", "CPU", "GPU").forEach { backend ->
-                        val selected = config.localBackend.name.equals(backend, ignoreCase = true)
-                        FilterChip(
-                            selected = selected,
-                            onClick = {
-                                config = config.copy(localBackend = when (backend) {
-                                    "GPU" -> com.khayom1.missminutes.ai.AiLocalBackend.GPU
-                                    "Auto" -> com.khayom1.missminutes.ai.AiLocalBackend.AUTO
-                                    else -> com.khayom1.missminutes.ai.AiLocalBackend.CPU
-                                })
-                            },
-                            label = { Text(backend) }
-                        )
+                if (activeModelFormat == LocalModelFormat.GGUF) {
+                    Text(
+                        tr(
+                            "Модели GGUF тавассути llama.cpp дар CPU кор мекунад. Ҳадди токенҳо татбиқ мешавад; GPU ва Top-K/Top-P/ҳарорат ҳоло танзимоти муҳаррики LiteRT-LM мебошанд.",
+                            "Модель GGUF работает через llama.cpp на CPU. Лимит токенов применяется; GPU и параметры Top-K/Top-P/температуры относятся к движку LiteRT-LM.",
+                            "GGUF models currently run through llama.cpp on CPU. The output-token limit applies; GPU, Top-K, Top-P and temperature controls below are LiteRT-LM settings."
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    Text(
+                        tr(
+                            "Барои LiteRT-LM Auto аввал GPU-ро месанҷад ва дар сурати номувофиқ будан ба CPU мегузарад.",
+                            "Для LiteRT-LM режим Auto сначала пробует GPU и при несовместимости переключается на CPU.",
+                            "For LiteRT-LM, Auto tries GPU first and falls back to CPU if unsupported."
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("Auto", "CPU", "GPU").forEach { backend ->
+                            val selected = config.localBackend.name.equals(backend, ignoreCase = true)
+                            FilterChip(
+                                selected = selected,
+                                onClick = {
+                                    config = config.copy(localBackend = when (backend) {
+                                        "GPU" -> com.khayom1.missminutes.ai.AiLocalBackend.GPU
+                                        "Auto" -> com.khayom1.missminutes.ai.AiLocalBackend.AUTO
+                                        else -> com.khayom1.missminutes.ai.AiLocalBackend.CPU
+                                    })
+                                },
+                                label = { Text(backend) }
+                            )
+                        }
                     }
                 }
                 OutlinedTextField(
@@ -514,45 +532,47 @@ internal fun AiRuntimeSettingsPanel(
                     label = { Text(tr("Ҳадди токенҳои ҷавоб (64–768)", "Макс. токены ответа (64–768)", "Max output tokens (64–768)")) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
                 )
-                OutlinedTextField(
-                    value = temperatureText,
-                    onValueChange = { value ->
-                        temperatureText = value.filter { it.isDigit() || it == '.' }.take(4)
-                        temperatureText.toDoubleOrNull()?.takeIf { it in 0.0..2.0 }?.let {
-                            config = config.copy(localTemperature = it)
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    label = { Text(tr("Ҳарорат (0.0–2.0)", "Температура (0.0–2.0)", "Temperature (0.0–2.0)")) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
-                )
-                OutlinedTextField(
-                    value = topKText,
-                    onValueChange = { value ->
-                        topKText = value.filter(Char::isDigit).take(3)
-                        topKText.toIntOrNull()?.takeIf { it in 1..128 }?.let {
-                            config = config.copy(localTopK = it)
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    label = { Text(tr("Top-K (1–128)", "Top-K (1–128)", "Top-K (1–128)")) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-                )
-                OutlinedTextField(
-                    value = topPText,
-                    onValueChange = { value ->
-                        topPText = value.filter { it.isDigit() || it == '.' }.take(4)
-                        topPText.toDoubleOrNull()?.takeIf { it in 0.1..1.0 }?.let {
-                            config = config.copy(localTopP = it)
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    label = { Text(tr("Top-P (0.1–1.0)", "Top-P (0.1–1.0)", "Top-P (0.1–1.0)")) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
-                )
+                if (activeModelFormat != LocalModelFormat.GGUF) {
+                    OutlinedTextField(
+                        value = temperatureText,
+                        onValueChange = { value ->
+                            temperatureText = value.filter { it.isDigit() || it == '.' }.take(4)
+                            temperatureText.toDoubleOrNull()?.takeIf { it in 0.0..2.0 }?.let {
+                                config = config.copy(localTemperature = it)
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text(tr("Ҳарорат (0.0–2.0)", "Температура (0.0–2.0)", "Temperature (0.0–2.0)")) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                    )
+                    OutlinedTextField(
+                        value = topKText,
+                        onValueChange = { value ->
+                            topKText = value.filter(Char::isDigit).take(3)
+                            topKText.toIntOrNull()?.takeIf { it in 1..128 }?.let {
+                                config = config.copy(localTopK = it)
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text(tr("Top-K (1–128)", "Top-K (1–128)", "Top-K (1–128)")) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                    )
+                    OutlinedTextField(
+                        value = topPText,
+                        onValueChange = { value ->
+                            topPText = value.filter { it.isDigit() || it == '.' }.take(4)
+                            topPText.toDoubleOrNull()?.takeIf { it in 0.1..1.0 }?.let {
+                                config = config.copy(localTopP = it)
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text(tr("Top-P (0.1–1.0)", "Top-P (0.1–1.0)", "Top-P (0.1–1.0)")) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                    )
+                }
 
                 val availableModels = modelManager.availableModels()
                 if (availableModels.isNotEmpty()) {
@@ -587,11 +607,19 @@ internal fun AiRuntimeSettingsPanel(
                 }
 
                 if (downloading) {
-                    CircularProgressIndicator(progress = { downloadPercent / 100f })
-                    Text(
-                        tr("Зеркашӣ: $downloadPercent%", "Загрузка: $downloadPercent%", "Downloading: $downloadPercent%"),
-                        style = MaterialTheme.typography.bodySmall
-                    )
+                    if (downloadPercent > 0) {
+                        CircularProgressIndicator(progress = { downloadPercent / 100f })
+                        Text(
+                            tr("Зеркашӣ: $downloadPercent%", "Загрузка: $downloadPercent%", "Downloading: $downloadPercent%"),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    } else {
+                        CircularProgressIndicator()
+                        Text(
+                            tr("Зеркашии модел идома дорад…", "Загрузка модели…", "Downloading model…"),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
@@ -629,6 +657,92 @@ internal fun AiRuntimeSettingsPanel(
                     ) {
                         Text(tr("Ворид кардани .litertlm / .gguf", "Импорт .litertlm / .gguf", "Import .litertlm / .gguf"))
                     }
+                }
+                Text(
+                    tr(
+                        "Зеркашии модели дилхоҳ аз URL-и HTTPS",
+                        "Загрузка любой модели по HTTPS-ссылке",
+                        "Download any supported model from an HTTPS URL"
+                    ),
+                    style = MaterialTheme.typography.titleSmall
+                )
+                Text(
+                    tr(
+                        "Пайванди мустақими файли .gguf ё .litertlm-ро гузоред. Номи файл ихтиёрӣ аст; SHA-256 низ метавонад барои санҷиши якпорчагӣ ворид шавад.",
+                        "Вставьте прямую HTTPS-ссылку на файл .gguf или .litertlm. Имя файла необязательно; SHA-256 можно указать для проверки целостности.",
+                        "Paste a direct HTTPS link to a .gguf or .litertlm file. A filename is optional; an SHA-256 checksum can be supplied for integrity verification."
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = modelDownloadUrl,
+                    onValueChange = { modelDownloadUrl = it.take(2_048) },
+                    modifier = Modifier.fillMaxWidth().testTag("local_model_download_url"),
+                    singleLine = true,
+                    label = { Text(tr("URL-и HTTPS", "HTTPS URL", "HTTPS model URL")) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri)
+                )
+                OutlinedTextField(
+                    value = modelDownloadName,
+                    onValueChange = { modelDownloadName = it.take(160) },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text(tr("Номи файл (ихтиёрӣ)", "Имя файла (необязательно)", "Filename (optional)")) },
+                    supportingText = { Text("model-Q4_K_M.gguf") }
+                )
+                OutlinedTextField(
+                    value = modelDownloadSha256,
+                    onValueChange = { modelDownloadSha256 = it.filter { char -> char.isDigit() || char.lowercaseChar() in 'a'..'f' }.take(64) },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("SHA-256 (optional)") },
+                    supportingText = { Text(tr("64 аломати hex; барои моделҳои бе hash холӣ гузоред.", "64 hex-символа; оставьте пустым, если хэш неизвестен.", "64 hexadecimal characters; leave blank when no checksum is available.")) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii)
+                )
+                Button(
+                    onClick = {
+                        if (!downloading) {
+                            downloading = true
+                            modelMessage = null
+                            downloadPercent = 0
+                            scope.launch {
+                                val result = runCatching {
+                                    modelManager.downloadModelFromUrl(
+                                        sourceUrl = modelDownloadUrl,
+                                        requestedFileName = modelDownloadName,
+                                        expectedSha256 = modelDownloadSha256
+                                    ) { downloaded, total ->
+                                        withContext(Dispatchers.Main.immediate) {
+                                            downloadPercent = if (total > 0) {
+                                                ((downloaded * 100L) / total).toInt().coerceIn(0, 100)
+                                            } else 0
+                                        }
+                                    }
+                                }
+                                downloading = false
+                                result.onSuccess { file ->
+                                    modelReady = true
+                                    refreshing++
+                                    modelMessage = tr(
+                                        "Модел зеркашӣ шуд: ${file.name}. Санҷиши формат анҷом ёфт.",
+                                        "Модель загружена: ${file.name}. Проверка формата выполнена.",
+                                        "Model downloaded: ${file.name}. File-format validation completed."
+                                    )
+                                }.onFailure {
+                                    modelMessage = it.message ?: tr(
+                                        "Зеркашии модели дилхоҳ ноком шуд.",
+                                        "Не удалось загрузить выбранную модель.",
+                                        "Custom model download failed."
+                                    )
+                                }
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !downloading && !isBusy && modelDownloadUrl.isNotBlank()
+                ) {
+                    Text(tr("Зеркашӣ ва илова кардани модел", "Скачать и добавить модель", "Download and add model"))
                 }
                 if (modelReady) {
                     TextButton(

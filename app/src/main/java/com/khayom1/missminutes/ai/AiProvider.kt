@@ -106,7 +106,7 @@ sealed class AiProviderException(message: String, cause: Throwable? = null) :
     class LocalModelMissing : AiProviderException("Download or import a supported local model in AI settings first.")
     class DeviceIncompatibleModel : AiProviderException("This model is too large for the phone’s currently available memory. Select a lighter model or use an API provider.")
     class UnsupportedLocalModel(cause: Throwable? = null) :
-        AiProviderException("The selected file is not a compatible LiteRT-LM model. Import a supported .litertlm file or choose another backend.", cause)
+        AiProviderException("The selected file could not be loaded by its local runtime. Check that it is a valid .litertlm or .gguf model supported by this device.", cause)
     class RateLimited : AiProviderException("The AI service rate limit was reached.")
     class Timeout(cause: Throwable? = null) :
         AiProviderException("The AI service request timed out.", cause)
@@ -142,7 +142,7 @@ interface AiHttpTransport {
 /** Reports that the LiteRT-LM runtime dependency is present; a compatible model is still required. */
 object LocalInferenceStatus {
     const val isAvailable: Boolean = true
-    const val reason: String = "LiteRT-LM is available; install a compatible .litertlm model in AI settings."
+    const val reason: String = "LiteRT-LM and llama.cpp local runtimes are available; install a compatible .litertlm or .gguf model in AI settings."
 }
 
 /**

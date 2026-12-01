@@ -53,13 +53,6 @@ class LlamaCppLocalAiProvider(
             val transcriptMatches = incoming.size >= appliedHistory.size &&
                 incoming.take(appliedHistory.size) == appliedHistory
             val reload = loadedModelPath != modelFile.absolutePath || !transcriptMatches
-            val sameModelAlreadyLoaded = loadedModelPath == modelFile.absolutePath &&
-                engineDelegate.isInitialized() &&
-                engine.state.value is InferenceEngine.State.ModelReady
-            if (!sameModelAlreadyLoaded && !modelSuitabilitySource(modelFile)) {
-                throw AiProviderException.DeviceIncompatibleModel()
-            }
-
             ensureModelLoaded(modelFile, systemPrompt, forceReload = reload)
 
             val pendingMessages = if (reload) incoming else incoming.drop(appliedHistory.size)
@@ -118,6 +111,10 @@ class LlamaCppLocalAiProvider(
             engine.cleanUp()
             loadedModelPath = null
             appliedHistory = emptyList()
+        }
+
+        if (!modelSuitabilitySource(file)) {
+            throw AiProviderException.DeviceIncompatibleModel()
         }
 
         val ready = try {

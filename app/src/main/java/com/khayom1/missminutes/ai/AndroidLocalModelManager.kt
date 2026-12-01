@@ -8,6 +8,7 @@ import com.arm.aichat.gguf.GgufMetadataReader
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
+import java.net.URI
 import java.net.URL
 import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
@@ -22,7 +23,7 @@ data class LocalModelDeviceAssessment(
 )
 
 /**
- * Owns user-selected .litertlm files. Model weights live in app-private files,
+ * Owns user-selected LiteRT-LM and GGUF files. Model weights live in app-private files,
  * never in the APK or assets. The starter catalog download is verified by SHA-256;
  * imported files are size-checked and then validated by the LiteRT-LM engine.
  */
@@ -149,7 +150,7 @@ class AndroidLocalModelManager(private val context: Context) {
                     setRequestProperty("User-Agent", "MissMinutes-Android")
                     connect()
                 }
-                require(connection.responseCode in 200..299) {
+                require(connection.responseCode == HttpURLConnection.HTTP_OK) {
                     "Model download failed (HTTP ${connection.responseCode})."
                 }
                 val finalUrl = connection.url.toURI()
@@ -209,6 +210,148 @@ class AndroidLocalModelManager(private val context: Context) {
                 connection?.disconnect()
             }
         }
+
+    /**
+     * Downloads an arbitrary user-selected LiteRT-LM or GGUF file over HTTPS.
+     * Redirects must remain HTTPS, the file is size-bounded, the optional SHA-256
+     * is checked before promotion, and GGUF magic is validated before indexing.
+     */
+    suspend fun downloadModelFromUrl(
+        sourceUrl: String,
+        requestedFileName: String = "",
+        expectedSha256: String = "",
+        onProgress: suspend (downloaded: Long, total: Long) -> Unit
+    ): File = withContext(Dispatchers.IO) {
+        val parsed = try {
+            URI(sourceUrl.trim())
+        } catch (error: Exception) {
+            throw IllegalArgumentException("Enter a valid HTTPS model URL.", error)
+        }
+        require(sourceUrl.length in 8..2_048 && parsed.scheme?.equals("https", ignoreCase = true) == true) {
+            "Model downloads require an HTTPS URL."
+        }
+        require(parsed.host != null && parsed.userInfo == null && parsed.fragment == null) {
+            "The model URL must have a host and must not contain credentials or a fragment."
+        }
+
+        val urlFileName = parsed.path.orEmpty().substringAfterLast('/').takeIf { it.contains('.') }.orEmpty()
+        val displayName = requestedFileName.trim().ifBlank { urlFileName }
+        require(displayName.isNotBlank() && displayName.length <= 160) {
+            "Provide a model filename ending in .gguf or .litertlm."
+        }
+        val extension = displayName.substringAfterLast('.', "").lowercase()
+        require(extension in SUPPORTED_IMPORT_FORMATS) {
+            "Only .gguf and .litertlm model downloads are supported."
+        }
+        val format = if (extension == "gguf") LocalModelFormat.GGUF else LocalModelFormat.LITERT_LM
+        val checksum = expectedSha256.trim().lowercase()
+        require(checksum.isEmpty() || checksum.matches(Regex("^[0-9a-f]{64}$"))) {
+            "SHA-256 must contain exactly 64 hexadecimal characters."
+        }
+
+        if (!modelsDirectory.exists() && !modelsDirectory.mkdirs()) {
+            throw IllegalStateException("Could not create the private AI model directory.")
+        }
+        val freeAtStart = StatFs(context.filesDir.absolutePath).availableBytes
+        require(freeAtStart > REQUIRED_STORAGE_MARGIN) {
+            "Not enough free storage for this model download."
+        }
+
+        val safeStem = displayName.substringBeforeLast('.')
+            .replace(Regex("[^A-Za-z0-9._-]"), "_")
+            .trim('.', '_')
+            .take(72)
+            .ifBlank { "downloaded-model" }
+        val suffix = ".$extension"
+        val baseName = "$safeStem$suffix"
+        val destinationName = if (File(modelsDirectory, baseName).exists()) {
+            "$safeStem-${java.util.UUID.randomUUID().toString().take(8)}$suffix"
+        } else baseName
+        val destination = File(modelsDirectory, destinationName)
+        val temporary = File(modelsDirectory, "$destinationName.part")
+        var connection: HttpURLConnection? = null
+
+        try {
+            connection = (URL(parsed.toASCIIString()).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 20_000
+                readTimeout = 60_000
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", "MissMinutes-Android")
+                connect()
+            }
+            require(connection.responseCode in 200..299) {
+                "Model download failed (HTTP ${connection.responseCode})."
+            }
+            val finalUri = connection.url.toURI()
+            require(finalUri.scheme?.equals("https", ignoreCase = true) == true && finalUri.userInfo == null) {
+                "The model download redirected to an insecure URL."
+            }
+            val declaredLength = connection.contentLengthLong
+            require(declaredLength == -1L || declaredLength in format.minimumFileBytes..MAX_MODEL_BYTES) {
+                "The model server returned an unexpected file size."
+            }
+            if (declaredLength > 0) {
+                require(declaredLength + REQUIRED_STORAGE_MARGIN <= freeAtStart) {
+                    "Not enough free storage for this model and its temporary download."
+                }
+            }
+
+            val digest = MessageDigest.getInstance("SHA-256")
+            var downloaded = 0L
+            connection.inputStream.buffered().use { input ->
+                FileOutputStream(temporary).use { fileOutput ->
+                    java.io.BufferedOutputStream(fileOutput).use { output ->
+                        val buffer = ByteArray(DEFAULT_BUFFER_SIZE * 8)
+                        var count: Int
+                        while (input.read(buffer).also { count = it } >= 0) {
+                            if (count == 0) continue
+                            downloaded += count
+                            require(
+                                downloaded <= MAX_MODEL_BYTES &&
+                                    downloaded + REQUIRED_STORAGE_MARGIN <= freeAtStart
+                            ) {
+                                "The model download exceeded the allowed file or storage limit."
+                            }
+                            digest.update(buffer, 0, count)
+                            output.write(buffer, 0, count)
+                            if (downloaded % PROGRESS_UPDATE_BYTES < count) {
+                                onProgress(downloaded, declaredLength.coerceAtLeast(0L))
+                            }
+                        }
+                        output.flush()
+                        fileOutput.fd.sync()
+                    }
+                }
+            }
+            require(downloaded in format.minimumFileBytes..MAX_MODEL_BYTES) {
+                "The downloaded file is too small or too large to be a supported model."
+            }
+            if (declaredLength > 0) {
+                require(downloaded == declaredLength) { "The model download was incomplete." }
+            }
+            val actualHash = digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+            if (checksum.isNotEmpty()) {
+                require(actualHash.equals(checksum, ignoreCase = true)) {
+                    "The downloaded model failed its SHA-256 integrity check."
+                }
+            }
+            if (format == LocalModelFormat.GGUF) {
+                require(GgufMetadataReader.create().ensureSourceFileFormat(temporary)) {
+                    "The downloaded file does not contain a valid GGUF header."
+                }
+            }
+            check(temporary.renameTo(destination)) { "Could not finalize the downloaded model file." }
+            if (isRecommendedForDevice(destination)) selectModel(destination)
+            onProgress(downloaded, declaredLength.coerceAtLeast(0L))
+            destination
+        } catch (error: Exception) {
+            temporary.delete()
+            throw error
+        } finally {
+            connection?.disconnect()
+        }
+    }
 
     suspend fun importModel(uri: Uri): File = withContext(Dispatchers.IO) {
         val displayName = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
@@ -334,10 +477,10 @@ class AndroidLocalModelManager(private val context: Context) {
         private const val MAX_MODEL_BYTES = 6L * 1024L * 1024L * 1024L
         private val SUPPORTED_IMPORT_FORMATS = setOf("litertlm", "gguf")
         private const val REQUIRED_FREE_STORAGE = 750L * 1024L * 1024L
-        private const val REQUIRED_STORAGE_MARGIN = 64L * 1024L * 1024L
+        private const val REQUIRED_STORAGE_MARGIN = 128L * 1024L * 1024L
         private const val MIN_RECOMMENDED_RAM = 5L * 1024L * 1024L * 1024L
-        private const val MIN_RECOMMENDED_AVAILABLE_RAM = 1_500L * 1024L * 1024L
-        private const val MIN_RECOMMENDED_STORAGE = 256L * 1024L * 1024L
+        private const val MIN_RECOMMENDED_AVAILABLE_RAM = 2L * 1024L * 1024L * 1024L
+        private const val MIN_RECOMMENDED_STORAGE = 128L * 1024L * 1024L
         private const val LITERT_RAM_MULTIPLIER = 1.7
         private const val GGUF_RAM_MULTIPLIER = 2.2
         private const val MIN_SYSTEM_RAM_RESERVE = 1_250L * 1024L * 1024L
