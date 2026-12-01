@@ -87,11 +87,21 @@ internal fun AiRuntimeSettingsPanel(
         else -> en
     }
 
+    // These presets use the OpenAI Chat Completions protocol. Providers with a
+    // proprietary protocol can be reached through an OpenAI-compatible gateway.
     val presets = listOf(
         AiProviderPreset("DeepSeek", "https://api.deepseek.com", "deepseek-chat"),
         AiProviderPreset("OpenAI", "https://api.openai.com/v1", "gpt-4o-mini"),
         AiProviderPreset("OpenRouter", "https://openrouter.ai/api/v1", "openrouter/auto"),
+        AiProviderPreset("Google Gemini (OpenAI compatible)", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.5-flash"),
         AiProviderPreset("Groq", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile"),
+        AiProviderPreset("Mistral", "https://api.mistral.ai/v1", "mistral-small-latest"),
+        AiProviderPreset("Together AI", "https://api.together.xyz/v1", "meta-llama/Llama-3.3-70B-Instruct-Turbo"),
+        AiProviderPreset("Fireworks AI", "https://api.fireworks.ai/inference/v1", "accounts/fireworks/models/llama-v3p3-70b-instruct"),
+        AiProviderPreset("Cerebras", "https://api.cerebras.ai/v1", "llama-3.3-70b"),
+        AiProviderPreset("xAI", "https://api.x.ai/v1", "grok-3-mini"),
+        AiProviderPreset("SiliconFlow", "https://api.siliconflow.com/v1", "deepseek-ai/DeepSeek-V3"),
+        AiProviderPreset("NVIDIA NIM", "https://integrate.api.nvidia.com/v1", "meta/llama-3.3-70b-instruct"),
         AiProviderPreset("Ollama", "http://127.0.0.1:11434/v1", "qwen2.5:0.5b"),
         AiProviderPreset("Custom", "https://api.example.com/v1", "your-model")
     )
