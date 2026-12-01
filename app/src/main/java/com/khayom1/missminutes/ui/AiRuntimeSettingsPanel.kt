@@ -34,7 +34,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
-import com.khayom1.missminutes.ai.AiRuntimeMode\nimport com.khayom1.missminutes.ai.AiApiProtocol
+import com.khayom1.missminutes.ai.AiRuntimeMode
+import com.khayom1.missminutes.ai.AiApiProtocol
 import com.khayom1.missminutes.ai.AndroidAiRuntimeConfigStore
 import com.khayom1.missminutes.ai.AndroidLocalModelManager
 import kotlinx.coroutines.Dispatchers
