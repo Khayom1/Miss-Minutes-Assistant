@@ -2708,7 +2708,6 @@ private fun MessageBubble(
 }
 
 @Composable
-@Composable
 private fun DashboardScreen(
     copy: UiCopy,
     accountLabel: String,
@@ -3010,7 +3009,6 @@ private fun HistoryScreen(
 }
 
 @Composable
-@Composable
 private fun SettingsSectionHeader(
     title: String,
     description: String,
@@ -3119,6 +3117,7 @@ private fun SettingsScreen(
     onConfirmBackupRestore: () -> Unit,
     onDismissBackupPreview: () -> Unit
 ) {
+    val settingsScope = rememberCoroutineScope()
     val sectionDescriptions = when (language) {
         AppLanguage.Tajik -> listOf(
             "Забон ва намуди зоҳирии Miss Minutes-ро танзим кунед.",
