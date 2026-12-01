@@ -52,12 +52,13 @@ class AndroidLocalModelManager(private val context: Context) {
             .sortedWith(compareBy<File> { !isRecommendedForDevice(it) }.thenBy { it.length() }.thenBy { it.name.lowercase() })
 
     fun isRecommendedForDevice(file: File): Boolean {
+        if (!file.isFile || file.length() <= MIN_MODEL_BYTES) return false
         val memory = android.app.ActivityManager.MemoryInfo()
         (context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager).getMemoryInfo(memory)
-        val conservativeModelBudget = (memory.totalMem * RECOMMENDED_MODEL_RAM_FRACTION).toLong()
-        val requiredHeadroom = memory.totalMem * MIN_SYSTEM_HEADROOM_FRACTION
-        return file.isFile && file.length() <= conservativeModelBudget &&
-            memory.availMem >= requiredHeadroom &&
+        val estimatedModelRam = (file.length() * ESTIMATED_MODEL_RAM_MULTIPLIER).toLong()
+        val systemReserve = maxOf(MIN_SYSTEM_RAM_RESERVE, (memory.totalMem * SYSTEM_RAM_RESERVE_FRACTION).toLong())
+        val requiredAvailableRam = estimatedModelRam + systemReserve
+        return memory.availMem >= requiredAvailableRam &&
             StatFs(context.filesDir.absolutePath).availableBytes >= MIN_RECOMMENDED_STORAGE
     }
 
@@ -236,7 +237,7 @@ class AndroidLocalModelManager(private val context: Context) {
                 "The selected file is too small or too large to be a supported text model."
             }
             check(temporary.renameTo(destination)) { "Could not finish importing the model." }
-            check(selectModel(destination)) { "The imported model was saved but could not be selected." }
+            if (isRecommendedForDevice(destination)) selectModel(destination)
             destination
         } catch (error: Exception) {
             temporary.delete()
@@ -268,7 +269,7 @@ class AndroidLocalModelManager(private val context: Context) {
     fun activeModel(): File? {
         val selectedName = preferences.getString(KEY_ACTIVE_MODEL_FILE, null)
         if (!selectedName.isNullOrBlank()) {
-            availableModels().firstOrNull { it.name == selectedName }?.let { return it }
+            availableModels().firstOrNull { it.name == selectedName && isRecommendedForDevice(it) }?.let { return it }
         }
         return when (preferences.getString(KEY_ACTIVE_MODEL, null)) {
             MODEL_IMPORTED -> importedModel() ?: installedModel()
@@ -291,7 +292,7 @@ class AndroidLocalModelManager(private val context: Context) {
         private const val STARTER_SHA256 =
             "c5f39b4191926786c3e6668b62af4d6eb15248dfc7a5348252a9b406f33f2108"
         private const val MIN_MODEL_BYTES = 100L * 1024L * 1024L
-        private const val MAX_MODEL_BYTES = 1_500L * 1024L * 1024L
+        private const val MAX_MODEL_BYTES = 6L * 1024L * 1024L * 1024L
         private const val REQUIRED_FREE_STORAGE = 750L * 1024L * 1024L
         private const val REQUIRED_STORAGE_MARGIN = 64L * 1024L * 1024L
         private const val MIN_RECOMMENDED_RAM = 5L * 1024L * 1024L * 1024L
