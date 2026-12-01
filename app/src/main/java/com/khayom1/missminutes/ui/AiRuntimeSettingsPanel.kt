@@ -20,6 +20,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -33,7 +34,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
-import com.khayom1.missminutes.ai.AiRuntimeConfig
 import com.khayom1.missminutes.ai.AiRuntimeMode
 import com.khayom1.missminutes.ai.AndroidAiRuntimeConfigStore
 import com.khayom1.missminutes.ai.AndroidLocalModelManager
@@ -75,6 +75,9 @@ internal fun AiRuntimeSettingsPanel(
     var temperatureText by remember { mutableStateOf(config.localTemperature.toString()) }
     var topKText by remember { mutableStateOf(config.localTopK.toString()) }
     var topPText by remember { mutableStateOf(config.localTopP.toString()) }
+    LaunchedEffect(providerName) {
+        if (providerName != config.providerName) config = config.copy(providerName = providerName)
+    }
 
     val isTg = language == AppLanguage.Tajik
     val isRu = language == AppLanguage.Russian
@@ -220,7 +223,7 @@ internal fun AiRuntimeSettingsPanel(
                     label = { Text(tr("ID / номи модели API", "ID / имя модели API", "API model ID")) }
                 )
                 Text(
-                    tr("Калиди API", "API-ключ", "API key"),
+                    tr("Калиди API барои $providerName", "API-ключ для $providerName", "API key for $providerName"),
                     style = MaterialTheme.typography.titleSmall
                 )
                 Text(
@@ -243,7 +246,7 @@ internal fun AiRuntimeSettingsPanel(
                 )
                 if (apiKeyConfigured) {
                     Text(
-                        tr("Калид дар телефон нигоҳ дошта шудааст.", "Ключ сохранён на устройстве.", "Key is stored securely on this device."),
+                        tr("Калиди $providerName дар телефон нигоҳ дошта шудааст.", "Ключ $providerName сохранён на устройстве.", "A key for $providerName is stored securely on this device."),
                         color = MaterialTheme.colorScheme.primary,
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -289,22 +292,34 @@ internal fun AiRuntimeSettingsPanel(
                     ),
                     style = MaterialTheme.typography.bodySmall
                 )
-                Text(
-                    if (assessment.suitableForStarterModel) {
-                        tr(
-                            "Телефон ба талаботи ибтидоии модели 0.6B мувофиқ аст.",
+                val deviceRecommendation = when {
+                    assessment.totalRamBytes < 5L * 1024L * 1024L * 1024L ->
+                        tr("RAM барои модели маҳаллӣ кам аст. API-ро барои ҷавобҳои зудтар истифода баред.",
+                            "Недостаточно RAM для локальной модели. Для быстрых ответов используйте API.",
+                            "This phone has limited RAM for local inference. Use an API provider for faster responses.")
+                    assessment.freeStorageBytes < 750L * 1024L * 1024L ->
+                        tr("Барои зеркашии модел камаш 750 MB хотираи холӣ кунед.",
+                            "Освободите не менее 750 МБ памяти для загрузки модели.",
+                            "Free at least 750 MB of storage before downloading the model.")
+                    assessment.availableRamBytes < 1_500L * 1024L * 1024L ->
+                        tr("Барномаҳои дигарро пӯшед, то RAM озод шавад.",
+                            "Закройте другие приложения, чтобы освободить ОЗУ.",
+                            "Close other apps to free up RAM before loading the model.")
+                    else ->
+                        tr("Телефон ба талаботи ибтидоии модели 0.6B мувофиқ аст.",
                             "Телефон соответствует базовым требованиям модели 0.6B.",
-                            "The phone meets the starter baseline for a 0.6B model."
-                        )
-                    } else assessment.recommendation,
+                            "The phone meets the starter baseline for a 0.6B model.")
+                }
+                Text(
+                    deviceRecommendation,
                     style = MaterialTheme.typography.bodySmall,
                     color = if (assessment.suitableForStarterModel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
                     tr(
-                        "Модели пешниҳодӣ: Qwen3 0.6B · LiteRT-LM · тақрибан 586 MB · CPU",
-                        "Рекомендуемая модель: Qwen3 0.6B · LiteRT-LM · около 586 МБ · CPU",
-                        "Suggested model: Qwen3 0.6B · LiteRT-LM · about 586 MB · CPU"
+                        "Модели пешниҳодӣ: Qwen3 0.6B · LiteRT-LM · 614 MB (~586 MiB) · CPU",
+                        "Рекомендуемая модель: Qwen3 0.6B · LiteRT-LM · 614 МБ (~586 МиБ) · CPU",
+                        "Suggested model: Qwen3 0.6B · LiteRT-LM · 614 MB (~586 MiB) · CPU"
                     ),
                     style = MaterialTheme.typography.bodyMedium
                 )
