@@ -56,6 +56,36 @@ class OpenAiCompatibleAiProviderTest {
     }
 
     @Test
+    fun supportsCustomApiKeyHeaderPrefixAndEndpointPath() = runBlocking {
+        val transport = FakeTransport()
+        val config = AiRuntimeConfig(
+            providerName = "Custom gateway",
+            baseUrl = "https://gateway.example/v2",
+            apiPath = "/responses/chat/completions",
+            apiKeyHeader = "x-api-key",
+            apiKeyPrefix = "",
+            model = "custom-model"
+        )
+        OpenAiCompatibleAiProvider(
+            configSource = { config },
+            apiKeySource = { "opaque-secret-token" },
+            transport = transport
+        ).complete(request)
+
+        assertEquals("https://gateway.example/v2/responses/chat/completions", transport.url)
+        assertEquals("opaque-secret-token", transport.headers["x-api-key"])
+        assertFalse(transport.headers.containsKey("Authorization"))
+    }
+
+    @Test
+    fun rejectsUnsafeApiAuthenticationHeaderNames() {
+        val error = runCatching {
+            AiRuntimeConfig(apiKeyHeader = "Authorization\\r\\nX-Evil").validate()
+        }.exceptionOrNull()
+        assertTrue(error is IllegalArgumentException)
+    }
+
+    @Test
     fun allowsKeylessOllamaOnLoopbackAndUsesConfiguredModel() = runBlocking {
         val transport = FakeTransport()
         val config = AiRuntimeConfig(
