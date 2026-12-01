@@ -458,10 +458,19 @@ internal fun AiRuntimeSettingsPanel(
                                 onClick = {
                                     if (modelManager.selectModel(model)) refreshing++
                                 },
-                                label = { Text(model.name.take(32)) }
+                                label = { Text(if (modelManager.isRecommendedForDevice(model)) "✓ ${model.name.take(26)}" else "⚠ ${model.name.take(26)}") }
                             )
                         }
                     }
+                    Text(
+                        tr(
+                            "Моделҳо аз рӯи мувофиқат ба RAM-и телефон ҷобаҷо шудаанд: тавсияшаванда аввал, моделҳои вазнинтар баъд. Андозаи файл танҳо тахмин аст; мутобиқат ҳангоми боркунии муҳаррик санҷида мешавад.",
+                            "Модели отсортированы по предполагаемой совместимости с ОЗУ: рекомендуемые сначала, более тяжёлые ниже. Размер файла — лишь оценка; окончательная проверка выполняется движком.",
+                            "Models are sorted by estimated device fit: recommended models first, heavier models below. File size is only a heuristic; the runtime performs the final compatibility check."
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
 
                 if (downloading) {
