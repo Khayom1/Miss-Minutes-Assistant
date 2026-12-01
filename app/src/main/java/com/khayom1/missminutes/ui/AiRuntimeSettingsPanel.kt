@@ -44,7 +44,15 @@ import kotlinx.coroutines.withContext
 private data class AiProviderPreset(
     val label: String,
     val baseUrl: String,
-    val model: String
+    val model: String,
+    val apiProtocol: AiApiProtocol = AiApiProtocol.OPENAI_CHAT,
+    val apiPath: String = "/chat/completions",
+    val apiKeyHeader: String = "Authorization",
+    val apiKeyPrefix: String = "Bearer ",
+    val extraHeaders: String = "{}",
+    val requestTemplate: String = """{"model":{{model}},"messages":{{messages_json}},"max_tokens":{{max_tokens}}}""",
+    val responsePath: String = "choices.0.message.content",
+    val toolCallsPath: String = "choices.0.message.tool_calls"
 )
 
 @Composable
@@ -103,6 +111,17 @@ internal fun AiRuntimeSettingsPanel(
         AiProviderPreset("SiliconFlow", "https://api.siliconflow.com/v1", "deepseek-ai/DeepSeek-V3"),
         AiProviderPreset("NVIDIA NIM", "https://integrate.api.nvidia.com/v1", "meta/llama-3.3-70b-instruct"),
         AiProviderPreset("Ollama", "http://127.0.0.1:11434/v1", "qwen2.5:0.5b"),
+        AiProviderPreset("Anthropic Messages", "https://api.anthropic.com", "claude-sonnet-4-5",
+            apiProtocol = AiApiProtocol.CUSTOM_JSON, apiPath = "/v1/messages",
+            apiKeyHeader = "x-api-key", apiKeyPrefix = "",
+            extraHeaders = """{"anthropic-version":"2023-06-01"}""",
+            requestTemplate = """{"model":{{model}},"max_tokens":{{max_tokens}},"system":{{system_prompt}},"messages":{{anthropic_messages_json}}}""",
+            responsePath = "content.0.text", toolCallsPath = ""),
+        AiProviderPreset("Gemini Native", "https://generativelanguage.googleapis.com", "gemini-2.5-flash",
+            apiProtocol = AiApiProtocol.CUSTOM_JSON, apiPath = "/v1beta/models/{{model}}:generateContent",
+            apiKeyHeader = "x-goog-api-key", apiKeyPrefix = "",
+            requestTemplate = """{"systemInstruction":{"parts":[{"text":{{system_prompt}}}]},"contents":{{gemini_contents_json}},"generationConfig":{"maxOutputTokens":{{max_tokens}}}}""",
+            responsePath = "candidates.0.content.parts.0.text", toolCallsPath = ""),
         AiProviderPreset("Custom", "https://api.example.com/v1", "your-model")
     )
 
@@ -255,9 +274,15 @@ internal fun AiRuntimeSettingsPanel(
                                     providerName = preset.label,
                                     baseUrl = preset.baseUrl,
                                     model = preset.model,
-                                    apiPath = "/chat/completions",
-                                    apiKeyHeader = "Authorization",
-                                    apiKeyPrefix = "Bearer ",
+                                    apiProtocol = preset.apiProtocol,
+                                    apiPath = preset.apiPath,
+                                    apiKeyHeader = preset.apiKeyHeader,
+                                    apiKeyPrefix = preset.apiKeyPrefix,
+                                    apiExtraHeadersJson = preset.extraHeaders,
+                                    customRequestTemplate = preset.requestTemplate,
+                                    customResponsePath = preset.responsePath,
+                                    customToolCallsPath = preset.toolCallsPath,
+                                    apiKeyQueryParameter = "",
                                     mode = AiRuntimeMode.API
                                 )
                                 onProviderNameChange(preset.label)
