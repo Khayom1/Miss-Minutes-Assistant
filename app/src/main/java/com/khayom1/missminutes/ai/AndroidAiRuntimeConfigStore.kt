@@ -26,7 +26,7 @@ data class AiRuntimeConfig(
             require(model.isNotBlank() && model.length <= 200)
             require(apiPath.startsWith("/") && apiPath.length in 1..256 && !apiPath.contains(".."))
             require(apiKeyHeader.matches(Regex("^[A-Za-z0-9-]{1,64}$")))
-            require(apiKeyPrefix.length <= 128 && !apiKeyPrefix.contains("\\r") && !apiKeyPrefix.contains("\\n"))
+            require(apiKeyPrefix.length <= 128 && !apiKeyPrefix.contains("\r") && !apiKeyPrefix.contains("\n"))
             require(baseUrl.length in 8..512)
             val uri = try {
                 URI(baseUrl.trim())
