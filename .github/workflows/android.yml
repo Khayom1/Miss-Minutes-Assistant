@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main, "phase/**"]
+    branches: [main, "phase/**", "feature/**"]
   workflow_dispatch:
 
 permissions:
@@ -53,6 +53,31 @@ jobs:
         run: |
           test -f app/src/main/java/com/khayom1/missminutes/MainActivity.kt
           test ! -d app/src/main/assets/models
+
+      - name: Verify stacked feature pull requests are covered by CI
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          workflow = Path(".github/workflows/android.yml").read_text(encoding="utf-8")
+          match = re.search(
+              r"(?ms)^  pull_request:\\s*\\n(.*?)(?=^  [a-zA-Z_]+:|\\Z)",
+              workflow,
+          )
+          if match is None:
+              raise SystemExit("Android CI has no pull_request trigger.")
+          trigger = match.group(1)
+          missing = [
+              branch for branch in ("main", "phase/**", "feature/**")
+              if branch not in trigger
+          ]
+          if missing:
+              raise SystemExit(
+                  "Android CI does not validate PRs targeting: " + ", ".join(missing)
+              )
+          print("PASS: main, phase/** and feature/** pull-request targets are validated.")
+          PY
 
       - name: Generate Kotlin declaration reachability triage
         run: |
