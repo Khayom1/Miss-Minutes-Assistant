@@ -4,22 +4,20 @@ import android.content.Context
 import com.google.ai.edge.litertlm.Backend
 import com.google.ai.edge.litertlm.Contents
 import com.google.ai.edge.litertlm.ConversationConfig
-import com.google.ai.edge.litertlm.SamplerConfig
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
+import com.google.ai.edge.litertlm.SamplerConfig
+import java.io.File
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.withContext
-import java.io.File
-import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * On-device text generation backed by LiteRT-LM.
- *
- * One dedicated thread owns the Engine and every Conversation operation.
- * The selected model remains in app-private storage and is never copied into the APK.
+ * A single background thread owns the Engine and all Conversation operations.
  */
 class LiteRtLocalAiProvider(
     context: Context,
@@ -44,20 +42,26 @@ class LiteRtLocalAiProvider(
 
         return withContext(dispatcher) {
             if (closed.get()) throw AiProviderException.Unavailable()
-            ensureEngine(modelFile)
+            val config = configSource()
+            ensureEngine(modelFile, config.localBackend)
 
-            // The local text runtime is deliberately chat-only in this first release.
-            // Tool definitions are not forwarded as executable tools; no device or
-            // account action can run from an offline model response.
-            val prompt = request.messages.joinToString(separator = "\n\n") { message ->
-                val role = when (message.role) {
-                    AiRole.SYSTEM -> "System"
-                    AiRole.USER -> "User"
-                    AiRole.ASSISTANT -> "Assistant"
-                    AiRole.TOOL -> "Tool result"
+            // This first local runtime is deliberately chat-only. API-backed mode
+            // remains responsible for tool calls, device control and remote actions.
+            val systemInstruction = request.messages.firstOrNull { it.role == AiRole.SYSTEM }
+                ?.content?.take(MAX_SYSTEM_INSTRUCTION_CHARACTERS)
+                ?: "You are Miss Minutes, a helpful offline assistant."
+            val prompt = request.messages
+                .filter { it.role != AiRole.SYSTEM }
+                .joinToString(separator = "\n\n") { message ->
+                    val role = when (message.role) {
+                        AiRole.SYSTEM -> "System"
+                        AiRole.USER -> "User"
+                        AiRole.ASSISTANT -> "Assistant"
+                        AiRole.TOOL -> "Tool result"
+                    }
+                    "$role:\n${message.content}"
                 }
-                "$role:\n${message.content}"
-            }.takeLast(MAX_PROMPT_CHARACTERS)
+                .takeLast(MAX_PROMPT_CHARACTERS)
 
             val conversation = checkNotNull(engine).createConversation(
                 ConversationConfig(
@@ -91,26 +95,43 @@ class LiteRtLocalAiProvider(
         }
     }
 
-    private fun ensureEngine(modelFile: File) {
+    private fun ensureEngine(modelFile: File, backendPreference: AiLocalBackend) {
         val path = modelFile.absolutePath
-        if (engine != null && loadedModelPath == path) return
+        if (engine != null && loadedModelPath == path && loadedBackendPreference == backendPreference) return
 
-        engine?.close()
+        val previousEngine = engine
         engine = null
         loadedModelPath = null
+        loadedBackendPreference = null
+        previousEngine?.close()
 
-        // Do not retain or close a candidate if initialize() fails. LiteRT-LM
-        // requires the engine to be stored only after initialization succeeds.
+        // Per LiteRT-LM lifecycle requirements, do not retain or close an Engine
+        // instance if initialize() throws. AUTO can safely fall back to a fresh CPU engine.
+        val initialized = when (backendPreference) {
+            AiLocalBackend.CPU -> createInitializedEngine(path, Backend.CPU())
+            AiLocalBackend.GPU -> createInitializedEngine(path, Backend.GPU())
+            AiLocalBackend.AUTO -> runCatching {
+                createInitializedEngine(path, Backend.GPU())
+            }.getOrElse {
+                createInitializedEngine(path, Backend.CPU())
+            }
+        }
+        engine = initialized
+        loadedModelPath = path
+        loadedBackendPreference = backendPreference
+    }
+
+    private fun createInitializedEngine(path: String, backend: Backend): Engine {
+        val cacheDirectory = File(appContext.cacheDir, "litert-cache").apply { mkdirs() }
         val candidate = Engine(
             EngineConfig(
                 modelPath = path,
-                backend = Backend.CPU(),
-                cacheDir = File(appContext.cacheDir, "litert-cache").absolutePath
+                backend = backend,
+                cacheDir = cacheDirectory.absolutePath
             )
         )
         candidate.initialize()
-        engine = candidate
-        loadedModelPath = path
+        return candidate
     }
 
     override fun close() {
@@ -122,6 +143,7 @@ class LiteRtLocalAiProvider(
                 } finally {
                     engine = null
                     loadedModelPath = null
+                    loadedBackendPreference = null
                     dispatcher.close()
                 }
             }
