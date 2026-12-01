@@ -147,6 +147,7 @@ internal fun AiModelCenterPanel(
                         selected = providerId == descriptor.id,
                         onClick = {
                             providerId = descriptor.id
+                            apiKey = ""
                             descriptor.defaultEndpoint?.let { endpoint = it }
                             model = when (descriptor.id) {
                                 "deepseek" -> "deepseek-chat"
