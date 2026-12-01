@@ -285,19 +285,41 @@ internal fun AiModelCenterPanel(
                         testing = true
                         status = null
                         scope.launch {
-                            val result = runCatching {
-                                aiProvider.complete(
-                                    AiRequest(
-                                        messages = listOf(AiMessage(AiRole.USER, "Reply only with OK.")),
-                                        maxOutputTokens = 16
+                            val saved = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    if (providerId == "local") {
+                                        settingsStore.save("local", "", "")
+                                    } else {
+                                        settingsStore.save(providerId, endpoint, model)
+                                        if (providerId != "deepseek" && apiKey.isNotBlank()) {
+                                            settingsStore.saveApiKey(providerId, apiKey)
+                                        }
+                                    }
+                                }
+                            }
+                            if (saved.isFailure) {
+                                status = tr(
+                                    "Танзимот сабт нашуд: " + saved.exceptionOrNull()?.message,
+                                    "Не удалось сохранить настройки: " + saved.exceptionOrNull()?.message,
+                                    "Could not save settings: " + saved.exceptionOrNull()?.message
+                                )
+                            } else {
+                                apiKey = ""
+                                onSettingsChanged()
+                                val result = runCatching {
+                                    aiProvider.complete(
+                                        AiRequest(
+                                            messages = listOf(AiMessage(AiRole.USER, "Reply only with OK.")),
+                                            maxOutputTokens = 16
+                                        )
                                     )
+                                }
+                                status = result.fold(
+                                    onSuccess = { tr("Пайвастшавӣ муваффақ шуд · модел: " + it.model, "Подключение успешно · модель: " + it.model, "Connection successful · model: " + it.model) },
+                                    onFailure = { tr("Санҷиш ноком шуд: " + it.message, "Проверка не пройдена: " + it.message, "Connection test failed: " + it.message) }
                                 )
                             }
                             testing = false
-                            status = result.fold(
-                                onSuccess = { tr("Пайвастшавӣ муваффақ шуд · модел: " + it.model, "Подключение успешно · модель: " + it.model, "Connection successful · model: " + it.model) },
-                                onFailure = { tr("Санҷиш ноком шуд: " + it.message, "Проверка не пройдена: " + it.message, "Connection test failed: " + it.message) }
-                            )
                         }
                     }
                 ) { Text(tr("Санҷиши пайвастшавӣ", "Проверить подключение", "Test connection")) }
