@@ -437,7 +437,7 @@ class MainActivityTest {
         composeRule.waitUntil(timeoutMillis = 2_000) {
             apiKeyStore.key == "sk-user-owned-test-key-123456"
         }
-        composeRule.onNodeWithText("Key is stored securely on this device.").assertIsDisplayed()
+        composeRule.onNodeWithText("A key for DeepSeek is stored securely on this device.").assertIsDisplayed()
         composeRule.onNodeWithText("Remove key").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 2_000) { apiKeyStore.key == null }
         assertEquals(null, apiKeyStore.key)
