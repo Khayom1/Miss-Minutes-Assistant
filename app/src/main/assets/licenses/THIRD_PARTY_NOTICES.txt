@@ -1,0 +1,17 @@
+Third-party components distributed with Miss Minutes
+
+1. llama.cpp
+   Copyright (c) 2023-2026 The ggml authors
+   Source: https://github.com/ggml-org/llama.cpp
+   Pinned revision: 7dca4a8daa01d1c040332dddd2cd236eab494e86
+   License: MIT
+   Full license: llama.cpp-MIT-LICENSE.txt
+
+2. Qwen3-0.6B LiteRT-LM starter model
+   Copyright 2024 Alibaba Cloud
+   Model source: https://huggingface.co/litert-community/Qwen3-0.6B
+   File: Qwen3-0.6B.litertlm
+   License: Apache License 2.0
+   Full license: Qwen3-Apache-2.0-LICENSE.txt
+
+Other local models downloaded or imported by users are supplied by their respective publishers. Their licenses and redistribution permissions must be checked separately by the user.

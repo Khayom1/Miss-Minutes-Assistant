@@ -15,6 +15,10 @@ From AI Settings, import a model already stored on the phone, or paste a direct 
 
 Only direct `.gguf` and `.litertlm` files are accepted. A repository page or a ZIP archive is not a model file; use the direct download link for the actual model weights.
 
+## Third-party notices and model licenses
+
+The APK includes the full MIT license for the pinned llama.cpp native engine and the full Apache License 2.0 for the Qwen3-0.6B starter model under `app/src/main/assets/licenses/`, together with a third-party notices file. The application does not bundle user-imported or user-downloaded model files inside the APK. Users must check the license and redistribution rights of every additional model they add.
+
 ## Build requirements
 
 The repository contains a pinned third_party/llama.cpp Git submodule. Clone or update the repository recursively:
