@@ -35,7 +35,8 @@ class MainActivity : ComponentActivity() {
         val onDeviceProvider = LiteRtLocalAiProvider(
             context = applicationContext,
             modelSource = { localModelManager.activeModel() },
-            configSource = { runtimeConfigStore.load() }
+            configSource = { runtimeConfigStore.load() },
+            modelSuitabilitySource = { localModelManager.isRecommendedForDevice(it) }
         )
         localAiProvider = onDeviceProvider
         val aiProvider = ConfigurableAiProvider(
