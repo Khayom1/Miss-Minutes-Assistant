@@ -177,10 +177,20 @@ class ConfigurableAiProvider(
         apiKeySource = apiKeySource,
         transport = transport
     )
+    private val customJsonProvider = CustomJsonAiProvider(
+        configSource = configSource,
+        apiKeySource = apiKeySource,
+        transport = transport
+    )
 
-    override suspend fun complete(request: AiRequest): AiCompletion =
-        when (configSource().mode) {
-            AiRuntimeMode.API -> apiProvider.complete(request)
+    override suspend fun complete(request: AiRequest): AiCompletion {
+        val config = configSource()
+        return when (config.mode) {
             AiRuntimeMode.LOCAL -> localProvider.complete(request)
+            AiRuntimeMode.API -> when (config.apiProtocol) {
+                AiApiProtocol.OPENAI_CHAT -> apiProvider.complete(request)
+                AiApiProtocol.CUSTOM_JSON -> customJsonProvider.complete(request)
+            }
         }
+    }
 }
