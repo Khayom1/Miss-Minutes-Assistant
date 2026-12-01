@@ -5,6 +5,7 @@ import java.net.URI
 
 enum class AiRuntimeMode { API, LOCAL }
 enum class AiApiProtocol { OPENAI_CHAT, CUSTOM_JSON }
+enum class AiCustomToolCallFormat { OPENAI, ANTHROPIC, GEMINI }
 enum class AiLocalBackend { AUTO, CPU, GPU }
 
 data class AiRuntimeConfig(
@@ -20,6 +21,7 @@ data class AiRuntimeConfig(
     val customRequestTemplate: String = """{"model":{{model}},"messages":{{messages_json}},"max_tokens":{{max_tokens}}}""",
     val customResponsePath: String = "choices.0.message.content",
     val customToolCallsPath: String = "choices.0.message.tool_calls",
+    val customToolCallFormat: AiCustomToolCallFormat = AiCustomToolCallFormat.OPENAI,
     val apiProtocol: AiApiProtocol = AiApiProtocol.OPENAI_CHAT,
     val localBackend: AiLocalBackend = AiLocalBackend.CPU,
     val localMaxOutputTokens: Int = 256,
@@ -98,6 +100,9 @@ class AndroidAiRuntimeConfigStore(context: Context) {
                 ?: """{"model":{{model}},"messages":{{messages_json}},"max_tokens":{{max_tokens}}}""",
             customResponsePath = preferences.getString(KEY_CUSTOM_RESPONSE_PATH, "choices.0.message.content") ?: "choices.0.message.content",
             customToolCallsPath = preferences.getString(KEY_CUSTOM_TOOL_CALLS_PATH, "choices.0.message.tool_calls") ?: "choices.0.message.tool_calls",
+            customToolCallFormat = runCatching {
+                AiCustomToolCallFormat.valueOf(preferences.getString(KEY_CUSTOM_TOOL_CALL_FORMAT, AiCustomToolCallFormat.OPENAI.name) ?: AiCustomToolCallFormat.OPENAI.name)
+            }.getOrDefault(AiCustomToolCallFormat.OPENAI),
             apiProtocol = runCatching {
                 AiApiProtocol.valueOf(preferences.getString(KEY_API_PROTOCOL, AiApiProtocol.OPENAI_CHAT.name) ?: AiApiProtocol.OPENAI_CHAT.name)
             }.getOrDefault(AiApiProtocol.OPENAI_CHAT),
@@ -125,6 +130,7 @@ class AndroidAiRuntimeConfigStore(context: Context) {
             .putString(KEY_CUSTOM_REQUEST_TEMPLATE, config.customRequestTemplate)
             .putString(KEY_CUSTOM_RESPONSE_PATH, config.customResponsePath)
             .putString(KEY_CUSTOM_TOOL_CALLS_PATH, config.customToolCallsPath)
+            .putString(KEY_CUSTOM_TOOL_CALL_FORMAT, config.customToolCallFormat.name)
             .putString(KEY_API_PROTOCOL, config.apiProtocol.name)
             .putString(KEY_LOCAL_BACKEND, config.localBackend.name)
             .putInt(KEY_LOCAL_MAX_OUTPUT, config.localMaxOutputTokens)
@@ -148,6 +154,7 @@ class AndroidAiRuntimeConfigStore(context: Context) {
         private const val KEY_CUSTOM_REQUEST_TEMPLATE = "custom_request_template"
         private const val KEY_CUSTOM_RESPONSE_PATH = "custom_response_path"
         private const val KEY_CUSTOM_TOOL_CALLS_PATH = "custom_tool_calls_path"
+        private const val KEY_CUSTOM_TOOL_CALL_FORMAT = "custom_tool_call_format"
         private const val KEY_API_PROTOCOL = "api_protocol"
         private const val KEY_LOCAL_BACKEND = "local_backend"
         private const val KEY_LOCAL_MAX_OUTPUT = "local_max_output"
