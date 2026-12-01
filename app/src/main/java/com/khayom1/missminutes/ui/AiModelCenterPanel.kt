@@ -148,7 +148,11 @@ internal fun AiModelCenterPanel(
                         onClick = {
                             providerId = descriptor.id
                             apiKey = ""
-                            descriptor.defaultEndpoint?.let { endpoint = it }
+                            when (descriptor.id) {
+                                "local" -> { endpoint = ""; model = "" }
+                                "custom" -> { endpoint = ""; model = "your-model-id" }
+                                else -> descriptor.defaultEndpoint?.let { endpoint = it }
+                            }
                             model = when (descriptor.id) {
                                 "deepseek" -> "deepseek-chat"
                                 "openai" -> "gpt-4o-mini"
