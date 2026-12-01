@@ -34,7 +34,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
-import com.khayom1.missminutes.ai.AiRuntimeMode
+import com.khayom1.missminutes.ai.AiRuntimeMode\nimport com.khayom1.missminutes.ai.AiApiProtocol
 import com.khayom1.missminutes.ai.AndroidAiRuntimeConfigStore
 import com.khayom1.missminutes.ai.AndroidLocalModelManager
 import kotlinx.coroutines.Dispatchers
@@ -172,6 +172,77 @@ internal fun AiRuntimeSettingsPanel(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                Text(
+                    tr("Протоколи API", "Протоколы API", "API protocol"),
+                    style = MaterialTheme.typography.titleSmall
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = config.apiProtocol == AiApiProtocol.OPENAI_CHAT,
+                        onClick = { config = config.copy(apiProtocol = AiApiProtocol.OPENAI_CHAT, apiPath = "/chat/completions", apiKeyHeader = "Authorization", apiKeyPrefix = "Bearer ") },
+                        label = { Text("OpenAI-compatible") }
+                    )
+                    FilterChip(
+                        selected = config.apiProtocol == AiApiProtocol.CUSTOM_JSON,
+                        onClick = { config = config.copy(apiProtocol = AiApiProtocol.CUSTOM_JSON) },
+                        label = { Text(tr("JSON фармоишӣ", "Свой JSON", "Custom JSON")) }
+                    )
+                }
+                if (config.apiProtocol == AiApiProtocol.CUSTOM_JSON) {
+                    Text(
+                        tr(
+                            "Барои API-и дорои формати дигар, body ва роҳи ҷавобро худатон муайян кунед. Калидро метавонед дар header, query ё body истифода баред.",
+                            "Для API с другим форматом задайте body и путь ответа. Ключ можно передать в header, query или body.",
+                            "For APIs with a different schema, define the request body and response path. The key can be sent in a header, query parameter, or JSON body."
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = config.apiExtraHeadersJson,
+                        onValueChange = { config = config.copy(apiExtraHeadersJson = it.take(4_096)) },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 2,
+                        maxLines = 4,
+                        label = { Text(tr("HTTP headers иловагӣ (JSON)", "Дополнительные HTTP-заголовки (JSON)", "Additional HTTP headers (JSON)")) },
+                        supportingText = { Text("""{"anthropic-version":"2023-06-01"}""") }
+                    )
+                    OutlinedTextField(
+                        value = config.apiKeyQueryParameter,
+                        onValueChange = { config = config.copy(apiKeyQueryParameter = it.take(64)) },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text(tr("Номи query parameter барои API key (ихтиёрӣ)", "Имя query-параметра для API key (необязательно)", "API key query parameter (optional)")) },
+                        supportingText = { Text(tr("Масалан key. Калид дар URL пайдо мешавад; танҳо бо HTTPS истифода баред.", "Например key. Ключ будет в URL; используйте только HTTPS.", "Example: key. The key will appear in the URL; use HTTPS only.")) }
+                    )
+                    OutlinedTextField(
+                        value = config.customRequestTemplate,
+                        onValueChange = { config = config.copy(customRequestTemplate = it.take(12_000)) },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 5,
+                        maxLines = 10,
+                        label = { Text(tr("Шаблони JSON-и дархост", "JSON-шаблон запроса", "JSON request template")) },
+                        supportingText = {
+                            Text("{{model}} · {{api_key}} · {{system_prompt}} · {{user_prompt}} · {{messages_json}} · {{anthropic_messages_json}} · {{gemini_contents_json}} · {{tools_json}} · {{max_tokens}}")
+                        }
+                    )
+                    OutlinedTextField(
+                        value = config.customResponsePath,
+                        onValueChange = { config = config.copy(customResponsePath = it.take(256)) },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text(tr("Роҳи матни ҷавоб", "Путь к тексту ответа", "Response text path")) },
+                        supportingText = { Text("choices.0.message.content") }
+                    )
+                    OutlinedTextField(
+                        value = config.customToolCallsPath,
+                        onValueChange = { config = config.copy(customToolCallsPath = it.take(256)) },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text(tr("Роҳи tool calls (ихтиёрӣ)", "Путь tool calls (необязательно)", "Tool calls path (optional)")) },
+                        supportingText = { Text(tr("Формати OpenAI tool_calls; холӣ гузоред, агар API tool calls надошта бошад.", "Формат OpenAI tool_calls; оставьте пустым, если API не поддерживает инструменты.", "OpenAI tool_calls format; leave blank if the API has no tool calls.")) }
+                    )
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
