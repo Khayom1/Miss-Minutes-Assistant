@@ -146,7 +146,7 @@ def main():
             source_lines = texts.get(item["path"], "").splitlines()
             context = "\n".join(source_lines[max(0, item["line"]-4):item["line"]+2])
             framework = any(marker in context for marker in FRAMEWORK_MARKERS)
-            android_base = any(re.search(r"(?::|extends\\s+)\\s*" + re.escape(base) + r"\\b", context)
+            android_base = any(re.search(r"(?::|extends\s+)\s*" + re.escape(base) + r"\b", context)
                                for base in ANDROID_BASES)
             item["triage"] = ("framework_or_annotation_entrypoint_review" if framework or android_base
                               else "has_textual_reference" if stats["occurrences"]
