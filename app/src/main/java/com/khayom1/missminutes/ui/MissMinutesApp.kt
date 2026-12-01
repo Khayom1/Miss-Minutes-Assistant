@@ -3156,6 +3156,7 @@ private fun SettingsScreen(
         modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        Text(copy.settingsTitle, style = MaterialTheme.typography.headlineSmall)
         Column(
             modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(settingsScrollState),
             verticalArrangement = Arrangement.spacedBy(20.dp)
