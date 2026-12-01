@@ -24,7 +24,7 @@ data class AiRuntimeConfig(
         val uri = URI(baseUrl.trim())
         require(uri.userInfo == null && uri.fragment == null && uri.query == null)
         val host = uri.host?.lowercase() ?: throw IllegalArgumentException("Provider URL must include a host.")
-        val localHost = isPrivateOrLoopbackHost(host)
+        val localHost = isLoopbackHost(host)
         require(uri.scheme == "https" || (uri.scheme == "http" && localHost)) {
             "Use HTTPS. HTTP is allowed only for a local/private network AI server."
         }
@@ -37,16 +37,13 @@ data class AiRuntimeConfig(
 
     val usesLocalHttp: Boolean
         get() = runCatching {
-            URI(baseUrl).let { it.scheme == "http" && isPrivateOrLoopbackHost(it.host.orEmpty()) }
+            URI(baseUrl).let { it.scheme == "http" && isLoopbackHost(it.host.orEmpty()) }
         }.getOrDefault(false)
 }
 
-private fun isPrivateOrLoopbackHost(hostValue: String): Boolean {
-    val host = hostValue.lowercase()
-    return host == "localhost" || host == "::1" || host == "127.0.0.1" ||
-        host.startsWith("10.") || host.startsWith("192.168.") ||
-        host.matches(Regex("""^172\.(1[6-9]|2[0-9]|3[01])\..+""")) ||
-        host.endsWith(".local")
+private fun isLoopbackHost(hostValue: String): Boolean {
+    val host = hostValue.lowercase().removePrefix("[").removeSuffix("]")
+    return host == "localhost" || host == "::1" || host == "127.0.0.1"
 }
 
 /** Non-secret routing preferences. API credentials are stored separately using Android Keystore. */
