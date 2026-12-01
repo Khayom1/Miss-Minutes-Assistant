@@ -165,9 +165,9 @@ internal fun AiRuntimeSettingsPanel(
             if (config.mode == AiRuntimeMode.API) {
                 Text(
                     tr(
-                        "Провайдерҳои маъмул ё сервери OpenAI-compatible-ро интихоб кунед. Барои провайдери дигар номи модел, URL ва калиди худро ворид кунед.",
-                        "Выберите популярного провайдера или OpenAI-совместимый сервер. Для другого провайдера укажите модель, URL и свой ключ.",
-                        "Choose a popular provider or any OpenAI-compatible endpoint. For another provider, enter its model, URL and API key."
+                        "Провайдерҳои маъмул ё сервери OpenAI-compatible-ро интихоб кунед. Барои API-и дигар ID, URL, роҳи endpoint, header, префикс ва калидро ворид кунед.",
+                        "Выберите популярного провайдера или OpenAI-совместимый сервер. Для другого API укажите модель, URL, путь endpoint, заголовок, префикс и ключ.",
+                        "Choose a preset or configure any OpenAI-compatible endpoint, model ID, API path, API-key header and key prefix."
                     ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -223,6 +223,30 @@ internal fun AiRuntimeSettingsPanel(
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     label = { Text(tr("ID / номи модели API", "ID / имя модели API", "API model ID")) }
+                )
+                OutlinedTextField(
+                    value = config.apiPath,
+                    onValueChange = { config = config.copy(apiPath = it.take(256)) },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text(tr("Роҳи API (endpoint)", "Путь API (endpoint)", "API path (endpoint)")) },
+                    supportingText = { Text(tr("Барои API-и мувофиқи OpenAI, масалан /chat/completions", "Для OpenAI-совместимого API, например /chat/completions", "For OpenAI-compatible APIs, e.g. /chat/completions")) }
+                )
+                OutlinedTextField(
+                    value = config.apiKeyHeader,
+                    onValueChange = { config = config.copy(apiKeyHeader = it.take(64)) },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text(tr("Номи HTTP header барои калид", "HTTP-заголовок для ключа", "API key HTTP header")) },
+                    supportingText = { Text("Authorization, x-api-key, api-key …") }
+                )
+                OutlinedTextField(
+                    value = config.apiKeyPrefix,
+                    onValueChange = { config = config.copy(apiKeyPrefix = it.take(128)) },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text(tr("Пешванди калид", "Префикс ключа", "API key prefix")) },
+                    supportingText = { Text(tr("Bearer + калид; барои x-api-key метавонад холӣ бошад", "Bearer + ключ; для x-api-key можно оставить пустым", "Bearer + key; leave empty for plain x-api-key")) }
                 )
                 Text(
                     tr("Калиди API барои $providerName", "API-ключ для $providerName", "API key for $providerName"),
