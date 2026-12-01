@@ -19,7 +19,7 @@ import com.khayom1.missminutes.update.UpdateScheduler
 class MainActivity : ComponentActivity() {
     private var ttsProvider: TtsProvider? = null
     private var speechInputProvider: SpeechInputProvider? = null
-    private var conversationStore: LocalConversationStore? = null
+    private var conversationStore: LocalConversationStore? = null\n    private var localAiProvider: LiteRtLocalAiProvider? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -27,9 +27,17 @@ class MainActivity : ComponentActivity() {
 
         val transport = OkHttpAiHttpTransport()
         val apiKeyStore = AndroidDeepSeekApiKeyStore(applicationContext)
-        val aiProvider = DirectDeepSeekProvider(
-            keySource = DeepSeekApiKeySource { apiKeyStore.load() },
-            transport = transport
+        val runtimeConfigStore = AndroidAiRuntimeConfigStore(applicationContext)
+        val localModelManager = AndroidLocalModelManager(applicationContext)
+        val onDeviceProvider = LiteRtLocalAiProvider(applicationContext) {
+            localModelManager.activeModel()
+        }
+        localAiProvider = onDeviceProvider
+        val aiProvider = ConfigurableAiProvider(
+            configSource = { runtimeConfigStore.load() },
+            apiKeySource = { apiKeyStore.load() },
+            transport = transport,
+            localProvider = onDeviceProvider
         )
         val offlineTts = AndroidTtsProvider(applicationContext)
         val speechInput = AndroidSpeechInputProvider(applicationContext)
