@@ -315,7 +315,7 @@ class MainActivityTest {
         }
 
         openHistory()
-        composeRule.onNodeWithText("New conversation").performClick()
+        composeRule.onNodeWithTag("new_chat_action").performClick()
         // Navigation happens after the new row is committed and loaded off the UI thread.
         waitForChatScreen()
         composeRule.onNodeWithText("How can I help?").assertIsDisplayed()
@@ -507,9 +507,7 @@ class MainActivityTest {
         assertChatReady()
         openSettings()
 
-        // The language chips are inside the vertically scrolling Appearance section.
-        // Use the pinned category shortcut to reveal that section; the chips themselves
-        // are children of a Row, so performScrollTo() cannot act on them directly.
+        // Reveal the Appearance section; language choices are grouped at the top.
         composeRule.onNodeWithTag("settings_section_appearance").performScrollTo()
         composeRule.onNodeWithText("Русский").performClick()
         composeRule.waitUntil(timeoutMillis = 2_000) {
