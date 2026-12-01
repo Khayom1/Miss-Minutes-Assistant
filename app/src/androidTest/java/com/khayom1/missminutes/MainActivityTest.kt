@@ -419,7 +419,7 @@ class MainActivityTest {
         composeRule.onNodeWithTag("chat_send").performClick()
         composeRule.waitUntil(timeoutMillis = 5_000) {
             composeRule.onAllNodesWithText(
-                "DeepSeek rejected this API key. Check it or replace it in Settings."
+                "The selected provider rejected this API key. Check it or replace it in AI settings."
             ).fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithTag("chat_input").assertIsDisplayed()
@@ -430,7 +430,7 @@ class MainActivityTest {
     fun settingsSavesAndRemovesUserOwnedDeepSeekKey() {
         assertChatReady()
         openSettings()
-        composeRule.onNodeWithTag("deepseek_api_key")
+        composeRule.onNodeWithTag("provider_api_key")
             .performScrollTo()
             .performTextInput("sk-user-owned-test-key-123456")
         composeRule.onNodeWithText("Save API key").performScrollTo().performClick()
