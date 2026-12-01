@@ -28,8 +28,24 @@ data class LocalModelDeviceAssessment(
 class AndroidLocalModelManager(private val context: Context) {
     private val modelsDirectory = File(context.filesDir, "ai-models")
     private val modelFile = File(modelsDirectory, STARTER_FILE_NAME)
+    private val importedModelFile = File(modelsDirectory, IMPORTED_FILE_NAME)
+    private val preferences = context.applicationContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
 
     fun installedModel(): File? = modelFile.takeIf { it.isFile && it.length() > MIN_MODEL_BYTES }
+
+    fun importedModel(): File? = importedModelFile.takeIf { it.isFile && it.length() > MIN_MODEL_BYTES }
+
+    fun availableModels(): List<File> = listOfNotNull(installedModel(), importedModel())
+
+    fun selectStarterModel(): Boolean {
+        if (installedModel() == null) return false
+        return preferences.edit().putString(KEY_ACTIVE_MODEL, MODEL_STARTER).commit()
+    }
+
+    fun selectImportedModel(): Boolean {
+        if (importedModel() == null) return false
+        return preferences.edit().putString(KEY_ACTIVE_MODEL, MODEL_IMPORTED).commit()
+    }
 
     fun assessDevice(): LocalModelDeviceAssessment {
         val memory = android.app.ActivityManager.MemoryInfo()
@@ -122,6 +138,7 @@ class AndroidLocalModelManager(private val context: Context) {
                     throw IllegalStateException("Could not replace the previous model file.")
                 }
                 check(temporary.renameTo(modelFile)) { "Could not finalize the model file." }
+                check(selectStarterModel()) { "The starter model was downloaded but could not be selected." }
                 onProgress(downloaded, declaredLength)
                 modelFile
             } catch (error: Exception) {
@@ -145,8 +162,8 @@ class AndroidLocalModelManager(private val context: Context) {
         if (!modelsDirectory.exists() && !modelsDirectory.mkdirs()) {
             throw IllegalStateException("Could not create the private AI model directory.")
         }
-        val destination = File(modelsDirectory, "imported-model.litertlm")
-        val temporary = File(modelsDirectory, "imported-model.litertlm.part")
+        val destination = importedModelFile
+        val temporary = File(modelsDirectory, "$IMPORTED_FILE_NAME.part")
         val free = StatFs(context.filesDir.absolutePath).availableBytes
         require(free >= REQUIRED_FREE_STORAGE) { "Not enough free storage to import a local model." }
         try {
@@ -180,6 +197,7 @@ class AndroidLocalModelManager(private val context: Context) {
             }
             if (destination.exists()) require(destination.delete()) { "Could not replace the previous imported model." }
             check(temporary.renameTo(destination)) { "Could not finish importing the model." }
+            check(selectImportedModel()) { "The imported model was saved but could not be selected." }
             destination
         } catch (error: Exception) {
             temporary.delete()
@@ -188,20 +206,28 @@ class AndroidLocalModelManager(private val context: Context) {
     }
 
     fun removeModel() {
-        installedModel()?.let { file ->
+        listOf(modelFile, importedModelFile).filter { it.exists() }.forEach { file ->
             check(file.delete()) { "Could not remove the local model." }
         }
-        File(modelsDirectory, "imported-model.litertlm").takeIf { it.exists() }?.let {
-            check(it.delete()) { "Could not remove the imported model." }
+        check(preferences.edit().remove(KEY_ACTIVE_MODEL).commit()) {
+            "Could not clear the selected local model."
         }
     }
 
-    fun activeModel(): File? = installedModel()
-        ?: File(modelsDirectory, "imported-model.litertlm").takeIf { it.isFile && it.length() > MIN_MODEL_BYTES }
+    fun activeModel(): File? = when (preferences.getString(KEY_ACTIVE_MODEL, null)) {
+        MODEL_IMPORTED -> importedModel() ?: installedModel()
+        MODEL_STARTER -> installedModel() ?: importedModel()
+        else -> installedModel() ?: importedModel()
+    }
 
     companion object {
         const val STARTER_MODEL_NAME = "Qwen3 0.6B (LiteRT-LM)"
         private const val STARTER_FILE_NAME = "Qwen3-0.6B.litertlm"
+        private const val IMPORTED_FILE_NAME = "imported-model.litertlm"
+        private const val PREFERENCES = "miss_minutes_local_models"
+        private const val KEY_ACTIVE_MODEL = "active_model"
+        private const val MODEL_STARTER = "starter"
+        private const val MODEL_IMPORTED = "imported"
         private const val STARTER_DOWNLOAD_URL =
             "https://huggingface.co/litert-community/Qwen3-0.6B/resolve/main/Qwen3-0.6B.litertlm"
         private const val STARTER_SHA256 =
