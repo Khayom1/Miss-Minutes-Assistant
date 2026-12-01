@@ -26,7 +26,7 @@ data class AiRuntimeConfig(
         val host = uri.host?.lowercase() ?: throw IllegalArgumentException("Provider URL must include a host.")
         val localHost = isLoopbackHost(host)
         require(uri.scheme == "https" || (uri.scheme == "http" && localHost)) {
-            "Use HTTPS. HTTP is allowed only for a local/private network AI server."
+            "Use HTTPS. HTTP is allowed only for a loopback AI server such as Ollama on this phone."
         }
         require(uri.port == -1 || uri.port in 1..65535)
         require(localMaxOutputTokens in 64..768)
@@ -43,7 +43,7 @@ data class AiRuntimeConfig(
 
 private fun isLoopbackHost(hostValue: String): Boolean {
     val host = hostValue.lowercase().removePrefix("[").removeSuffix("]")
-    return host == "localhost" || host == "::1" || host == "127.0.0.1"
+    return host == "localhost" || host == "127.0.0.1"
 }
 
 /** Non-secret routing preferences. API credentials are stored separately using Android Keystore. */
