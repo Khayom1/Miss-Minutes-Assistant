@@ -3,11 +3,13 @@ package com.khayom1.missminutes
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import com.khayom1.missminutes.ai.AndroidAiRuntimeConfigStore
 import com.khayom1.missminutes.ai.AndroidDeepSeekApiKeyStore
+import com.khayom1.missminutes.ai.AndroidLocalModelManager
 import com.khayom1.missminutes.ai.AndroidSpeechInputProvider
 import com.khayom1.missminutes.ai.AndroidTtsProvider
-import com.khayom1.missminutes.ai.DeepSeekApiKeySource
-import com.khayom1.missminutes.ai.DirectDeepSeekProvider
+import com.khayom1.missminutes.ai.ConfigurableAiProvider
+import com.khayom1.missminutes.ai.LiteRtLocalAiProvider
 import com.khayom1.missminutes.ai.OkHttpAiHttpTransport
 import com.khayom1.missminutes.ai.SpeechInputProvider
 import com.khayom1.missminutes.ai.TtsProvider
@@ -19,7 +21,8 @@ import com.khayom1.missminutes.update.UpdateScheduler
 class MainActivity : ComponentActivity() {
     private var ttsProvider: TtsProvider? = null
     private var speechInputProvider: SpeechInputProvider? = null
-    private var conversationStore: LocalConversationStore? = null\n    private var localAiProvider: LiteRtLocalAiProvider? = null
+    private var conversationStore: LocalConversationStore? = null
+    private var localAiProvider: LiteRtLocalAiProvider? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -71,5 +74,7 @@ class MainActivity : ComponentActivity() {
         speechInputProvider = null
         conversationStore?.close()
         conversationStore = null
+        localAiProvider?.close()
+        localAiProvider = null
     }
 }
