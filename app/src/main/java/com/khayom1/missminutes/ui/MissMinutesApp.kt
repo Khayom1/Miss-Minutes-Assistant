@@ -3042,6 +3042,7 @@ private fun SettingsScreen(
             style = MaterialTheme.typography.bodySmall
         )
         SettingsSectionHeader(if (language == AppLanguage.Tajik) "Пайвастшавӣ ва агентҳо" else if (language == AppLanguage.Russian) "Подключения и агенты" else "Connections & agents")
+        GitHubSettingsPanel(language = language)
         McpSettingsPanel(
             language = language,
             servers = mcpServers,

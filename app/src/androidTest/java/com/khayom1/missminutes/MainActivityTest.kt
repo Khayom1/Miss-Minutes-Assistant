@@ -200,6 +200,17 @@ class MainActivityTest {
     }
 
     @Test
+    fun githubConnectionIsAvailableInSettings() {
+        assertChatReady()
+        composeRule.onNodeWithText("Settings").performClick()
+        composeRule.onNodeWithText("Connections & agents").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("GitHub").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("github_create_token").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("github_token_input").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("github_connect").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
     fun chatComposerCallsInjectedProviderAndRendersItsResponse() {
         assertChatReady()
 
