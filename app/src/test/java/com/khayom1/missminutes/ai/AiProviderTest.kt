@@ -1,7 +1,6 @@
 package com.khayom1.missminutes.ai
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -23,9 +22,9 @@ class AiProviderTest {
     }
 
     @Test
-    fun localInferenceIsExplicitlyUnavailableWithoutAnInstalledRuntime() {
-        assertFalse(LocalInferenceStatus.isAvailable)
-        assertTrue(LocalInferenceStatus.reason.isNotBlank())
+    fun localInferenceRuntimeIsAvailableAndRequiresACompatibleModelFile() {
+        assertTrue(LocalInferenceStatus.isAvailable)
+        assertTrue(LocalInferenceStatus.reason.contains(".litertlm"))
     }
 
 }
