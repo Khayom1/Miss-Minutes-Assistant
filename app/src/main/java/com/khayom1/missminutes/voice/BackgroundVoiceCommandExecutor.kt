@@ -15,7 +15,6 @@ import com.khayom1.missminutes.ai.AiToolExecutionLoop
 import com.khayom1.missminutes.ai.AiToolExecutionResult
 import com.khayom1.missminutes.ai.AiToolExecutor
 import com.khayom1.missminutes.ai.AndroidDeepSeekApiKeyStore
-import com.khayom1.missminutes.ai.DeepSeekApiKeySource
 import com.khayom1.missminutes.ai.DirectDeepSeekProvider
 import com.khayom1.missminutes.ai.OkHttpAiHttpTransport
 import com.khayom1.missminutes.plugins.AndroidAccessibilityAutomationPlugin
@@ -52,7 +51,7 @@ internal object BackgroundVoiceCommandExecutor {
                     "Offline local AI currently supports chat only. Switch to an API provider to use voice-controlled app actions."
                 )
             }
-            val apiKey = keyStore.load()
+            val apiKey = keyStore.load(runtimeConfig.providerName)
             if (apiKey.isNullOrBlank() && !runtimeConfig.usesLocalHttp) {
                 return Outcome.NeedsSetup("Add an API key for the selected provider in Miss Minutes AI settings before using voice actions.")
             }
