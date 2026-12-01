@@ -47,8 +47,12 @@ class DeepSeekApiKeyStoreTest {
             "miss_minutes_deepseek_credentials",
             android.content.Context.MODE_PRIVATE
         )
-        assertFalse(preferences.getString("provider_api_key_v1_" + "openai", "").orEmpty()
-            .contains("openai-user-key-123456"))
+        val encryptedProviderEntries = preferences.all
+            .filterKeys { it.startsWith("provider_api_key_v1_") }
+            .values.filterIsInstance<String>()
+        assertEquals(2, encryptedProviderEntries.size)
+        assertFalse(encryptedProviderEntries.any { it.contains("openai-user-key-123456") })
+        assertFalse(encryptedProviderEntries.any { it.contains("openrouter-user-key-123456") })
 
         store.clear("OpenAI")
         assertNull(store.load("OpenAI"))
