@@ -40,7 +40,7 @@ class MainActivity : ComponentActivity() {
         localAiProvider = onDeviceProvider
         val aiProvider = ConfigurableAiProvider(
             configSource = { runtimeConfigStore.load() },
-            apiKeySource = { apiKeyStore.load() },
+            apiKeySource = { apiKeyStore.load(runtimeConfigStore.load().providerName) },
             transport = transport,
             localProvider = onDeviceProvider
         )
