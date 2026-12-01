@@ -80,7 +80,7 @@ class OpenAiCompatibleAiProviderTest {
     @Test
     fun rejectsUnsafeApiAuthenticationHeaderNames() {
         val error = runCatching {
-            AiRuntimeConfig(apiKeyHeader = "Authorization\\r\\nX-Evil").validate()
+            AiRuntimeConfig(apiKeyHeader = "Authorization\r\nX-Evil").validate()
         }.exceptionOrNull()
         assertTrue(error is IllegalArgumentException)
     }
