@@ -31,10 +31,14 @@ class AiModelSettingsStore(context: Context) {
     @Synchronized
     fun save(providerId: String, endpoint: String, model: String) {
         require(AiProviderCatalog.find(providerId) != null) { "Choose a supported provider." }
-        require(endpoint.length <= 512 && isAllowedAiEndpoint(endpoint)) {
-            "Endpoint must use HTTPS, or HTTP on localhost for a local gateway."
+        if (providerId == "local") {
+            require(endpoint.isBlank()) { "Local inference does not use a network endpoint." }
+        } else {
+            require(endpoint.length <= 512 && isAllowedAiEndpoint(endpoint)) {
+                "Endpoint must use HTTPS, or HTTP on localhost for a local gateway."
+            }
+            require(model.isNotBlank() && model.length <= 160) { "Enter a valid model ID." }
         }
-        require(model.isNotBlank() && model.length <= 160) { "Enter a valid model ID." }
         check(preferences.edit()
             .putString(KEY_PROVIDER, providerId)
             .putString(KEY_ENDPOINT, endpoint.trim())
