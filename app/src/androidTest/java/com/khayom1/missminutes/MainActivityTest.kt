@@ -224,8 +224,8 @@ class MainActivityTest {
         assertChatReady()
         openSettings()
         composeRule.onNodeWithTag("settings_section_updates").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("app_update_card").assertIsDisplayed()
-        composeRule.onNodeWithTag("update_check_now").assertIsDisplayed()
+        composeRule.onNodeWithTag("app_update_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("update_check_now").performScrollTo().assertIsDisplayed()
     }
 
     @Test
