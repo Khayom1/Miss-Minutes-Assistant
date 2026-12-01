@@ -43,6 +43,28 @@ class AiRuntimeConfigValidationTest {
     }
 
     @Test
+    fun acceptsCustomOpenAiCompatibleEndpointAndAuthConfiguration() {
+        AiRuntimeConfig(
+            providerName = "Any compatible gateway",
+            baseUrl = "https://gateway.example/custom",
+            apiPath = "/v2/chat/completions",
+            apiKeyHeader = "x-api-key",
+            apiKeyPrefix = ""
+        ).validate()
+    }
+
+    @Test
+    fun rejectsUnsafeCustomApiPathAndHeader() {
+        listOf(
+            AiRuntimeConfig(apiPath = "chat/completions"),
+            AiRuntimeConfig(apiPath = "/v1/../admin"),
+            AiRuntimeConfig(apiKeyHeader = "X-API-Key\\r\\nInjected")
+        ).forEach { config ->
+            assertFalse(runCatching { config.validate() }.isSuccess)
+        }
+    }
+
+    @Test
     fun localModeDoesNotRequireAnUnusedApiEndpoint() {
         AiRuntimeConfig(
             mode = AiRuntimeMode.LOCAL,
