@@ -42,7 +42,24 @@ class AndroidLocalModelManager(private val context: Context) {
             it.name != STARTER_FILE_NAME && it.length() > MIN_MODEL_BYTES }
         .sortedBy { it.name.lowercase() }
 
-    fun availableModels(): List<File> = listOfNotNull(installedModel()) + importedModels()
+    /**
+     * Order local models by a conservative device-fit estimate: models likely to
+     * fit this phone's RAM come first, then smaller models before larger ones.
+     * File size is only a heuristic; the runtime remains the final compatibility check.
+     */
+    fun availableModels(): List<File> =
+        (listOfNotNull(installedModel()) + importedModels())
+            .sortedWith(compareBy<File> { !isRecommendedForDevice(it) }.thenBy { it.length() }.thenBy { it.name.lowercase() })
+
+    fun isRecommendedForDevice(file: File): Boolean {
+        val memory = android.app.ActivityManager.MemoryInfo()
+        (context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager).getMemoryInfo(memory)
+        val conservativeModelBudget = (memory.totalMem * RECOMMENDED_MODEL_RAM_FRACTION).toLong()
+        val requiredHeadroom = memory.totalMem * MIN_SYSTEM_HEADROOM_FRACTION
+        return file.isFile && file.length() <= conservativeModelBudget &&
+            memory.availMem >= requiredHeadroom &&
+            StatFs(context.filesDir.absolutePath).availableBytes >= MIN_RECOMMENDED_STORAGE
+    }
 
     fun selectModel(file: File): Boolean {
         val candidate = availableModels().firstOrNull {
@@ -81,6 +98,9 @@ class AndroidLocalModelManager(private val context: Context) {
     suspend fun downloadStarterModel(onProgress: suspend (downloaded: Long, total: Long) -> Unit): File =
         withContext(Dispatchers.IO) {
             val assessment = assessDevice()
+            require(assessment.suitableForStarterModel) {
+                "This phone does not currently meet the recommended RAM and storage baseline for the starter model. Use an API model or close other apps and try again."
+            }
             require(assessment.freeStorageBytes >= REQUIRED_FREE_STORAGE) {
                 "Not enough free storage. At least 750 MB is required."
             }
@@ -276,6 +296,9 @@ class AndroidLocalModelManager(private val context: Context) {
         private const val REQUIRED_STORAGE_MARGIN = 64L * 1024L * 1024L
         private const val MIN_RECOMMENDED_RAM = 5L * 1024L * 1024L * 1024L
         private const val MIN_RECOMMENDED_AVAILABLE_RAM = 1_500L * 1024L * 1024L
+        private const val MIN_RECOMMENDED_STORAGE = 750L * 1024L * 1024L
+        private const val RECOMMENDED_MODEL_RAM_FRACTION = 0.15
+        private const val MIN_SYSTEM_HEADROOM_FRACTION = 0.25
         private const val PROGRESS_UPDATE_BYTES = 1L * 1024L * 1024L
     }
 }
