@@ -27,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -39,7 +40,6 @@ import com.khayom1.missminutes.ai.AndroidLocalModelManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.Locale
 
 private data class AiProviderPreset(
     val label: String,
@@ -229,7 +229,7 @@ internal fun AiRuntimeSettingsPanel(
                 OutlinedTextField(
                     value = apiKeyInput,
                     onValueChange = onApiKeyInputChange,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().testTag("provider_api_key"),
                     singleLine = true,
                     label = { Text(tr("Калиди API (махфӣ)", "API-ключ (секретный)", "API key (secret)")) },
                     visualTransformation = PasswordVisualTransformation(),
@@ -237,7 +237,7 @@ internal fun AiRuntimeSettingsPanel(
                 )
                 if (apiKeyConfigured) {
                     Text(
-                        tr("Калид дар телефон нигоҳ дошта шудааст.", "Ключ сохранён на устройстве.", "A key is saved on this device."),
+                        tr("Калид дар телефон нигоҳ дошта шудааст.", "Ключ сохранён на устройстве.", "Key is stored securely on this device."),
                         color = MaterialTheme.colorScheme.primary,
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -247,7 +247,7 @@ internal fun AiRuntimeSettingsPanel(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = onSaveApiKey, enabled = apiKeyInput.isNotBlank() && !isBusy) {
-                        Text(tr("Нигоҳ доштани калид", "Сохранить ключ", "Save key"))
+                        Text(tr("Нигоҳ доштани калид", "Сохранить ключ", "Save API key"))
                     }
                     if (apiKeyConfigured) {
                         TextButton(onClick = onClearApiKey, enabled = !isBusy) {
