@@ -12,6 +12,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -262,11 +264,15 @@ class MainActivityTest {
         // A restored conversation is not an empty workspace; verify its message and composer.
         waitForChatScreen()
         composeRule.onNodeWithTag("chat_input").assertIsDisplayed()
-        composeRule.onNodeWithText("Persistent conversation title").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_message_list")
+            .performScrollToNode(hasText("Persistent conversation title"))
+        composeRule.onNodeWithText("Persistent conversation title").assertIsDisplayed()
         composeRule.waitUntil(timeoutMillis = 5_000) {
             composeRule.onAllNodesWithText("Mock AI response").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText("Mock AI response").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_message_list")
+            .performScrollToNode(hasText("Mock AI response"))
+        composeRule.onNodeWithText("Mock AI response").assertIsDisplayed()
     }
 
     @Test
@@ -476,19 +482,26 @@ class MainActivityTest {
         assertChatReady()
         composeRule.onNodeWithTag("main_nav_settings").performClick()
 
-        composeRule.onNodeWithText("Русский").performScrollTo().performClick()
+        // The language chips are inside the vertically scrolling Appearance section.
+        // Use the pinned category shortcut to reveal that section; the chips themselves
+        // are children of a Row, so performScrollTo() cannot act on them directly.
+        composeRule.onNodeWithTag("settings_nav_0").performClick()
+        composeRule.onNodeWithText("Русский").performClick()
         composeRule.waitUntil(timeoutMillis = 2_000) {
             composeRule.onAllNodesWithText("Настройки приложения").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onAllNodesWithText("Настройки приложения").get(0).performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Язык").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_nav_0").performClick()
+        composeRule.onNodeWithTag("settings_section_appearance").assertIsDisplayed()
+        composeRule.onNodeWithText("Язык").assertIsDisplayed()
 
-        composeRule.onNodeWithText("Тоҷикӣ").performScrollTo().performClick()
+        composeRule.onNodeWithTag("settings_nav_0").performClick()
+        composeRule.onNodeWithText("Тоҷикӣ").performClick()
         composeRule.waitUntil(timeoutMillis = 2_000) {
             composeRule.onAllNodesWithText("Танзимоти барнома").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onAllNodesWithText("Танзимоти барнома").get(0).performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Забон").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_nav_0").performClick()
+        composeRule.onNodeWithTag("settings_section_appearance").assertIsDisplayed()
+        composeRule.onNodeWithText("Забон").assertIsDisplayed()
     }
 
     @Test
