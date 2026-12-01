@@ -32,9 +32,11 @@ class MainActivity : ComponentActivity() {
         val apiKeyStore = AndroidDeepSeekApiKeyStore(applicationContext)
         val runtimeConfigStore = AndroidAiRuntimeConfigStore(applicationContext)
         val localModelManager = AndroidLocalModelManager(applicationContext)
-        val onDeviceProvider = LiteRtLocalAiProvider(applicationContext) {
-            localModelManager.activeModel()
-        }
+        val onDeviceProvider = LiteRtLocalAiProvider(
+            context = applicationContext,
+            modelSource = { localModelManager.activeModel() },
+            configSource = { runtimeConfigStore.load() }
+        )
         localAiProvider = onDeviceProvider
         val aiProvider = ConfigurableAiProvider(
             configSource = { runtimeConfigStore.load() },
