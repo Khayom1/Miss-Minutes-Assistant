@@ -85,10 +85,11 @@ class OpenAiCompatibleAiProvider(
         }
 
         val base = config.baseUrl.trim().trimEnd('/')
-        val endpoint = if (base.endsWith("/chat/completions")) base else "$base/chat/completions"
+        val path = config.apiPath.trim()
+        val endpoint = if (base.endsWith(path)) base else "$base$path"
         val headers = buildMap {
             put("Content-Type", "application/json")
-            if (key.isNotBlank()) put("Authorization", "Bearer $key")
+            if (key.isNotBlank()) put(config.apiKeyHeader, "${config.apiKeyPrefix}$key")
         }
         val response = try {
             transport.post(endpoint, headers, payload.toString())
