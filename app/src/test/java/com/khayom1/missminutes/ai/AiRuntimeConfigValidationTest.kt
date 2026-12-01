@@ -1,0 +1,55 @@
+package com.khayom1.missminutes.ai
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AiRuntimeConfigValidationTest {
+    @Test
+    fun acceptsSecureRemoteEndpointsAndLoopbackOllama() {
+        AiRuntimeConfig(baseUrl = "https://api.example.com/v1").validate()
+        val local = AiRuntimeConfig(
+            providerName = "Ollama",
+            baseUrl = "http://127.0.0.1:11434/v1",
+            model = "qwen2.5:0.5b"
+        )
+        local.validate()
+        assertTrue(local.usesLocalHttp)
+    }
+
+    @Test
+    fun rejectsPublicAndLanCleartextEndpoints() {
+        listOf(
+            "http://example.com/v1",
+            "http://192.168.1.4:11434/v1",
+            "http://10.0.0.8:11434/v1"
+        ).forEach { endpoint ->
+            val error = runCatching { AiRuntimeConfig(baseUrl = endpoint).validate() }.exceptionOrNull()
+            assertTrue("Expected endpoint rejection: $endpoint", error is IllegalArgumentException)
+        }
+    }
+
+    @Test
+    fun rejectsCredentialsQueryAndFragmentInEndpointUrl() {
+        listOf(
+            "https://user:password@example.com/v1",
+            "https://example.com/v1?token=secret",
+            "https://example.com/v1#fragment"
+        ).forEach { endpoint ->
+            val error = runCatching { AiRuntimeConfig(baseUrl = endpoint).validate() }.exceptionOrNull()
+            assertTrue("Expected endpoint rejection: $endpoint", error is IllegalArgumentException)
+        }
+    }
+
+    @Test
+    fun validatesLocalSamplingRanges() {
+        assertFalse(runCatching { AiRuntimeConfig(localMaxOutputTokens = 32).validate() }.isSuccess)
+        assertFalse(runCatching { AiRuntimeConfig(localTemperature = 2.1).validate() }.isSuccess)
+        assertFalse(runCatching { AiRuntimeConfig(localTopK = 0).validate() }.isSuccess)
+        assertFalse(runCatching { AiRuntimeConfig(localTopP = 0.0).validate() }.isSuccess)
+        val valid = AiRuntimeConfig(localMaxOutputTokens = 512, localTemperature = 0.3, localTopK = 64, localTopP = 0.95)
+        valid.validate()
+        assertEquals(512, valid.localMaxOutputTokens)
+    }
+}
