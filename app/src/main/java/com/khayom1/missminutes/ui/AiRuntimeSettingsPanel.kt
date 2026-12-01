@@ -92,6 +92,9 @@ internal fun AiRuntimeSettingsPanel(
     var temperatureText by remember { mutableStateOf(config.localTemperature.toString()) }
     var topKText by remember { mutableStateOf(config.localTopK.toString()) }
     var topPText by remember { mutableStateOf(config.localTopP.toString()) }
+    var savedProviderProfiles by remember(context) {
+        mutableStateOf(configStore.savedProviderProfiles())
+    }
     LaunchedEffect(providerName) {
         if (providerName != config.providerName) config = config.copy(providerName = providerName)
     }
@@ -289,7 +292,7 @@ internal fun AiRuntimeSettingsPanel(
                         FilterChip(
                             selected = config.providerName == preset.label,
                             onClick = {
-                                config = config.copy(
+                                config = configStore.loadProfile(preset.label) ?: config.copy(
                                     providerName = preset.label,
                                     baseUrl = preset.baseUrl,
                                     model = preset.model,
@@ -305,18 +308,55 @@ internal fun AiRuntimeSettingsPanel(
                                     apiKeyQueryParameter = "",
                                     mode = AiRuntimeMode.API
                                 )
-                                onProviderNameChange(preset.label)
+                                onProviderNameChange(config.providerName)
+                                onApiKeyInputChange("")
                                 configMessage = null
                             },
                             label = { Text(preset.label) }
                         )
                     }
                 }
+                if (savedProviderProfiles.isNotEmpty()) {
+                    Text(
+                        tr("Профилҳои захирашуда", "Сохранённые профили", "Saved provider profiles"),
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        savedProviderProfiles.forEach { profileName ->
+                            FilterChip(
+                                selected = config.providerName.equals(profileName, ignoreCase = true),
+                                onClick = {
+                                    configStore.loadProfile(profileName)?.let { profile ->
+                                        config = profile
+                                        onProviderNameChange(profile.providerName)
+                                        onApiKeyInputChange("")
+                                        configMessage = null
+                                    }
+                                },
+                                label = { Text(profileName.take(32)) }
+                            )
+                        }
+                    }
+                    Text(
+                        tr(
+                            "Профил тамоми танзимоти API-ро нигоҳ медорад; калиди махфӣ дар Android Keystore ҷудо мемонад.",
+                            "Профиль хранит настройки API; секретный ключ отдельно хранится в Android Keystore.",
+                            "Profiles keep API settings; the secret key remains stored separately in Android Keystore."
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 OutlinedTextField(
                     value = config.providerName,
                     onValueChange = {
-                        config = config.copy(providerName = it.take(80))
-                        onProviderNameChange(it.take(80))
+                        val nextName = it.take(80)
+                        if (nextName != config.providerName) onApiKeyInputChange("")
+                        config = config.copy(providerName = nextName)
+                        onProviderNameChange(nextName)
                     },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
@@ -802,6 +842,7 @@ internal fun AiRuntimeSettingsPanel(
                             throw IllegalStateException(tr("Аввал модели маҳаллиро насб кунед.", "Сначала установите локальную модель.", "Install a local model first."))
                         }
                         configStore.save(config)
+                        savedProviderProfiles = configStore.savedProviderProfiles()
                         configMessage = tr(
                             "Танзимоти AI нигоҳ дошта шуд.",
                             "Настройки ИИ сохранены.",
