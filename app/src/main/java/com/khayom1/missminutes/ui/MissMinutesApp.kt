@@ -3862,9 +3862,9 @@ private fun SettingsScreen(
             }
             Text(
                 when (language) {
-                    AppLanguage.English -> "Off by default. When enabled, saved notes are sent to DeepSeek with your next message."
-                    AppLanguage.Russian -> "По умолчанию выключено. При включении сохранённые заметки отправляются в DeepSeek вместе со следующим сообщением."
-                    AppLanguage.Tajik -> "Бо нобаёнӣ хомӯш аст. Ҳангоми фаъол кардан, хотира бо паёми навбатӣ ба DeepSeek фиристода мешавад."
+                    AppLanguage.English -> "Off by default. When enabled, saved notes are sent to your selected AI provider with your next message."
+                    AppLanguage.Russian -> "По умолчанию выключено. При включении сохранённые заметки отправляются выбранному провайдеру ИИ вместе со следующим сообщением."
+                    AppLanguage.Tajik -> "Бо нобаёнӣ хомӯш аст. Ҳангоми фаъол кардан, хотира бо паёми навбатӣ ба провайдери интихобшудаи AI фиристода мешавад."
                 },
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall
