@@ -144,6 +144,8 @@ import com.khayom1.missminutes.ai.AiProviderException
 import com.khayom1.missminutes.ai.AiRequest
 import com.khayom1.missminutes.ai.AiRole
 import com.khayom1.missminutes.ai.DeepSeekApiKeyStore
+import com.khayom1.missminutes.ai.AiModelSettingsStore
+import com.khayom1.missminutes.ai.LocalModelStore
 import com.khayom1.missminutes.ai.buildAiContextMessages
 import com.khayom1.missminutes.ai.TtsProvider
 import com.khayom1.missminutes.ai.TtsBackgroundPlaybackGuard
@@ -423,7 +425,10 @@ fun MissMinutesApp(
     ttsProvider: TtsProvider,
     apiKeyStore: DeepSeekApiKeyStore,
     speechInputProvider: SpeechInputProvider,
-    conversationStore: LocalConversationStore
+    conversationStore: LocalConversationStore,
+    aiModelSettingsStore: AiModelSettingsStore,
+    localModelStore: LocalModelStore,
+    validateLocalModel: suspend (String) -> Unit
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -2194,6 +2199,9 @@ fun MissMinutesApp(
                                 onApiKeyInputChange = { apiKeyInput = it.take(512) },
                                 onSaveApiKey = saveApiKey,
                                 onClearApiKey = clearApiKey,
+                                aiModelSettingsStore = aiModelSettingsStore,
+                                localModelStore = localModelStore,
+                                validateLocalModel = validateLocalModel,
                                 wakeEnabled = wakeEnabled,
                                 wakeMessage = wakeMessage,
                                 onEnableWakeListening = enableWakeListening,
@@ -3051,6 +3059,9 @@ private fun SettingsScreen(
     onApiKeyInputChange: (String) -> Unit,
     onSaveApiKey: () -> Unit,
     onClearApiKey: () -> Unit,
+    aiModelSettingsStore: AiModelSettingsStore,
+    localModelStore: LocalModelStore,
+    validateLocalModel: suspend (String) -> Unit,
     wakeEnabled: Boolean,
     wakeMessage: String?,
     onEnableWakeListening: () -> Unit,
@@ -3252,6 +3263,12 @@ private fun SettingsScreen(
                 }
             }
         }
+        AiModelCenterPanel(
+            language = language,
+            settingsStore = aiModelSettingsStore,
+            localModelStore = localModelStore,
+            validateLocalModel = validateLocalModel
+        )
         SettingsSectionHeader(if (language == AppLanguage.Tajik) "Идоракунии ёвар" else if (language == AppLanguage.Russian) "Управление помощником" else "Assistant controls", sectionDescriptions[2], Modifier.testTag("settings_section_assistant"))
         AssistantRoleSettingsPanel()
         val overlayContext = LocalContext.current
