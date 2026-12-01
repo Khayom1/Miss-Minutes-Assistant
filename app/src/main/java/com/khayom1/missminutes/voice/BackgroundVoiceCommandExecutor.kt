@@ -14,8 +14,10 @@ import com.khayom1.missminutes.ai.AiRole
 import com.khayom1.missminutes.ai.AiToolExecutionLoop
 import com.khayom1.missminutes.ai.AiToolExecutionResult
 import com.khayom1.missminutes.ai.AiToolExecutor
+import com.khayom1.missminutes.ai.AndroidAiRuntimeConfigStore
 import com.khayom1.missminutes.ai.AndroidDeepSeekApiKeyStore
-import com.khayom1.missminutes.ai.DirectDeepSeekProvider
+import com.khayom1.missminutes.ai.AiRuntimeMode
+import com.khayom1.missminutes.ai.OpenAiCompatibleAiProvider
 import com.khayom1.missminutes.ai.OkHttpAiHttpTransport
 import com.khayom1.missminutes.plugins.AndroidAccessibilityAutomationPlugin
 import com.khayom1.missminutes.plugins.AndroidPluginConsentStore
