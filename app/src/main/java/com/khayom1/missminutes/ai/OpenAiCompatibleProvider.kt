@@ -39,6 +39,12 @@ data class OpenAiCompatibleConfig(
     }
 }
 
+fun isLoopbackAiEndpoint(raw: String): Boolean = runCatching {
+    val uri = URI(raw.trim())
+    uri.scheme.equals("http", ignoreCase = true) &&
+        uri.host?.lowercase() in setOf("localhost", "127.0.0.1", "::1")
+}.getOrDefault(false)
+
 fun isAllowedAiEndpoint(raw: String): Boolean = runCatching {
     val uri = URI(raw.trim())
     val scheme = uri.scheme?.lowercase()
@@ -60,7 +66,7 @@ class OpenAiCompatibleProvider(
 ) : AiProvider {
     override suspend fun complete(request: AiRequest): AiCompletion {
         val key = config.apiKey ?: keySource.currentApiKey()
-        if (config.apiKeyHeader.equals("Authorization", ignoreCase = true) && key.isNullOrBlank()) {
+        if (config.apiKeyHeader.equals("Authorization", ignoreCase = true) && key.isNullOrBlank() && !isLoopbackAiEndpoint(config.endpoint)) {
             throw AiProviderException.MissingApiKey()
         }
         val payload = buildJsonObject {
