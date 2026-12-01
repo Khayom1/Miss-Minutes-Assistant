@@ -14,7 +14,7 @@ The feed is intentionally absent until the first signed release is published. A 
 4. Verifies the APK package name, version code and signing certificate against the installed app.
 5. Creates a full-install PackageInstaller session. Android displays its normal confirmation UI; the app cannot silently replace itself.
 
-Because the update is a same-package, same-signing-certificate install, Android replaces the APK in place. The app is not uninstalled first, so its private conversations, memory and preferences are retained. A mismatched signature or package identity is rejected before installation.
+The updater requests a full-install PackageInstaller session and does not uninstall the current app first. Android decides whether the package is compatible and shows its normal confirmation UI. A mismatched signature or package identity is rejected before installation. Data preservation has not yet been validated with a release signed by the permanent key installed as the baseline, so do not promise that an in-place update preserves app data until that end-to-end upgrade test passes.
 
 Background checks run at app startup and every 12 hours when a network connection is available. When Android notification permission is granted, a new available version also creates a system notification. The update remains visible in Settings even when notifications are disabled.
 
@@ -40,4 +40,4 @@ The release manifest contains `schemaVersion`, `packageName`, `versionCode`, `ve
 
 ## First signed installation
 
-The first release signed with the permanent release key is the update baseline. If an already-installed debug or locally signed APK uses a different certificate, Android cannot replace it while preserving app data. The updater deliberately blocks that mismatch. Install the first permanent-key baseline once; all later releases signed with that same key can update in place and preserve app data.
+The first release signed with the permanent release key is the required update baseline. If an already-installed debug or locally signed APK uses a different certificate, Android cannot replace it while preserving app data; the updater deliberately blocks that mismatch. Install the first permanent-key baseline once. Afterward, verify an actual signed release over that baseline before describing data-preserving updates as working.
