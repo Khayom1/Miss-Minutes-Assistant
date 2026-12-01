@@ -112,4 +112,19 @@ class AiRuntimeConfigValidationTest {
         assertEquals(16_384, valid.localMaxOutputTokens)
         assertTrue(valid.allowRiskyLocalModels)
     }
+    @Test
+    fun validatesAdditionalHeadersForOpenAiProtocolAndAllowsQueryOnlyAuthentication() {
+        AiRuntimeConfig(
+            apiKeyHeader = "",
+            apiKeyPrefix = "",
+            apiKeyQueryParameter = "key",
+            apiExtraHeadersJson = """{"HTTP-Referer":"https://client.example"}"""
+        ).validate()
+
+        val invalid = runCatching {
+            AiRuntimeConfig(apiExtraHeadersJson = """{"Bad Header":"value"}""").validate()
+        }.exceptionOrNull()
+        assertTrue(invalid is IllegalArgumentException)
+    }
+
 }

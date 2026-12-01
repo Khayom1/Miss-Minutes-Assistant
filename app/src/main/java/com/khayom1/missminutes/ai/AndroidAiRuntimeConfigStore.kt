@@ -42,7 +42,7 @@ data class AiRuntimeConfig(
             require(model.isNotBlank() && model.length <= 200)
             require(apiPath.startsWith("/") && apiPath.length in 1..256 && !apiPath.contains(".."))
             require(apiPath.none { it == '\r' || it == '\n' || it == '#' })
-            require(apiKeyHeader.isNotBlank() || apiProtocol == AiApiProtocol.CUSTOM_JSON)
+            require(apiKeyHeader.isNotBlank() || apiProtocol == AiApiProtocol.CUSTOM_JSON || apiKeyQueryParameter.isNotBlank())
             require(apiKeyHeader.isBlank() || apiKeyHeader.matches(Regex("^[A-Za-z0-9-]{1,64}$")))
             require(apiKeyQueryParameter.isBlank() || apiKeyQueryParameter.matches(Regex("^[A-Za-z0-9_.-]{1,64}$")))
             require(apiExtraHeadersJson.length <= 4_096)
@@ -64,19 +64,20 @@ data class AiRuntimeConfig(
                 "Use HTTPS. HTTP is allowed only for a loopback AI server such as Ollama on this phone."
             }
             require(uri.port == -1 || uri.port in 1..65535)
-            if (apiProtocol == AiApiProtocol.CUSTOM_JSON) {
-                val headers = try {
-                    Json.parseToJsonElement(apiExtraHeadersJson).jsonObject
-                } catch (error: Exception) {
-                    throw IllegalArgumentException("Additional HTTP headers must be a valid JSON object.", error)
-                }
-                require(headers.all { (name, value) ->
-                    name.matches(Regex("^[A-Za-z0-9-]{1,64}$")) &&
-                        value is JsonPrimitive && value.isString &&
-                        value.content.length <= 2_048 &&
-                        !value.content.contains("\r") && !value.content.contains("\n")
-                }) { "Additional HTTP headers must contain safe string values." }
+            val headers = try {
+                Json.parseToJsonElement(apiExtraHeadersJson).jsonObject
+            } catch (error: Exception) {
+                throw IllegalArgumentException("Additional HTTP headers must be a valid JSON object.", error)
+            }
+            require(headers.all { (name, value) ->
+                name.matches(Regex("^[A-Za-z0-9-]{1,64}$")) &&
+                    value is JsonPrimitive && value.isString &&
+                    value.content.length <= 2_048 &&
+                    !value.content.contains("\r") &&
+                    !value.content.contains("\n")
+            }) { "Additional HTTP headers must contain safe string values." }
 
+            if (apiProtocol == AiApiProtocol.CUSTOM_JSON) {
                 val sampleTokens = mapOf(
                     "{{model}}" to JsonPrimitive("sample-model").toString(),
                     "{{api_key}}" to JsonPrimitive("sample-api-key").toString(),
@@ -230,6 +231,7 @@ class AndroidAiRuntimeConfigStore(context: Context) {
             .putString(KEY_CUSTOM_TOOL_CALL_FORMAT, config.customToolCallFormat.name)
             .putString(KEY_API_PROTOCOL, config.apiProtocol.name)
             .putString(KEY_LOCAL_BACKEND, config.localBackend.name)
+            .putBoolean(KEY_ALLOW_RISKY_LOCAL_MODELS, config.allowRiskyLocalModels)
             .putInt(KEY_LOCAL_MAX_OUTPUT, config.localMaxOutputTokens)
             .putString(KEY_LOCAL_TEMPERATURE, config.localTemperature.toString())
             .putInt(KEY_LOCAL_TOP_K, config.localTopK)

@@ -78,4 +78,26 @@ class AndroidAiRuntimeConfigStoreTest {
             preferences.edit().clear().commit()
         }
     }
+    @Test
+    fun persistsLocalRiskOverrideAndExtendedOutputTokenLimit() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val preferences = context.getSharedPreferences("miss_minutes_ai_runtime", Context.MODE_PRIVATE)
+        preferences.edit().clear().commit()
+        try {
+            val store = AndroidAiRuntimeConfigStore(context)
+            store.save(
+                AiRuntimeConfig(
+                    mode = AiRuntimeMode.LOCAL,
+                    allowRiskyLocalModels = true,
+                    localMaxOutputTokens = 16_384
+                )
+            )
+            val restored = store.load()
+            assertTrue(restored.allowRiskyLocalModels)
+            assertEquals(16_384, restored.localMaxOutputTokens)
+        } finally {
+            preferences.edit().clear().commit()
+        }
+    }
+
 }

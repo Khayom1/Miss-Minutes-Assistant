@@ -220,16 +220,10 @@ internal fun AiRuntimeSettingsPanel(
                         label = { Text(tr("JSON фармоишӣ", "Свой JSON", "Custom JSON")) }
                     )
                 }
-                if (config.apiProtocol == AiApiProtocol.CUSTOM_JSON) {
-                    Text(
-                        tr(
-                            "Барои API-и дорои формати дигар, body ва роҳи ҷавобро худатон муайян кунед. Калидро метавонед дар header, query ё body истифода баред.",
-                            "Для API с другим форматом задайте body и путь ответа. Ключ можно передать в header, query или body.",
-                            "For APIs with a different schema, define the request body and response path. The key can be sent in a header, query parameter, or JSON body."
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                Text(
+                    tr("Танзимоти HTTP", "Настройки HTTP", "HTTP settings"),
+                    style = MaterialTheme.typography.titleSmall
+                )
                     OutlinedTextField(
                         value = config.apiExtraHeadersJson,
                         onValueChange = { config = config.copy(apiExtraHeadersJson = it.take(4_096)) },
@@ -246,6 +240,16 @@ internal fun AiRuntimeSettingsPanel(
                         singleLine = true,
                         label = { Text(tr("Номи query parameter барои API key (ихтиёрӣ)", "Имя query-параметра для API key (необязательно)", "API key query parameter (optional)")) },
                         supportingText = { Text(tr("Масалан key. Калид дар URL пайдо мешавад; танҳо бо HTTPS истифода баред.", "Например key. Ключ будет в URL; используйте только HTTPS.", "Example: key. The key will appear in the URL; use HTTPS only.")) }
+                    )
+                if (config.apiProtocol == AiApiProtocol.CUSTOM_JSON) {
+                    Text(
+                        tr(
+                            "Барои API-и дорои формати дигар, body ва роҳи ҷавобро худатон муайян кунед. Калидро метавонед дар header, query ё body истифода баред.",
+                            "Для API с другим форматом задайте body и путь ответа. Ключ можно передать в header, query или body.",
+                            "For APIs with a different schema, define the request body and response path. The key can be sent in a header, query parameter, or JSON body."
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     OutlinedTextField(
                         value = config.customRequestTemplate,

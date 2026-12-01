@@ -1,6 +1,7 @@
 package com.khayom1.missminutes.ai
 
 import java.io.IOException
+import java.net.URLEncoder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -86,10 +87,18 @@ class OpenAiCompatibleAiProvider(
 
         val base = config.baseUrl.trim().trimEnd('/')
         val path = config.apiPath.trim()
-        val endpoint = if (base.endsWith(path)) base else "$base$path"
-        val headers = buildMap {
-            put("Content-Type", "application/json")
-            if (key.isNotBlank()) put(config.apiKeyHeader, "${config.apiKeyPrefix}$key")
+        var endpoint = if (base.endsWith(path)) base else "$base$path"
+        if (key.isNotBlank() && config.apiKeyQueryParameter.isNotBlank()) {
+            val separator = if (endpoint.contains('?')) '&' else '?'
+            endpoint += separator + URLEncoder.encode(config.apiKeyQueryParameter, "UTF-8") +
+                "=" + URLEncoder.encode(key, "UTF-8")
+        }
+        val headers = linkedMapOf("Content-Type" to "application/json")
+        json.parseToJsonElement(config.apiExtraHeadersJson).jsonObject.forEach { (name, value) ->
+            headers[name] = value.jsonPrimitive.content
+        }
+        if (key.isNotBlank() && config.apiKeyHeader.isNotBlank()) {
+            headers[config.apiKeyHeader] = config.apiKeyPrefix + key
         }
         val response = try {
             transport.post(endpoint, headers, payload.toString())

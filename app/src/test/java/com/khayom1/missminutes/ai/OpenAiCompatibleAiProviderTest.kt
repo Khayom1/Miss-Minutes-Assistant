@@ -77,6 +77,34 @@ class OpenAiCompatibleAiProviderTest {
         assertFalse(transport.headers.containsKey("Authorization"))
     }
 
+
+    @Test
+    fun supportsAdditionalHeadersAndQueryApiKeyInOpenAiCompatibleMode() = runBlocking {
+        val transport = FakeTransport()
+        val config = AiRuntimeConfig(
+            providerName = "Compatible gateway with query authentication",
+            baseUrl = "https://example.ai/v1",
+            apiKeyHeader = "",
+            apiKeyPrefix = "",
+            apiKeyQueryParameter = "api_key",
+            apiExtraHeadersJson = """{"HTTP-Referer":"https://missminutes.example","X-Client-Name":"Miss Minutes"}"""
+        )
+
+        OpenAiCompatibleAiProvider(
+            configSource = { config },
+            apiKeySource = { "query token + value" },
+            transport = transport
+        ).complete(request)
+
+        assertEquals(
+            "https://example.ai/v1/chat/completions?api_key=query+token+%2B+value",
+            transport.url
+        )
+        assertEquals("https://missminutes.example", transport.headers["HTTP-Referer"])
+        assertEquals("Miss Minutes", transport.headers["X-Client-Name"])
+        assertFalse(transport.headers.containsKey("Authorization"))
+    }
+
     @Test
     fun rejectsUnsafeApiAuthenticationHeaderNames() {
         val error = runCatching {
