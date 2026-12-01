@@ -8,6 +8,9 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material3.Surface
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
@@ -1869,16 +1872,44 @@ fun MissMinutesApp(
                     topBar = {
                         CenterAlignedTopAppBar(
                             title = {
-                                Text(
-                                    text = ProductIdentity.NAME,
-                                    fontWeight = FontWeight.SemiBold
-                                )
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(1.dp)
+                                ) {
+                                    Text(
+                                        text = ProductIdentity.NAME,
+                                        fontWeight = FontWeight.SemiBold,
+                                        style = MaterialTheme.typography.titleMedium
+                                    )
+                                    Text(
+                                        text = when (screen) {
+                                            AppScreen.Chat -> when (language) {
+                                                AppLanguage.Tajik -> "Муҳити корӣ · Чат"
+                                                AppLanguage.Russian -> "Рабочее пространство · Чат"
+                                                AppLanguage.English -> "Workspace · Chat"
+                                            }
+                                            AppScreen.History -> when (language) {
+                                                AppLanguage.Tajik -> "Муҳити корӣ · Таърих"
+                                                AppLanguage.Russian -> "Рабочее пространство · История"
+                                                AppLanguage.English -> "Workspace · History"
+                                            }
+                                            AppScreen.Settings -> when (language) {
+                                                AppLanguage.Tajik -> "Муҳити корӣ · Танзимот"
+                                                AppLanguage.Russian -> "Рабочее пространство · Настройки"
+                                                AppLanguage.English -> "Workspace · Settings"
+                                            }
+                                            AppScreen.Dashboard -> ProductIdentity.NAME
+                                        },
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                }
                             },
                             actions = {
-                                TextButton(onClick = { selectedScreenName = AppScreen.History.name }) {
-                                    Text(copy.history)
-                                }
-                                TextButton(onClick = startNewConversation) {
+                                TextButton(
+                                    onClick = startNewConversation,
+                                    modifier = Modifier.testTag("new_chat_action")
+                                ) {
                                     Text(
                                         when (language) {
                                             AppLanguage.English -> "New"
@@ -1887,11 +1918,33 @@ fun MissMinutesApp(
                                         }
                                     )
                                 }
-                                TextButton(onClick = { selectedScreenName = AppScreen.Settings.name }) {
-                                    Text(copy.settings)
-                                }
                             }
                         )
+                    },
+                    bottomBar = {
+                        NavigationBar {
+                            NavigationBarItem(
+                                selected = screen == AppScreen.Chat,
+                                onClick = { selectedScreenName = AppScreen.Chat.name },
+                                icon = { Text(AppScreen.Chat.symbol) },
+                                label = { Text(copy.chat) },
+                                modifier = Modifier.testTag("main_nav_chat")
+                            )
+                            NavigationBarItem(
+                                selected = screen == AppScreen.History,
+                                onClick = { selectedScreenName = AppScreen.History.name },
+                                icon = { Text(AppScreen.History.symbol) },
+                                label = { Text(copy.history) },
+                                modifier = Modifier.testTag("main_nav_history")
+                            )
+                            NavigationBarItem(
+                                selected = screen == AppScreen.Settings,
+                                onClick = { selectedScreenName = AppScreen.Settings.name },
+                                icon = { Text(AppScreen.Settings.symbol) },
+                                label = { Text(copy.settings) },
+                                modifier = Modifier.testTag("main_nav_settings")
+                            )
+                        }
                     }
                 ) { innerPadding ->
                     Column(
@@ -2724,14 +2777,34 @@ private fun HistoryScreen(
 }
 
 @Composable
-private fun SettingsSectionHeader(title: String) {
-    Text(
-        text = title,
-        modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 2.dp),
-        style = MaterialTheme.typography.titleMedium,
-        color = MaterialTheme.colorScheme.primary,
-        fontWeight = FontWeight.SemiBold
-    )
+private fun SettingsSectionHeader(
+    title: String,
+    description: String,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier.fillMaxWidth().padding(top = 8.dp, bottom = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.primary,
+            fontWeight = FontWeight.SemiBold
+        )
+        Text(
+            text = description,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 5.dp)
+                .height(1.dp)
+                .background(MaterialTheme.colorScheme.outlineVariant)
+        )
+    }
 }
 
 @Composable
@@ -2813,16 +2886,80 @@ private fun SettingsScreen(
     onDismissBackupPreview: () -> Unit
 ) {
     val settingsScope = rememberCoroutineScope()
+    val settingsScrollState = rememberScrollState()
+    val sectionRequesters = remember { List(7) { BringIntoViewRequester() } }
+    var selectedSettingsSection by rememberSaveable { mutableStateOf(0) }
+    val sectionShortcuts = when (language) {
+        AppLanguage.Tajik -> listOf("Намуд", "AI", "Ёвар", "Пайваст", "Плагинҳо", "Вазифаҳо", "Маълумот")
+        AppLanguage.Russian -> listOf("Вид", "ИИ", "Помощник", "Связи", "Плагины", "Задачи", "Данные")
+        AppLanguage.English -> listOf("Appearance", "AI", "Assistant", "Connections", "Plugins", "Tasks", "Data")
+    }
+    val sectionDescriptions = when (language) {
+        AppLanguage.Tajik -> listOf(
+            "Забон ва намуди зоҳирии Miss Minutes-ро танзим кунед.",
+            "Провайдери AI ва калиди дастрасиро барои ҷавобҳо идора кунед.",
+            "Тарзи фаъолшавӣ, намоиш ва гӯшкунии ёварро танзим кунед.",
+            "GitHub, MCP ва агентҳои дурдасти A2A-ро пайваст кунед.",
+            "Плагинҳо ва иҷозатҳои абзорҳои телефониро назорат кунед.",
+            "Вазифаҳои AI ва хотираи маҳаллии ёварро идора кунед.",
+            "Нусхаи эҳтиётӣ созед ё маълумоти маҳаллиро барқарор кунед."
+        )
+        AppLanguage.Russian -> listOf(
+            "Настройте язык и внешний вид Miss Minutes.",
+            "Управляйте провайдером ИИ и ключом для ответов.",
+            "Настройте запуск, отображение и прослушивание помощника.",
+            "Подключайте GitHub, серверы MCP и удалённых агентов A2A.",
+            "Управляйте плагинами и разрешениями инструментов телефона.",
+            "Управляйте задачами ИИ и локальной памятью помощника.",
+            "Создавайте резервные копии и восстанавливайте локальные данные."
+        )
+        AppLanguage.English -> listOf(
+            "Choose the app language and visual appearance.",
+            "Manage the AI provider and the key used for responses.",
+            "Configure how the assistant appears, starts and listens.",
+            "Connect GitHub, MCP servers and remote A2A agents.",
+            "Manage extensions and Android device-tool permissions.",
+            "Review AI tasks and manage the assistant's local memory.",
+            "Create backups and restore or manage local data."
+        )
+    }
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        modifier = Modifier.fillMaxSize().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text(copy.settingsTitle, style = MaterialTheme.typography.headlineMedium)
-        AssistantRoleSettingsPanel()
-        SettingsSectionHeader(if (language == AppLanguage.Tajik) "Намуди зоҳирӣ ва забон" else if (language == AppLanguage.Russian) "Язык и оформление" else "Language & appearance")
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(copy.settingsTitle, style = MaterialTheme.typography.headlineMedium)
+            Text(
+                when (language) {
+                    AppLanguage.Tajik -> "Ҳар бахш вазифаи муайян дорад. Барои гузаштан ба бахши лозимӣ тугмаи онро интихоб кунед."
+                    AppLanguage.Russian -> "Каждый раздел отвечает за отдельную функцию. Выберите нужный раздел ниже."
+                    AppLanguage.English -> "Each area has a clear purpose. Choose a category to jump directly to its controls."
+                },
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            sectionShortcuts.forEachIndexed { index, shortcut ->
+                FilterChip(
+                    selected = selectedSettingsSection == index,
+                    onClick = {
+                        selectedSettingsSection = index
+                        settingsScope.launch { sectionRequesters[index].bringIntoView() }
+                    },
+                    label = { Text(shortcut) },
+                    modifier = Modifier.testTag("settings_nav_$index")
+                )
+            }
+        }
+        Column(
+            modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(settingsScrollState),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+        SettingsSectionHeader(if (language == AppLanguage.Tajik) "Намуди зоҳирӣ ва забон" else if (language == AppLanguage.Russian) "Язык и оформление" else "Language & appearance", sectionDescriptions[0], Modifier.bringIntoViewRequester(sectionRequesters[0]).testTag("settings_section_appearance"))
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(copy.language, fontWeight = FontWeight.SemiBold)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2856,7 +2993,7 @@ private fun SettingsScreen(
                 )
             }
         }
-        SettingsSectionHeader(if (language == AppLanguage.Tajik) "Зеҳни сунъӣ ва овоз" else if (language == AppLanguage.Russian) "ИИ и голос" else "AI & voice")
+        SettingsSectionHeader(if (language == AppLanguage.Tajik) "Зеҳни сунъӣ ва овоз" else if (language == AppLanguage.Russian) "ИИ и голос" else "AI & voice", sectionDescriptions[1], Modifier.bringIntoViewRequester(sectionRequesters[1]).testTag("settings_section_ai"))
         val keyTitle = when (language) {
             AppLanguage.English -> "DeepSeek API key"
             AppLanguage.Russian -> "Ключ API DeepSeek"
@@ -2914,7 +3051,8 @@ private fun SettingsScreen(
                 }
             }
         }
-        SettingsSectionHeader(if (language == AppLanguage.Tajik) "Идоракунии ёвар" else if (language == AppLanguage.Russian) "Управление помощником" else "Assistant controls")
+        SettingsSectionHeader(if (language == AppLanguage.Tajik) "Идоракунии ёвар" else if (language == AppLanguage.Russian) "Управление помощником" else "Assistant controls", sectionDescriptions[2], Modifier.bringIntoViewRequester(sectionRequesters[2]).testTag("settings_section_assistant"))
+        AssistantRoleSettingsPanel()
         val overlayContext = LocalContext.current
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
@@ -3041,7 +3179,7 @@ private fun SettingsScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodySmall
         )
-        SettingsSectionHeader(if (language == AppLanguage.Tajik) "Пайвастшавӣ ва агентҳо" else if (language == AppLanguage.Russian) "Подключения и агенты" else "Connections & agents")
+        SettingsSectionHeader(if (language == AppLanguage.Tajik) "Пайвастшавӣ ва агентҳо" else if (language == AppLanguage.Russian) "Подключения и агенты" else "Connections & agents", sectionDescriptions[3], Modifier.bringIntoViewRequester(sectionRequesters[3]).testTag("settings_section_connections"))
         GitHubSettingsPanel(language = language)
         McpSettingsPanel(
             language = language,
@@ -3064,7 +3202,7 @@ private fun SettingsScreen(
             onRefresh = onRefreshA2a
         )
         SkillArchiveScanPanel(language = language)
-        SettingsSectionHeader(if (language == AppLanguage.Tajik) "Плагинҳо ва абзорҳои телефон" else if (language == AppLanguage.Russian) "Плагины и инструменты телефона" else "Plugins & device tools")
+        SettingsSectionHeader(if (language == AppLanguage.Tajik) "Плагинҳо ва абзорҳои телефон" else if (language == AppLanguage.Russian) "Плагины и инструменты телефона" else "Plugins & device tools", sectionDescriptions[4], Modifier.bringIntoViewRequester(sectionRequesters[4]).testTag("settings_section_plugins"))
         var pendingDeviceCommand by remember { mutableStateOf<DeviceToolCommand?>(null) }
         var deviceToolMessage by remember { mutableStateOf<String?>(null) }
         var shareTextDraft by rememberSaveable { mutableStateOf("") }
@@ -3474,7 +3612,7 @@ private fun SettingsScreen(
                 )
             }
         }
-        SettingsSectionHeader(if (language == AppLanguage.Tajik) "Вазифаҳо ва хотира" else if (language == AppLanguage.Russian) "Задачи и память" else "Tasks & memory")
+        SettingsSectionHeader(if (language == AppLanguage.Tajik) "Вазифаҳо ва хотира" else if (language == AppLanguage.Russian) "Задачи и память" else "Tasks & memory", sectionDescriptions[5], Modifier.bringIntoViewRequester(sectionRequesters[5]).testTag("settings_section_tasks"))
         var showAgentTaskPanel by rememberSaveable { mutableStateOf(false) }
         OutlinedButton(
             onClick = { showAgentTaskPanel = !showAgentTaskPanel },
@@ -3598,7 +3736,7 @@ private fun SettingsScreen(
             Text(copy.about, fontWeight = FontWeight.SemiBold)
             Text("${ProductIdentity.NAME} · ${copy.version} ${ProductIdentity.VERSION_NAME}")
         }
-        SettingsSectionHeader(if (language == AppLanguage.Tajik) "Нусхаи эҳтиётӣ ва маълумот" else if (language == AppLanguage.Russian) "Резервная копия и данные" else "Backup & data")
+        SettingsSectionHeader(if (language == AppLanguage.Tajik) "Нусхаи эҳтиётӣ ва маълумот" else if (language == AppLanguage.Russian) "Резервная копия и данные" else "Backup & data", sectionDescriptions[6], Modifier.bringIntoViewRequester(sectionRequesters[6]).testTag("settings_section_backup"))
         BackupRestorePanel(
             language = language,
             categories = backupCategories,
@@ -3626,5 +3764,6 @@ private fun SettingsScreen(
             onConfirmRestore = onConfirmBackupRestore,
             onDismissPreview = onDismissBackupPreview
         )
+        }
     }
 }
