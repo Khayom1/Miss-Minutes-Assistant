@@ -2147,7 +2147,6 @@ fun MissMinutesApp(
                                 onCancel = cancelAiRequest,
                                 speakingMessageId = speakingMessageId,
                                 voiceError = voiceError,
-                                voicePreparing = copy.voicePreparing,
                                 onSpeak = speakMessage,
                                 speechListening = speechListening,
                                 speechError = speechError,
@@ -2384,7 +2383,6 @@ private fun ChatScreen(
     onCancel: () -> Unit,
     speakingMessageId: Long?,
     voiceError: String?,
-    voicePreparing: String,
     onSpeak: (ChatMessage) -> Unit,
     speechListening: Boolean,
     speechError: String?,
@@ -2546,48 +2544,6 @@ private fun ChatScreen(
                     color = MaterialTheme.colorScheme.onErrorContainer,
                     style = MaterialTheme.typography.bodySmall
                 )
-            }
-        }
-
-        val latestAssistantMessage = messages.lastOrNull { !it.isUser }
-        if (latestAssistantMessage != null || speechListening) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("chat_voice_console"),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (speechListening || speakingMessageId != null) {
-                    Text(
-                        if (speechListening) {
-                            when (language) {
-                                AppLanguage.Tajik -> "Гӯш мекунам…"
-                                AppLanguage.Russian -> "Слушаю…"
-                                AppLanguage.English -> "Listening…"
-                            }
-                        } else {
-                            voicePreparing
-                        },
-                        modifier = Modifier.weight(1f),
-                        color = MaterialTheme.colorScheme.primary,
-                        style = MaterialTheme.typography.labelSmall
-                    )
-                }
-                IconButton(
-                    onClick = { latestAssistantMessage?.let(onSpeak) },
-                    enabled = latestAssistantMessage != null,
-                    modifier = Modifier.testTag("voice_reply")
-                ) {
-                    Icon(
-                        Icons.Filled.VolumeUp,
-                        contentDescription = if (speakingMessageId == latestAssistantMessage?.id) {
-                            copy.stopSpeaking
-                        } else {
-                            copy.speak
-                        }
-                    )
-                }
             }
         }
 
