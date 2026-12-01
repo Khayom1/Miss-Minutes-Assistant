@@ -140,7 +140,8 @@ import com.khayom1.missminutes.mcp.RemoteMcpDiscovery
 import com.khayom1.missminutes.mcp.RemoteMcpManager
 import com.khayom1.missminutes.mcp.RemoteMcpCallException
 import com.khayom1.missminutes.mcp.remoteMcpArgumentPreview
-import com.khayom1.missminutes.ai.AndroidLocalModelManager\nimport com.khayom1.missminutes.ai.AiProviderException
+import com.khayom1.missminutes.ai.AndroidLocalModelManager
+import com.khayom1.missminutes.ai.AiProviderException
 import com.khayom1.missminutes.ai.AiRequest
 import com.khayom1.missminutes.ai.AiRole
 import com.khayom1.missminutes.ai.DeepSeekApiKeyStore
@@ -2160,7 +2161,13 @@ fun MissMinutesApp(
                                 } else {
                                     copy.providerNeedsKey
                                 },
-                                localAiStatus = if (localModelInstalled) {\n                                    when (language) {\n                                        AppLanguage.Tajik -> "Модели маҳаллӣ насб шудааст · офлайн"\n                                        AppLanguage.Russian -> "Локальная модель установлена · офлайн"\n                                        AppLanguage.English -> "Local model installed · offline"\n                                    }\n                                } else copy.localAiUnavailable,
+                                localAiStatus = if (localModelInstalled) {
+                                    when (language) {
+                                        AppLanguage.Tajik -> "Модели маҳаллӣ насб шудааст · офлайн"
+                                        AppLanguage.Russian -> "Локальная модель установлена · офлайн"
+                                        AppLanguage.English -> "Local model installed · offline"
+                                    }
+                                } else copy.localAiUnavailable,
                                 voiceStatus = copy.voiceNeedsSetup
                             )
                             AppScreen.History -> HistoryScreen(
