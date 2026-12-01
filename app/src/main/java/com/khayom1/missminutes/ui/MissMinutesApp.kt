@@ -442,6 +442,8 @@ fun MissMinutesApp(
         remoteA2aDiscovery = remoteA2aManager.discover()
     }
     val lifecycleOwner = LocalLifecycleOwner.current
+    val localModelManager = remember(context) { AndroidLocalModelManager(context) }
+    var localModelInstalled by remember(context) { mutableStateOf(localModelManager.activeModel() != null) }
     val appSettingsStore = remember(context) { AndroidAppSettingsStore(context) }
     val aiRuntimeConfigStore = remember(context) { AndroidAiRuntimeConfigStore(context) }
     var selectedAiProviderName by remember(context) {
@@ -562,6 +564,7 @@ fun MissMinutesApp(
     LaunchedEffect(isAppResumed) {
         if (isAppResumed) {
             pluginToolCatalogRevision++
+            localModelInstalled = localModelManager.activeModel() != null
         }
     }
     val wakePermissions = remember {
