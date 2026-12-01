@@ -136,13 +136,18 @@ class AiModelCenterProvider(
     private val settings: AiModelSettingsStore,
     private val credentials: AiModelSettingsStore,
     private val transport: AiHttpTransport,
-    private val deepSeekProvider: AiProvider,
+    private val deepSeekKeySource: DeepSeekApiKeySource,
     private val localProvider: AiProvider
 ) : AiProvider {
     override suspend fun complete(request: AiRequest): AiCompletion {
         val selected = settings.load()
         return when (selected.providerId) {
-            "deepseek" -> deepSeekProvider.complete(request)
+            "deepseek" -> DirectDeepSeekProvider(
+                keySource = deepSeekKeySource,
+                transport = transport,
+                model = selected.model,
+                endpoint = selected.endpoint
+            ).complete(request)
             "local" -> localProvider.complete(request)
             else -> {
                 val descriptor = AiProviderCatalog.find(selected.providerId)
