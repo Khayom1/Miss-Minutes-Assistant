@@ -140,6 +140,7 @@ import com.khayom1.missminutes.mcp.RemoteMcpDiscovery
 import com.khayom1.missminutes.mcp.RemoteMcpManager
 import com.khayom1.missminutes.mcp.RemoteMcpCallException
 import com.khayom1.missminutes.mcp.remoteMcpArgumentPreview
+import com.khayom1.missminutes.ai.AndroidAiRuntimeConfigStore
 import com.khayom1.missminutes.ai.AndroidLocalModelManager
 import com.khayom1.missminutes.ai.AiProviderException
 import com.khayom1.missminutes.ai.AiRequest
@@ -442,6 +443,10 @@ fun MissMinutesApp(
     }
     val lifecycleOwner = LocalLifecycleOwner.current
     val appSettingsStore = remember(context) { AndroidAppSettingsStore(context) }
+    val aiRuntimeConfigStore = remember(context) { AndroidAiRuntimeConfigStore(context) }
+    var selectedAiProviderName by remember(context) {
+        mutableStateOf(aiRuntimeConfigStore.load().providerName)
+    }
     var selectedLanguageName by remember(context) {
         mutableStateOf(when (appSettingsStore.loadAppearance().language) { "ru" -> AppLanguage.Russian.name; "tg" -> AppLanguage.Tajik.name; else -> AppLanguage.English.name })
     }
@@ -1304,10 +1309,12 @@ fun MissMinutesApp(
         ) startSpeechInput() else speechPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
     }
 
-    LaunchedEffect(apiKeyStore) {
+    LaunchedEffect(apiKeyStore, selectedAiProviderName) {
         apiKeyConfigured = withContext(Dispatchers.IO) {
-            runCatching { !apiKeyStore.load().isNullOrBlank() }.getOrDefault(false)
+            runCatching { !apiKeyStore.load(selectedAiProviderName).isNullOrBlank() }.getOrDefault(false)
         }
+        apiKeyInput = ""
+        apiKeyMessage = null
     }
 
     LaunchedEffect(conversationStore) {
@@ -1323,14 +1330,14 @@ fun MissMinutesApp(
         }
     }
 
-    val saveApiKey: () -> Unit = {
+    val saveApiKey: (String) -> Unit = { providerName ->
         val candidate = apiKeyInput.trim()
         if (candidate.isNotEmpty() && !apiKeySaving) {
             apiKeySaving = true
             apiKeyMessage = null
             scope.launch {
                 val result = withContext(Dispatchers.IO) {
-                    runCatching { apiKeyStore.save(candidate) }
+                    runCatching { apiKeyStore.save(providerName, candidate) }
                 }
                 apiKeySaving = false
                 result.onSuccess {
@@ -1360,12 +1367,12 @@ fun MissMinutesApp(
         }
     }
 
-    val clearApiKey: () -> Unit = {
+    val clearApiKey: (String) -> Unit = { providerName ->
         if (!apiKeySaving) {
             apiKeySaving = true
             scope.launch {
                 val result = withContext(Dispatchers.IO) {
-                    runCatching { apiKeyStore.clear() }
+                    runCatching { apiKeyStore.clear(providerName) }
                 }
                 apiKeySaving = false
                 result.onSuccess {
@@ -2198,6 +2205,15 @@ fun MissMinutesApp(
                                 apiKeyConfigured = apiKeyConfigured,
                                 apiKeyInput = apiKeyInput,
                                 apiKeyMessage = apiKeyMessage,
+                                providerName = selectedAiProviderName,
+                                onProviderNameChange = {
+                                    val nextProvider = it.trim().take(80)
+                                    if (nextProvider != selectedAiProviderName) {
+                                        selectedAiProviderName = nextProvider
+                                        apiKeyInput = ""
+                                        apiKeyMessage = null
+                                    }
+                                },
                                 onApiKeyInputChange = { apiKeyInput = it.take(512) },
                                 onSaveApiKey = saveApiKey,
                                 onClearApiKey = clearApiKey,
@@ -3055,9 +3071,11 @@ private fun SettingsScreen(
     apiKeyConfigured: Boolean,
     apiKeyInput: String,
     apiKeyMessage: String?,
+    providerName: String,
+    onProviderNameChange: (String) -> Unit,
     onApiKeyInputChange: (String) -> Unit,
-    onSaveApiKey: () -> Unit,
-    onClearApiKey: () -> Unit,
+    onSaveApiKey: (String) -> Unit,
+    onClearApiKey: (String) -> Unit,
     wakeEnabled: Boolean,
     wakeMessage: String?,
     onEnableWakeListening: () -> Unit,
@@ -3213,6 +3231,8 @@ private fun SettingsScreen(
             apiKeyConfigured = apiKeyConfigured,
             apiKeyInput = apiKeyInput,
             apiKeyMessage = apiKeyMessage,
+            providerName = providerName,
+            onProviderNameChange = onProviderNameChange,
             isBusy = isBusy,
             onApiKeyInputChange = onApiKeyInputChange,
             onSaveApiKey = onSaveApiKey,
