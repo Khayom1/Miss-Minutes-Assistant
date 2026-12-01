@@ -139,12 +139,12 @@ class MainActivityTest {
 
     private fun openSettings() {
         openDrawer()
-        openSettings()
+        composeRule.onNodeWithTag("main_nav_settings").performClick()
     }
 
     private fun openHistory() {
         openDrawer()
-        openHistory()
+        composeRule.onNodeWithTag("main_nav_history").performClick()
     }
 
     @Test
@@ -202,7 +202,7 @@ class MainActivityTest {
     @Test
     fun settingsAreOrganizedIntoReadableSections() {
         assertChatReady()
-        composeRule.onNodeWithTag("main_nav_settings").performClick()
+        openSettings()
 
         listOf(
             "Language & appearance",
@@ -222,7 +222,7 @@ class MainActivityTest {
     @Test
     fun appUpdateSettingsExposeTheInAppUpdateControls() {
         assertChatReady()
-        composeRule.onNodeWithTag("main_nav_settings").performClick()
+        openSettings()
         composeRule.onNodeWithTag("settings_section_updates").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("app_update_card").assertIsDisplayed()
         composeRule.onNodeWithTag("update_check_now").assertIsDisplayed()
@@ -231,7 +231,7 @@ class MainActivityTest {
     @Test
     fun githubConnectionIsAvailableInSettings() {
         assertChatReady()
-        composeRule.onNodeWithTag("main_nav_settings").performClick()
+        openSettings()
         composeRule.onNodeWithText("Connections & agents").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("GitHub").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("github_create_token").performScrollTo().assertIsDisplayed()
@@ -283,7 +283,7 @@ class MainActivityTest {
             composeRule.onAllNodesWithText("Mock AI response").fetchSemanticsNodes().isNotEmpty()
         }
 
-        composeRule.onNodeWithTag("main_nav_history").performClick()
+        openHistory()
         composeRule.onNodeWithText("Persistent conversation title").assertIsDisplayed()
         val conversationId = conversationStore.listConversations("guest-local").single().id
         composeRule.onNodeWithTag("history_more_$conversationId").performClick()
@@ -314,7 +314,7 @@ class MainActivityTest {
             composeRule.onAllNodesWithText("Thinking…").fetchSemanticsNodes().isNotEmpty()
         }
 
-        composeRule.onNodeWithTag("main_nav_history").performClick()
+        openHistory()
         composeRule.onNodeWithText("New conversation").performClick()
         // Navigation happens after the new row is committed and loaded off the UI thread.
         waitForChatScreen()
@@ -367,7 +367,7 @@ class MainActivityTest {
     @Test
     fun savedMemoryIsSentOnlyAfterExplicitOptIn() {
         assertChatReady()
-        composeRule.onNodeWithTag("main_nav_settings").performClick()
+        openSettings()
         composeRule.onNodeWithTag("memory_input").performScrollTo()
         composeRule.onNodeWithTag("memory_input").performTextInput("Prefers concise Tajik explanations")
         composeRule.onNodeWithText("Save memory").performScrollTo().performClick()
@@ -429,7 +429,7 @@ class MainActivityTest {
     @Test
     fun settingsSavesAndRemovesUserOwnedDeepSeekKey() {
         assertChatReady()
-        composeRule.onNodeWithTag("main_nav_settings").performClick()
+        openSettings()
         composeRule.onNodeWithTag("deepseek_api_key")
             .performScrollTo()
             .performTextInput("sk-user-owned-test-key-123456")
@@ -446,7 +446,7 @@ class MainActivityTest {
     @Test
     fun settingsExposeExplicitFloatingAssistantControls() {
         assertChatReady()
-        composeRule.onNodeWithTag("main_nav_settings").performClick()
+        openSettings()
 
         composeRule.onNodeWithText("Floating assistant").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("overlay_start").performScrollTo().assertIsDisplayed()
@@ -456,7 +456,7 @@ class MainActivityTest {
     @Test
     fun settingsShowsMicrophoneDisclosureBeforeListeningIsEnabled() {
         assertChatReady()
-        composeRule.onNodeWithTag("main_nav_settings").performClick()
+        openSettings()
 
         composeRule.onNodeWithTag("wake_phrase_disclosure").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("wake_phrase_disclosure").assertTextContains("Android 12+", substring = true)
@@ -468,7 +468,7 @@ class MainActivityTest {
     @Test
     fun settingsExposeEncryptedBackupAndRestoreControls() {
         assertChatReady()
-        composeRule.onNodeWithTag("main_nav_settings").performClick()
+        openSettings()
         composeRule.onNodeWithText("Backup and restore").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Backup password (at least 10 characters)")
             .performScrollTo().assertIsDisplayed()
@@ -480,7 +480,7 @@ class MainActivityTest {
     @Test
     fun settingsExposeLocalPluginPackageImportWithoutBackupPassword() {
         assertChatReady()
-        composeRule.onNodeWithTag("main_nav_settings").performClick()
+        openSettings()
 
         composeRule.onNodeWithTag("plugin_package_import")
             .performScrollTo()
@@ -493,7 +493,7 @@ class MainActivityTest {
     @Test
     fun settingsCanToggleDarkTheme() {
         assertChatReady()
-        composeRule.onNodeWithTag("main_nav_settings").performClick()
+        openSettings()
         val themeSwitch = composeRule.onNodeWithTag("dark_mode_switch")
         themeSwitch.performScrollTo()
         themeSwitch.assertIsOff()
@@ -505,7 +505,7 @@ class MainActivityTest {
     @Test
     fun settingsSwitchesBetweenSupportedLanguages() {
         assertChatReady()
-        composeRule.onNodeWithTag("main_nav_settings").performClick()
+        openSettings()
 
         // The language chips are inside the vertically scrolling Appearance section.
         // Use the pinned category shortcut to reveal that section; the chips themselves
@@ -532,7 +532,7 @@ class MainActivityTest {
     @Test
     fun connectedPluginToolsAreAutomaticallyInjectedIntoModelRequests() {
         assertChatReady()
-        composeRule.onNodeWithTag("main_nav_settings").performClick()
+        openSettings()
         composeRule.onNodeWithTag("device_capability_device_info")
             .performScrollTo()
             .performClick()
