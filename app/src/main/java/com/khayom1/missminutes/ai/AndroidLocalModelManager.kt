@@ -55,21 +55,40 @@ class AndroidLocalModelManager(private val context: Context) {
         (listOfNotNull(installedModel()) + importedModels())
             .sortedWith(compareBy<File> { !isRecommendedForDevice(it) }.thenBy { it.length() }.thenBy { it.name.lowercase() })
 
+    /**
+     * Stable device-fit estimate based on physical RAM, not currently free RAM.
+     * This prevents an already-loaded model from becoming unavailable merely
+     * because its own weights now occupy the phone's available memory.
+     */
     fun isRecommendedForDevice(file: File): Boolean {
         val format = file.localModelFormat() ?: return false
         if (!file.isFile || file.length() < format.minimumFileBytes) return false
         val memory = android.app.ActivityManager.MemoryInfo()
         (context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager).getMemoryInfo(memory)
-        // GGUF needs more working memory for tensors, KV cache and runtime buffers.
+        val estimatedModelRam = estimateModelWorkingSetBytes(file, format)
+        val systemReserve = maxOf(MIN_SYSTEM_RAM_RESERVE, (memory.totalMem * SYSTEM_RAM_RESERVE_FRACTION).toLong())
+        val safeModelBudget = (memory.totalMem * MAX_MODEL_RAM_FRACTION).toLong()
+        return estimatedModelRam + systemReserve <= safeModelBudget &&
+            StatFs(context.filesDir.absolutePath).availableBytes >= MIN_RECOMMENDED_STORAGE
+    }
+
+    /** Dynamic pre-load guard; do not call again for a model already resident in an engine. */
+    fun hasEnoughAvailableMemoryNow(file: File): Boolean {
+        val format = file.localModelFormat() ?: return false
+        if (!file.isFile || file.length() < format.minimumFileBytes) return false
+        val memory = android.app.ActivityManager.MemoryInfo()
+        (context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager).getMemoryInfo(memory)
+        val runtimeReserve = maxOf(MIN_RUNTIME_RAM_RESERVE, (memory.totalMem * RUNTIME_RAM_RESERVE_FRACTION).toLong())
+        return memory.availMem >= estimateModelWorkingSetBytes(file, format) + runtimeReserve &&
+            StatFs(context.filesDir.absolutePath).availableBytes >= MIN_RECOMMENDED_STORAGE
+    }
+
+    private fun estimateModelWorkingSetBytes(file: File, format: LocalModelFormat): Long {
         val multiplier = when (format) {
             LocalModelFormat.LITERT_LM -> LITERT_RAM_MULTIPLIER
             LocalModelFormat.GGUF -> GGUF_RAM_MULTIPLIER
         }
-        val estimatedModelRam = (file.length() * multiplier).toLong()
-        val systemReserve = maxOf(MIN_SYSTEM_RAM_RESERVE, (memory.totalMem * SYSTEM_RAM_RESERVE_FRACTION).toLong())
-        val requiredAvailableRam = estimatedModelRam + systemReserve
-        return memory.availMem >= maxOf(requiredAvailableRam, MIN_RECOMMENDED_AVAILABLE_RAM) &&
-            StatFs(context.filesDir.absolutePath).availableBytes >= MIN_RECOMMENDED_STORAGE
+        return (file.length() * multiplier).toLong()
     }
 
     fun selectModel(file: File): Boolean {
@@ -323,6 +342,9 @@ class AndroidLocalModelManager(private val context: Context) {
         private const val GGUF_RAM_MULTIPLIER = 2.2
         private const val MIN_SYSTEM_RAM_RESERVE = 1_250L * 1024L * 1024L
         private const val SYSTEM_RAM_RESERVE_FRACTION = 0.15
+        private const val MIN_RUNTIME_RAM_RESERVE = 768L * 1024L * 1024L
+        private const val RUNTIME_RAM_RESERVE_FRACTION = 0.10
+        private const val MAX_MODEL_RAM_FRACTION = 0.72
         private const val PROGRESS_UPDATE_BYTES = 1L * 1024L * 1024L
     }
 }

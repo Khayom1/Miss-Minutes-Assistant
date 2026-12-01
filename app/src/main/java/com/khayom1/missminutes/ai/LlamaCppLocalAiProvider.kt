@@ -45,10 +45,6 @@ class LlamaCppLocalAiProvider(
             if (modelFile.localModelFormat() != LocalModelFormat.GGUF) {
                 throw AiProviderException.UnsupportedLocalModel()
             }
-            if (!modelSuitabilitySource(modelFile)) {
-                throw AiProviderException.DeviceIncompatibleModel()
-            }
-
             val systemPrompt = request.messages.firstOrNull { it.role == AiRole.SYSTEM }
                 ?.content?.take(MAX_SYSTEM_PROMPT_CHARS)
                 ?: "You are Miss Minutes, a helpful on-device assistant."
@@ -57,6 +53,12 @@ class LlamaCppLocalAiProvider(
             val transcriptMatches = incoming.size >= appliedHistory.size &&
                 incoming.take(appliedHistory.size) == appliedHistory
             val reload = loadedModelPath != modelFile.absolutePath || !transcriptMatches
+            val sameModelAlreadyLoaded = loadedModelPath == modelFile.absolutePath &&
+                engineDelegate.isInitialized() &&
+                engine.state.value is InferenceEngine.State.ModelReady
+            if (!sameModelAlreadyLoaded && !modelSuitabilitySource(modelFile)) {
+                throw AiProviderException.DeviceIncompatibleModel()
+            }
 
             ensureModelLoaded(modelFile, systemPrompt, forceReload = reload)
 

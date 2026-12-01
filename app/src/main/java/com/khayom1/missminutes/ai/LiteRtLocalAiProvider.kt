@@ -40,11 +40,13 @@ class LiteRtLocalAiProvider(
         val modelFile = withContext(Dispatchers.IO) { modelSource() }
             ?.takeIf { it.isFile && it.canRead() && it.length() > 0 }
             ?: throw AiProviderException.LocalModelMissing()
-        if (!modelSuitabilitySource(modelFile)) throw AiProviderException.DeviceIncompatibleModel()
-
         return withContext(dispatcher) {
             if (closed.get()) throw AiProviderException.Unavailable()
             val config = configSource()
+            val sameLoadedModel = engine != null && loadedModelPath == modelFile.absolutePath
+            if (!sameLoadedModel && !modelSuitabilitySource(modelFile)) {
+                throw AiProviderException.DeviceIncompatibleModel()
+            }
             ensureEngine(modelFile, config.localBackend)
 
             // This first local runtime is deliberately chat-only. API-backed mode
