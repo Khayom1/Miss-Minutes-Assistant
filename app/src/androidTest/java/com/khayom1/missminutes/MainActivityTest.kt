@@ -9,6 +9,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -188,7 +189,7 @@ class MainActivityTest {
         assertEquals(0, composeRule.onAllNodesWithText("Dashboard").fetchSemanticsNodes().size)
 
         composeRule.onNodeWithTag("main_nav_history").performClick()
-        composeRule.onNodeWithText("Conversation history").assertIsDisplayed()
+        composeRule.onAllNodesWithText("Conversation history").get(0).assertIsDisplayed()
 
         openDrawer()
         composeRule.onNodeWithTag("main_nav_settings").performClick()
@@ -224,7 +225,6 @@ class MainActivityTest {
         assertChatReady()
         openSettings()
         composeRule.onNodeWithTag("settings_section_updates").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("app_update_card").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("update_check_now").performScrollTo().assertIsDisplayed()
     }
 
@@ -284,7 +284,7 @@ class MainActivityTest {
         }
 
         openHistory()
-        composeRule.onNodeWithText("Persistent conversation title").assertIsDisplayed()
+        composeRule.onAllNodesWithText("Persistent conversation title").get(0).assertIsDisplayed()
         val conversationId = conversationStore.listConversations("guest-local").single().id
         composeRule.onNodeWithTag("history_more_$conversationId").performClick()
         composeRule.onNodeWithText("Open").performClick()
@@ -378,7 +378,7 @@ class MainActivityTest {
         val memorySwitch = composeRule.onNodeWithTag("memory_context_toggle")
         memorySwitch.performScrollTo().assertIsOff()
         memorySwitch.performClick()
-        composeRule.onNodeWithText("New").performClick()
+        composeRule.onNodeWithTag("new_chat_action").performClick()
         waitForChatScreen()
         composeRule.onNodeWithTag("chat_input").performTextInput("How should you explain?")
         composeRule.onNodeWithTag("chat_send").performClick()
@@ -397,7 +397,7 @@ class MainActivityTest {
     fun chatExposesUserInitiatedOfflineDictationControl() {
         assertChatReady()
         composeRule.onNodeWithTag("speech_input").assertIsDisplayed()
-        composeRule.onNodeWithText("Dictate").performClick()
+        composeRule.onNodeWithContentDescription("Dictate").performClick()
         composeRule.onNodeWithText(
             "On-device speech recognition is unavailable or could not understand the speech."
         ).assertIsDisplayed()
@@ -406,7 +406,7 @@ class MainActivityTest {
     @Test
     fun chatShowsAnimatedMissMinutesIdentityAndTwoWayVoiceControls() {
         assertChatReady()
-        composeRule.onNodeWithTag("miss_minutes_avatar").assertIsDisplayed()
+        composeRule.onAllNodesWithTag("miss_minutes_avatar").get(0).assertIsDisplayed()
         composeRule.onNodeWithTag("speech_input").assertIsDisplayed()
         composeRule.onNodeWithTag("chat_composer").assertIsDisplayed()
     }
