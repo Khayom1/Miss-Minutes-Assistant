@@ -27,4 +27,13 @@ class AiProviderTest {
         assertTrue(LocalInferenceStatus.reason.contains(".litertlm"))
     }
 
+    @Test
+    fun deviceIncompatibleModelExplainsRecoveryPath() {
+        val error = AiProviderException.DeviceIncompatibleModel()
+        assertEquals(
+            "This model is too large for the phone’s currently available memory. Select a lighter model or use an API provider.",
+            error.message
+        )
+    }
+
 }

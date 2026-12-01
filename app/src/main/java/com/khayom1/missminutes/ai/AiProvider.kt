@@ -104,7 +104,7 @@ sealed class AiProviderException(message: String, cause: Throwable? = null) :
     class InvalidApiKey : AiProviderException("The configured API key was rejected.")
     class InvalidConfiguration(message: String) : AiProviderException(message)
     class LocalModelMissing : AiProviderException("Download or import a local LiteRT-LM model in AI settings first.")
-    class DeviceIncompatibleModel : AiProviderException("This model is too large for the phone’s currently available memory. Select a lighter model or use an API provider.")\n    class DeviceIncompatibleModel : AiProviderException("This model is too large for the phone’s currently available memory. Select a lighter model or use an API provider.")
+    class DeviceIncompatibleModel : AiProviderException("This model is too large for the phone’s currently available memory. Select a lighter model or use an API provider.")
     class UnsupportedLocalModel(cause: Throwable? = null) :
         AiProviderException("The selected file is not a compatible LiteRT-LM model. Import a supported .litertlm file or choose another backend.", cause)
     class RateLimited : AiProviderException("The AI service rate limit was reached.")
