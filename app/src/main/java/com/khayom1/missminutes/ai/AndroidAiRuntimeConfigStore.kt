@@ -4,12 +4,18 @@ import android.content.Context
 import java.net.URI
 
 enum class AiRuntimeMode { API, LOCAL }
+enum class AiLocalBackend { AUTO, CPU, GPU }
 
 data class AiRuntimeConfig(
     val mode: AiRuntimeMode = AiRuntimeMode.API,
     val providerName: String = "DeepSeek",
     val baseUrl: String = "https://api.deepseek.com",
-    val model: String = "deepseek-chat"
+    val model: String = "deepseek-chat",
+    val localBackend: AiLocalBackend = AiLocalBackend.CPU,
+    val localMaxOutputTokens: Int = 256,
+    val localTemperature: Double = 0.7,
+    val localTopK: Int = 32,
+    val localTopP: Double = 0.9
 ) {
     fun validate() {
         require(providerName.isNotBlank() && providerName.length <= 80)
@@ -18,17 +24,29 @@ data class AiRuntimeConfig(
         val uri = URI(baseUrl.trim())
         require(uri.userInfo == null && uri.fragment == null && uri.query == null)
         val host = uri.host?.lowercase() ?: throw IllegalArgumentException("Provider URL must include a host.")
-        val localHost = host == "localhost" || host == "::1" || host == "127.0.0.1" ||
-            host.startsWith("10.") || host.startsWith("192.168.") ||
-            host.matches(Regex("""^172\.(1[6-9]|2[0-9]|3[01])\..+""")) || host.endsWith(".local")
+        val localHost = isPrivateOrLoopbackHost(host)
         require(uri.scheme == "https" || (uri.scheme == "http" && localHost)) {
             "Use HTTPS. HTTP is allowed only for a local/private network AI server."
         }
         require(uri.port == -1 || uri.port in 1..65535)
+        require(localMaxOutputTokens in 64..768)
+        require(localTemperature in 0.0..2.0)
+        require(localTopK in 1..128)
+        require(localTopP in 0.1..1.0)
     }
 
     val usesLocalHttp: Boolean
-        get() = runCatching { URI(baseUrl).host?.let { it == "localhost" || it == "127.0.0.1" || it == "::1" || it.startsWith("192.168.") || it.startsWith("10.") } == true }.getOrDefault(false)
+        get() = runCatching {
+            URI(baseUrl).let { it.scheme == "http" && isPrivateOrLoopbackHost(it.host.orEmpty()) }
+        }.getOrDefault(false)
+}
+
+private fun isPrivateOrLoopbackHost(hostValue: String): Boolean {
+    val host = hostValue.lowercase()
+    return host == "localhost" || host == "::1" || host == "127.0.0.1" ||
+        host.startsWith("10.") || host.startsWith("192.168.") ||
+        host.matches(Regex("""^172\.(1[6-9]|2[0-9]|3[01])\..+""")) ||
+        host.endsWith(".local")
 }
 
 /** Non-secret routing preferences. API credentials are stored separately using Android Keystore. */
@@ -40,11 +58,19 @@ class AndroidAiRuntimeConfigStore(context: Context) {
         val mode = runCatching {
             AiRuntimeMode.valueOf(preferences.getString(KEY_MODE, AiRuntimeMode.API.name) ?: AiRuntimeMode.API.name)
         }.getOrDefault(AiRuntimeMode.API)
+        val backend = runCatching {
+            AiLocalBackend.valueOf(preferences.getString(KEY_LOCAL_BACKEND, AiLocalBackend.CPU.name) ?: AiLocalBackend.CPU.name)
+        }.getOrDefault(AiLocalBackend.CPU)
         return AiRuntimeConfig(
             mode = mode,
             providerName = preferences.getString(KEY_PROVIDER, "DeepSeek") ?: "DeepSeek",
             baseUrl = preferences.getString(KEY_URL, "https://api.deepseek.com") ?: "https://api.deepseek.com",
-            model = preferences.getString(KEY_MODEL, "deepseek-chat") ?: "deepseek-chat"
+            model = preferences.getString(KEY_MODEL, "deepseek-chat") ?: "deepseek-chat",
+            localBackend = backend,
+            localMaxOutputTokens = preferences.getInt(KEY_LOCAL_MAX_OUTPUT, 256),
+            localTemperature = preferences.getString(KEY_LOCAL_TEMPERATURE, "0.7")?.toDoubleOrNull() ?: 0.7,
+            localTopK = preferences.getInt(KEY_LOCAL_TOP_K, 32),
+            localTopP = preferences.getString(KEY_LOCAL_TOP_P, "0.9")?.toDoubleOrNull() ?: 0.9
         )
     }
 
@@ -56,6 +82,11 @@ class AndroidAiRuntimeConfigStore(context: Context) {
             .putString(KEY_PROVIDER, config.providerName.trim())
             .putString(KEY_URL, config.baseUrl.trim().trimEnd('/'))
             .putString(KEY_MODEL, config.model.trim())
+            .putString(KEY_LOCAL_BACKEND, config.localBackend.name)
+            .putInt(KEY_LOCAL_MAX_OUTPUT, config.localMaxOutputTokens)
+            .putString(KEY_LOCAL_TEMPERATURE, config.localTemperature.toString())
+            .putInt(KEY_LOCAL_TOP_K, config.localTopK)
+            .putString(KEY_LOCAL_TOP_P, config.localTopP.toString())
             .commit()) { "AI settings could not be saved." }
     }
 
@@ -65,5 +96,10 @@ class AndroidAiRuntimeConfigStore(context: Context) {
         private const val KEY_PROVIDER = "provider"
         private const val KEY_URL = "base_url"
         private const val KEY_MODEL = "model"
+        private const val KEY_LOCAL_BACKEND = "local_backend"
+        private const val KEY_LOCAL_MAX_OUTPUT = "local_max_output"
+        private const val KEY_LOCAL_TEMPERATURE = "local_temperature"
+        private const val KEY_LOCAL_TOP_K = "local_top_k"
+        private const val KEY_LOCAL_TOP_P = "local_top_p"
     }
 }
