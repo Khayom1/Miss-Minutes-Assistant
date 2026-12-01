@@ -20,7 +20,7 @@ class LocalModelFormatTest {
 
     @Test
     fun exposesDifferentMinimumSizesForSupportedFormats() {
-        assertEquals(100L * 1024L * 1024L, LocalModelFormat.LITERT_LM.minimumFileBytes)
+        assertEquals(1L * 1024L * 1024L, LocalModelFormat.LITERT_LM.minimumFileBytes)
         assertEquals(1L * 1024L * 1024L, LocalModelFormat.GGUF.minimumFileBytes)
     }
 }

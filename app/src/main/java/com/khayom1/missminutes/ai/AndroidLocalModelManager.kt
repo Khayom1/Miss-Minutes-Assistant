@@ -473,8 +473,8 @@ class AndroidLocalModelManager(private val context: Context) {
             "https://huggingface.co/litert-community/Qwen3-0.6B/resolve/main/Qwen3-0.6B.litertlm"
         private const val STARTER_SHA256 =
             "c5f39b4191926786c3e6668b62af4d6eb15248dfc7a5348252a9b406f33f2108"
-        private const val MIN_MODEL_BYTES = 100L * 1024L * 1024L
-        private const val MAX_MODEL_BYTES = 6L * 1024L * 1024L * 1024L
+        private const val MIN_MODEL_BYTES = 1L * 1024L * 1024L
+        private const val MAX_MODEL_BYTES = 32L * 1024L * 1024L * 1024L
         private val SUPPORTED_IMPORT_FORMATS = setOf("litertlm", "gguf")
         private const val REQUIRED_FREE_STORAGE = 750L * 1024L * 1024L
         private const val REQUIRED_STORAGE_MARGIN = 128L * 1024L * 1024L
