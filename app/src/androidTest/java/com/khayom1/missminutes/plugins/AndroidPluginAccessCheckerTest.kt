@@ -107,4 +107,21 @@ class AndroidPluginAccessCheckerTest {
         assertEquals(PluginAccessDecision.Granted, checker.inspect("device_plugin", action))
     }
 
+
+    @Test
+    fun accessibilityAutomationIsUnavailableWhenServiceIsNotRegisteredInThisBuild() {
+        val checker = AndroidPluginAccessChecker(context)
+        val action = PluginActionSpec(
+            id = "inspect_screen",
+            capability = PluginCapability.ACCESSIBILITY_AUTOMATION
+        )
+
+        val decision = checker.inspect("accessibility_plugin", action)
+
+        assertTrue(decision is PluginAccessDecision.Unavailable)
+        assertTrue(
+            (decision as PluginAccessDecision.Unavailable).explanation.contains("does not register")
+        )
+    }
+
 }

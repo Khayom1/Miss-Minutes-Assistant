@@ -375,6 +375,45 @@ class AgentOrchestratorTest {
 
 
     @Test
+    fun observedAndUnverifiedGuiActionsRequireRecoveryEvenWhenHandlerClaimsSuccess() {
+        listOf(
+            PluginExecutionStatus.ACTION_OBSERVED,
+            PluginExecutionStatus.ACTION_UNVERIFIED
+        ).forEach { status ->
+            var calls = 0
+            val engine = orchestrator { _, _ ->
+                calls++
+                PluginExecutionResult(
+                    success = true,
+                    message = "Android accepted the GUI action; its requested outcome is not verified.",
+                    capability = PluginCapability.ACCESSIBILITY_AUTOMATION,
+                    status = status
+                )
+            }
+            engine.create(plan(listOf(
+                node("gui_action"),
+                node("dependent", setOf("gui_action"))
+            )))
+
+            val result = engine.advance("task_1") as AgentAdvanceResult.Finished
+
+            assertEquals(status.name, AgentTaskStatus.RECOVERY_REQUIRED, result.state.status)
+            assertEquals(
+                status.name,
+                AgentNodeStatus.RECOVERY_REQUIRED,
+                result.state.nodes.getValue("gui_action").status
+            )
+            assertEquals(
+                AgentNodeStatus.PENDING,
+                result.state.nodes.getValue("dependent").status
+            )
+            assertEquals(1, calls)
+            engine.advance("task_1")
+            assertEquals("uncertain GUI action must never be replayed", 1, calls)
+        }
+    }
+
+    @Test
     fun stepBudgetPreventsDispatchOfAdditionalNodes() {
         var calls = 0
         val engine = orchestrator { _, _ ->

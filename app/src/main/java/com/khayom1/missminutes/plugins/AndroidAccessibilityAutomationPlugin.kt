@@ -8,6 +8,7 @@ import com.khayom1.missminutes.accessibility.AccessibilityAutomationService
  */
 object AndroidAccessibilityAutomationPlugin {
     const val PLUGIN_ID = "android_accessibility_automation"
+    const val PLUGIN_EXECUTION_TIMEOUT_MS = 4_500L
 
     fun manifest() = PluginManifest(
         id = PLUGIN_ID,
@@ -55,7 +56,7 @@ object AndroidAccessibilityAutomationPlugin {
             PluginActionSpec("press_back", PluginCapability.ACCESSIBILITY_AUTOMATION)
         ),
         maxCallsPerMinute = 12,
-        maxExecutionMillis = 4_500L
+        maxExecutionMillis = PLUGIN_EXECUTION_TIMEOUT_MS
     )
 
     fun handlers(): List<PluginActionHandler> = listOf(
@@ -98,7 +99,22 @@ object AndroidAccessibilityAutomationPlugin {
 
         override fun execute(arguments: Map<String, PluginValue>): PluginActionOutput {
             val message = operation(arguments)
-            return PluginActionOutput(message.startsWith("OK:"), message.removePrefix("OK:").removePrefix("ERROR:").trim())
+            return when {
+                message.startsWith("OBSERVED:") -> PluginActionOutput(
+                    success = false,
+                    message = message.removePrefix("OBSERVED:").trim(),
+                    status = PluginExecutionStatus.ACTION_OBSERVED
+                )
+                message.startsWith("UNVERIFIED:") -> PluginActionOutput(
+                    success = false,
+                    message = message.removePrefix("UNVERIFIED:").trim(),
+                    status = PluginExecutionStatus.ACTION_UNVERIFIED
+                )
+                else -> PluginActionOutput(
+                    success = message.startsWith("OK:"),
+                    message = message.removePrefix("OK:").removePrefix("ERROR:").trim()
+                )
+            }
         }
     }
 }

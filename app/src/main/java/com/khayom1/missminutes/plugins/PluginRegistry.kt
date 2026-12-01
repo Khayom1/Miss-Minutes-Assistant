@@ -331,21 +331,47 @@ class PluginRegistry(
                     PluginExecutionStatus.OUTPUT_REJECTED
                 )
             } else {
-                record(PluginAuditEntry(now, manifest.id, action.id, if (output.success) "success" else "failed"))
+                val resultStatus = output.status?.takeIf { it != PluginExecutionStatus.SUCCEEDED }
+                    ?: if (output.success) PluginExecutionStatus.SUCCEEDED else PluginExecutionStatus.FAILED
+                val completedSuccessfully = output.success && resultStatus == PluginExecutionStatus.SUCCEEDED
+                record(
+                    PluginAuditEntry(
+                        now,
+                        manifest.id,
+                        action.id,
+                        if (completedSuccessfully) "success" else resultStatus.name.lowercase()
+                    )
+                )
                 PluginExecutionResult(
-                    output.success,
+                    completedSuccessfully,
                     output.message,
                     action.capability,
-                    if (output.success) PluginExecutionStatus.SUCCEEDED else PluginExecutionStatus.FAILED
+                    resultStatus
                 )
             }
         } catch (_: TimeoutException) {
             cancelTask(task)
-            record(PluginAuditEntry(now, manifest.id, action.id, "timeout"))
-            PluginExecutionResult(
-                false, "Plugin exceeded its execution budget.", action.capability,
+            val unverifiedGuiAction = action.capability == PluginCapability.ACCESSIBILITY_AUTOMATION &&
+                handler.sideEffect
+            val timeoutStatus = if (unverifiedGuiAction) {
+                PluginExecutionStatus.ACTION_UNVERIFIED
+            } else {
                 PluginExecutionStatus.TIMED_OUT
+            }
+            val timeoutMessage = if (unverifiedGuiAction) {
+                "Accessibility action exceeded its execution budget; it may have been dispatched, so its outcome is unverified. Inspect the screen before retrying."
+            } else {
+                "Plugin exceeded its execution budget."
+            }
+            record(
+                PluginAuditEntry(
+                    now,
+                    manifest.id,
+                    action.id,
+                    if (unverifiedGuiAction) "action_unverified_timeout" else "timeout"
+                )
             )
+            PluginExecutionResult(false, timeoutMessage, action.capability, timeoutStatus)
         } catch (_: CancellationException) {
             record(PluginAuditEntry(now, manifest.id, action.id, "cancelled"))
             PluginExecutionResult(

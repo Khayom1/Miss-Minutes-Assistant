@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="Miss Minutes original animated energy mark">
+  <defs>
+    <radialGradient id="field" cx="50%" cy="48%" r="62%">
+      <stop offset="0" stop-color="#34383d" stop-opacity=".92"/>
+      <stop offset=".58" stop-color="#15181c" stop-opacity=".72"/>
+      <stop offset="1" stop-color="#080a0d" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="silk" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset=".32" stop-color="#bfc7ce"/>
+      <stop offset=".68" stop-color="#f5f7f8"/>
+      <stop offset="1" stop-color="#737e88"/>
+    </linearGradient>
+    <linearGradient id="edge" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#69747e" stop-opacity=".12"/>
+      <stop offset=".5" stop-color="#ffffff" stop-opacity=".92"/>
+      <stop offset="1" stop-color="#aeb8c0" stop-opacity=".16"/>
+    </linearGradient>
+    <radialGradient id="core" cx="50%" cy="45%" r="58%">
+      <stop offset="0" stop-color="#050608"/>
+      <stop offset=".72" stop-color="#101317"/>
+      <stop offset="1" stop-color="#3c444b"/>
+    </radialGradient>
+    <filter id="glow" x="-80%" y="-80%" width="260%" height="260%">
+      <feGaussianBlur stdDeviation="4"/>
+    </filter>
+    <filter id="soft" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="1.15"/>
+    </filter>
+    <style>
+      .spin { transform-box:fill-box; transform-origin:center; animation:spin 22s linear infinite; }
+      .counter { transform-box:fill-box; transform-origin:center; animation:spin 29s linear infinite reverse; }
+      .breathe { transform-box:fill-box; transform-origin:center; animation:breathe 5.4s ease-in-out infinite; }
+      .flow { stroke-dasharray:2 7 24 11 4 13; animation:flow 12s linear infinite; }
+      .ribbon { fill:none; stroke-linecap:round; stroke-linejoin:round; }
+      .spark { transform-box:fill-box; transform-origin:center; animation:spark 3.6s ease-in-out infinite; }
+      @keyframes spin { to { transform:rotate(360deg); } }
+      @keyframes breathe { 0%,100% { transform:scale(.96); opacity:.82; } 50% { transform:scale(1.035); opacity:1; } }
+      @keyframes flow { to { stroke-dashoffset:-220; } }
+      @keyframes spark { 0%,100% { opacity:.22; transform:scale(.7); } 50% { opacity:1; transform:scale(1.25); } }
+      @media (prefers-reduced-motion:reduce) {
+        .spin,.counter,.breathe,.flow,.spark { animation:none !important; }
+      }
+    </style>
+  </defs>
+
+  <circle cx="128" cy="128" r="122" fill="url(#field)"/>
+  <g class="spin" opacity=".88">
+    <path class="ribbon flow" d="M23 132 C36 76 72 31 119 26 C167 20 217 52 231 97 C248 151 211 205 166 222 C119 240 61 216 34 174 C17 147 17 111 37 79" stroke="url(#silk)" stroke-width="3.4"/>
+    <path class="ribbon" d="M16 145 C47 188 76 203 108 205 C153 208 198 180 226 133 C244 103 229 64 204 44" stroke="url(#edge)" stroke-width="1.8"/>
+    <path class="ribbon flow" d="M51 35 C91 8 149 15 187 43 C224 70 241 119 219 159 C197 200 152 226 111 218" stroke="#f6f8fa" stroke-opacity=".72" stroke-width="1.35"/>
+  </g>
+
+  <g class="counter" opacity=".82">
+    <path class="ribbon flow" d="M31 91 C60 39 106 18 148 34 C190 50 218 89 211 130 C204 176 170 209 128 219 C83 230 39 201 27 160" stroke="url(#silk)" stroke-width="2.25"/>
+    <path class="ribbon" d="M42 207 C10 166 17 104 55 61 C88 24 142 16 181 39 C212 57 231 87 237 117" stroke="#dce2e7" stroke-opacity=".58" stroke-width="1.1"/>
+    <path class="ribbon flow" d="M10 119 C47 110 53 63 89 43 C119 27 155 31 183 53" stroke="#ffffff" stroke-opacity=".7" stroke-width="1.5"/>
+  </g>
+
+  <g class="breathe">
+    <path d="M128 53 C147 73 176 81 184 111 C193 143 164 176 128 199 C92 176 63 143 72 111 C80 81 109 73 128 53Z" fill="#dfe5e9" opacity=".15" filter="url(#glow)"/>
+    <path d="M128 66 C145 85 165 91 171 115 C178 141 154 164 128 183 C102 164 78 141 85 115 C91 91 111 85 128 66Z" fill="url(#core)" stroke="#dce3e8" stroke-opacity=".78" stroke-width="1.5"/>
+    <path d="M128 78 C139 95 153 101 157 119 C162 136 146 153 128 168 C110 153 94 136 99 119 C103 101 117 95 128 78Z" fill="none" stroke="url(#silk)" stroke-width="2.4" stroke-linecap="round"/>
+    <path d="M128 91 C137 105 144 112 145 125 C146 137 137 146 128 153 C119 146 110 137 111 125 C112 112 119 105 128 91Z" fill="none" stroke="#ffffff" stroke-opacity=".62" stroke-width="1.25"/>
+    <path d="M128 99 C119 112 119 137 128 151 C137 137 137 112 128 99Z" fill="#f5f7f8" opacity=".08"/>
+  </g>
+
+  <g fill="#f7f9fa">
+    <circle class="spark" cx="48" cy="75" r="2.2"/>
+    <circle class="spark" cx="205" cy="66" r="1.7" style="animation-delay:-1.1s"/>
+    <circle class="spark" cx="218" cy="174" r="2" style="animation-delay:-2.2s"/>
+    <circle class="spark" cx="58" cy="190" r="1.5" style="animation-delay:-.7s"/>
+    <circle cx="128" cy="26" r="1.5" opacity=".8"/>
+    <circle cx="231" cy="127" r="1.2" opacity=".7"/>
+    <circle cx="25" cy="139" r="1.4" opacity=".7"/>
+  </g>
+</svg>
