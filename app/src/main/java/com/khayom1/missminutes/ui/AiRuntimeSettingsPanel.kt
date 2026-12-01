@@ -418,28 +418,25 @@ internal fun AiRuntimeSettingsPanel(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
                 )
 
-                val starterModel = modelManager.installedModel()
-                val importedModel = modelManager.importedModel()
-                if (starterModel != null && importedModel != null) {
+                val availableModels = modelManager.availableModels()
+                if (availableModels.isNotEmpty()) {
                     Text(
-                        tr("Модели истифодашаванда", "Выбранная модель", "Choose active model"),
+                        tr("Моделҳои насбшуда", "Установленные модели", "Installed models"),
                         style = MaterialTheme.typography.titleSmall
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = activeModel?.absolutePath == starterModel.absolutePath,
-                            onClick = {
-                                if (modelManager.selectStarterModel()) refreshing++
-                            },
-                            label = { Text("Qwen3 0.6B") }
-                        )
-                        FilterChip(
-                            selected = activeModel?.absolutePath == importedModel.absolutePath,
-                            onClick = {
-                                if (modelManager.selectImportedModel()) refreshing++
-                            },
-                            label = { Text(tr("Модели воридшуда", "Импортированная", "Imported model")) }
-                        )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        availableModels.forEach { model ->
+                            FilterChip(
+                                selected = activeModel?.canonicalPath == model.canonicalPath,
+                                onClick = {
+                                    if (modelManager.selectModel(model)) refreshing++
+                                },
+                                label = { Text(model.name.take(32)) }
+                            )
+                        }
                     }
                 }
 
@@ -490,18 +487,21 @@ internal fun AiRuntimeSettingsPanel(
                 if (modelReady) {
                     TextButton(
                         onClick = {
-                            runCatching { modelManager.removeModel() }
+                            runCatching {
+                                val selected = activeModel ?: throw IllegalStateException("No local model is selected.")
+                                modelManager.removeModel(selected)
+                            }
                                 .onSuccess {
-                                    modelReady = false
+                                    modelReady = modelManager.activeModel() != null
                                     refreshing++
-                                    if (config.mode == AiRuntimeMode.LOCAL) config = config.copy(mode = AiRuntimeMode.API)
+                                    if (config.mode == AiRuntimeMode.LOCAL && !modelReady) config = config.copy(mode = AiRuntimeMode.API)
                                     modelMessage = tr("Модели маҳаллӣ нест карда шуд.", "Локальная модель удалена.", "Local model removed.")
                                 }
                                 .onFailure { modelMessage = it.message }
                         },
                         enabled = !downloading && !isBusy
                     ) {
-                        Text(tr("Нест кардани модели маҳаллӣ", "Удалить локальную модель", "Remove local model"))
+                        Text(tr("Нест кардани модели интихобшуда", "Удалить выбранную модель", "Remove selected model"))
                     }
                 }
                 Text(
