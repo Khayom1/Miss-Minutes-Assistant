@@ -9,6 +9,8 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 data class AiModelSettings(
     val providerId: String,
@@ -152,7 +154,7 @@ class AiModelCenterProvider(
     private val localProvider: AiProvider
 ) : AiProvider {
     override suspend fun complete(request: AiRequest): AiCompletion {
-        val selected = settings.load()
+        val selected = withContext(Dispatchers.IO) { settings.load() }
         val routedRequest = request.copy(maxOutputTokens = minOf(request.maxOutputTokens, selected.maxOutputTokens))
         return when (selected.providerId) {
             "deepseek" -> DirectDeepSeekProvider(
