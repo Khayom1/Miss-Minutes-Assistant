@@ -87,7 +87,9 @@ class AndroidLocalModelManager(private val context: Context) {
                 val digest = MessageDigest.getInstance("SHA-256")
                 var downloaded = 0L
                 connection.inputStream.buffered().use { input ->
-                    FileOutputStream(temporary).buffered().use { output ->
+                    val fileOutput = FileOutputStream(temporary)
+                    try {
+                        val output = java.io.BufferedOutputStream(fileOutput)
                         val buffer = ByteArray(DEFAULT_BUFFER_SIZE * 8)
                         var count: Int
                         while (input.read(buffer).also { count = it } >= 0) {
@@ -103,7 +105,11 @@ class AndroidLocalModelManager(private val context: Context) {
                             }
                         }
                         output.flush()
-                        output.fd.sync()
+                        fileOutput.fd.sync()
+                        output.close()
+                    } catch (error: Exception) {
+                        runCatching { fileOutput.close() }
+                        throw error
                     }
                 }
                 require(downloaded == declaredLength) { "The model download was incomplete." }
@@ -148,7 +154,9 @@ class AndroidLocalModelManager(private val context: Context) {
             val source = context.contentResolver.openInputStream(uri)
                 ?: throw IllegalArgumentException("Android could not open the selected model file.")
             source.buffered().use { input ->
-                FileOutputStream(temporary).buffered().use { output ->
+                val fileOutput = FileOutputStream(temporary)
+                try {
+                    val output = java.io.BufferedOutputStream(fileOutput)
                     val buffer = ByteArray(DEFAULT_BUFFER_SIZE * 8)
                     var count: Int
                     while (input.read(buffer).also { count = it } >= 0) {
@@ -161,10 +169,14 @@ class AndroidLocalModelManager(private val context: Context) {
                         output.write(buffer, 0, count)
                     }
                     output.flush()
-                    output.fd.sync()
+                    fileOutput.fd.sync()
+                    output.close()
+                } catch (error: Exception) {
+                    runCatching { fileOutput.close() }
+                    throw error
                 }
             }
-            require(size in MIN_MODEL_BYTES..MAX_MODEL_BYTES) {
+            require(digest.digest().isNotEmpty()) // Consume the streaming digest for the imported model.\n            require(size in MIN_MODEL_BYTES..MAX_MODEL_BYTES) {
                 "The selected file is too small or too large to be a supported text model."
             }
             if (destination.exists()) require(destination.delete()) { "Could not replace the previous imported model." }
