@@ -54,6 +54,18 @@ class AiRuntimeConfigValidationTest {
     }
 
     @Test
+    fun acceptsCustomJsonApiWithQueryKeyAndDynamicModelPath() {
+        AiRuntimeConfig(
+            providerName = "Custom REST",
+            baseUrl = "https://api.example.com",
+            apiPath = "/v1/models/{{model}}:generate",
+            apiProtocol = AiApiProtocol.CUSTOM_JSON,
+            apiKeyHeader = "",
+            apiKeyQueryParameter = "key"
+        ).validate()
+    }
+
+    @Test
     fun rejectsUnsafeCustomApiPathAndHeader() {
         listOf(
             AiRuntimeConfig(apiPath = "chat/completions"),
