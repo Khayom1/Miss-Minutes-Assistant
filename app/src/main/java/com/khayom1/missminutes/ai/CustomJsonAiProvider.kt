@@ -112,7 +112,7 @@ class CustomJsonAiProvider(
             extras.forEach { (name, value) ->
                 require(name.matches(Regex("^[A-Za-z0-9-]{1,64}$")))
                 require(value is JsonPrimitive && value.isString)
-                require(value.content.length <= 2_048 && !value.content.contains("\\r") && !value.content.contains("\\n"))
+                require(value.content.length <= 2_048 && !value.content.contains("\r") && !value.content.contains("\n"))
                 headers[name] = value.content
             }
         } catch (error: Exception) {
