@@ -351,7 +351,6 @@ internal fun AiModelCenterPanel(
                 ) { Text(tr("Санҷиши пайвастшавӣ", "Проверить подключение", "Test connection")) }
             }
             if (testing) Text(tr("Пайвастшавӣ санҷида мешавад…", "Проверяем подключение…", "Testing connection…"), style = MaterialTheme.typography.bodySmall)
-            }
             if (status != null) Text(status!!, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
             if (busy) Text(tr("Лутфан интизор шавед…", "Пожалуйста, подождите…", "Please wait…"), style = MaterialTheme.typography.bodySmall)
         }
