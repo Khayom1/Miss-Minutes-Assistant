@@ -35,17 +35,28 @@ class AndroidLocalModelManager(private val context: Context) {
 
     fun importedModel(): File? = importedModelFile.takeIf { it.isFile && it.length() > MIN_MODEL_BYTES }
 
-    fun availableModels(): List<File> = listOfNotNull(installedModel(), importedModel())
+    /** All imported compatible models are retained independently in app-private storage. */
+    fun importedModels(): List<File> = modelsDirectory.listFiles()
+        .orEmpty()
+        .filter { it.isFile && it.extension.equals("litertlm", ignoreCase = true) &&
+            it.name != STARTER_FILE_NAME && it.length() > MIN_MODEL_BYTES }
+        .sortedBy { it.name.lowercase() }
 
-    fun selectStarterModel(): Boolean {
-        if (installedModel() == null) return false
-        return preferences.edit().putString(KEY_ACTIVE_MODEL, MODEL_STARTER).commit()
+    fun availableModels(): List<File> = listOfNotNull(installedModel()) + importedModels()
+
+    fun selectModel(file: File): Boolean {
+        val candidate = availableModels().firstOrNull {
+            it.canonicalFile == file.canonicalFile
+        } ?: return false
+        return preferences.edit()
+            .putString(KEY_ACTIVE_MODEL_FILE, candidate.name)
+            .remove(KEY_ACTIVE_MODEL)
+            .commit()
     }
 
-    fun selectImportedModel(): Boolean {
-        if (importedModel() == null) return false
-        return preferences.edit().putString(KEY_ACTIVE_MODEL, MODEL_IMPORTED).commit()
-    }
+    fun selectStarterModel(): Boolean = installedModel()?.let(::selectModel) ?: false
+
+    fun selectImportedModel(): Boolean = importedModel()?.let(::selectModel) ?: false
 
     fun assessDevice(): LocalModelDeviceAssessment {
         val memory = android.app.ActivityManager.MemoryInfo()
@@ -162,8 +173,17 @@ class AndroidLocalModelManager(private val context: Context) {
         if (!modelsDirectory.exists() && !modelsDirectory.mkdirs()) {
             throw IllegalStateException("Could not create the private AI model directory.")
         }
-        val destination = importedModelFile
-        val temporary = File(modelsDirectory, "$IMPORTED_FILE_NAME.part")
+        val safeName = displayName
+            .replace(Regex("[^A-Za-z0-9._-]"), "_")
+            .trim('.', '_')
+            .take(80)
+            .ifBlank { "imported-model.litertlm" }
+            .let { if (it.endsWith(".litertlm", ignoreCase = true)) it else "$it.litertlm" }
+        val destinationName = if (File(modelsDirectory, safeName).exists()) {
+            "${safeName.removeSuffix(".litertlm")}-${java.util.UUID.randomUUID().toString().take(8)}.litertlm"
+        } else safeName
+        val destination = File(modelsDirectory, destinationName)
+        val temporary = File(modelsDirectory, "$destinationName.part")
         val free = StatFs(context.filesDir.absolutePath).availableBytes
         require(free >= REQUIRED_FREE_STORAGE) { "Not enough free storage to import a local model." }
         try {
@@ -195,9 +215,8 @@ class AndroidLocalModelManager(private val context: Context) {
             require(size in MIN_MODEL_BYTES..MAX_MODEL_BYTES) {
                 "The selected file is too small or too large to be a supported text model."
             }
-            if (destination.exists()) require(destination.delete()) { "Could not replace the previous imported model." }
             check(temporary.renameTo(destination)) { "Could not finish importing the model." }
-            check(selectImportedModel()) { "The imported model was saved but could not be selected." }
+            check(selectModel(destination)) { "The imported model was saved but could not be selected." }
             destination
         } catch (error: Exception) {
             temporary.delete()
@@ -205,19 +224,37 @@ class AndroidLocalModelManager(private val context: Context) {
         }
     }
 
+    fun removeModel(file: File) {
+        val candidate = availableModels().firstOrNull { it.canonicalFile == file.canonicalFile }
+            ?: throw IllegalArgumentException("The selected model is not managed by Miss Minutes.")
+        check(candidate.delete()) { "Could not remove the selected local model." }
+        if (preferences.getString(KEY_ACTIVE_MODEL_FILE, null) == candidate.name) {
+            check(preferences.edit().remove(KEY_ACTIVE_MODEL_FILE).remove(KEY_ACTIVE_MODEL).commit()) {
+                "Could not clear the selected local model."
+            }
+        }
+    }
+
+    /** Removes all managed local models. */
     fun removeModel() {
-        listOf(modelFile, importedModelFile).filter { it.exists() }.forEach { file ->
+        availableModels().forEach { file ->
             check(file.delete()) { "Could not remove the local model." }
         }
-        check(preferences.edit().remove(KEY_ACTIVE_MODEL).commit()) {
+        check(preferences.edit().remove(KEY_ACTIVE_MODEL_FILE).remove(KEY_ACTIVE_MODEL).commit()) {
             "Could not clear the selected local model."
         }
     }
 
-    fun activeModel(): File? = when (preferences.getString(KEY_ACTIVE_MODEL, null)) {
-        MODEL_IMPORTED -> importedModel() ?: installedModel()
-        MODEL_STARTER -> installedModel() ?: importedModel()
-        else -> installedModel() ?: importedModel()
+    fun activeModel(): File? {
+        val selectedName = preferences.getString(KEY_ACTIVE_MODEL_FILE, null)
+        if (!selectedName.isNullOrBlank()) {
+            availableModels().firstOrNull { it.name == selectedName }?.let { return it }
+        }
+        return when (preferences.getString(KEY_ACTIVE_MODEL, null)) {
+            MODEL_IMPORTED -> importedModel() ?: installedModel()
+            MODEL_STARTER -> installedModel() ?: importedModels().firstOrNull()
+            else -> installedModel() ?: importedModels().firstOrNull()
+        }
     }
 
     companion object {
@@ -226,6 +263,7 @@ class AndroidLocalModelManager(private val context: Context) {
         private const val IMPORTED_FILE_NAME = "imported-model.litertlm"
         private const val PREFERENCES = "miss_minutes_local_models"
         private const val KEY_ACTIVE_MODEL = "active_model"
+        private const val KEY_ACTIVE_MODEL_FILE = "active_model_file"
         private const val MODEL_STARTER = "starter"
         private const val MODEL_IMPORTED = "imported"
         private const val STARTER_DOWNLOAD_URL =
