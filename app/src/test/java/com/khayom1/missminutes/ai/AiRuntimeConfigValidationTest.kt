@@ -58,7 +58,7 @@ class AiRuntimeConfigValidationTest {
         listOf(
             AiRuntimeConfig(apiPath = "chat/completions"),
             AiRuntimeConfig(apiPath = "/v1/../admin"),
-            AiRuntimeConfig(apiKeyHeader = "X-API-Key\\r\\nInjected")
+            AiRuntimeConfig(apiKeyHeader = "X-API-Key\r\nInjected")
         ).forEach { config ->
             assertFalse(runCatching { config.validate() }.isSuccess)
         }
