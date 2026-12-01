@@ -280,7 +280,7 @@ class AndroidLocalModelManager(private val context: Context) {
                 setRequestProperty("User-Agent", "MissMinutes-Android")
                 connect()
             }
-            require(connection.responseCode in 200..299) {
+            require(connection.responseCode == HttpURLConnection.HTTP_OK) {
                 "Model download failed (HTTP ${connection.responseCode})."
             }
             val finalUri = connection.url.toURI()

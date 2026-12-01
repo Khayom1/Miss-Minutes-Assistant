@@ -91,8 +91,6 @@ class LiteRtLocalAiProvider(
                 )
             } catch (error: OutOfMemoryError) {
                 throw AiProviderException.DeviceIncompatibleModel()
-            } catch (error: OutOfMemoryError) {
-                throw AiProviderException.DeviceIncompatibleModel()
             } finally {
                 conversation.close()
             }
