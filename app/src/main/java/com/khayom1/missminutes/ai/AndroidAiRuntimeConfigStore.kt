@@ -2,6 +2,9 @@ package com.khayom1.missminutes.ai
 
 import android.content.Context
 import java.net.URI
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 
 enum class AiRuntimeMode { API, LOCAL }
 enum class AiApiProtocol { OPENAI_CHAT, CUSTOM_JSON }
@@ -34,6 +37,7 @@ data class AiRuntimeConfig(
             require(providerName.isNotBlank() && providerName.length <= 80)
             require(model.isNotBlank() && model.length <= 200)
             require(apiPath.startsWith("/") && apiPath.length in 1..256 && !apiPath.contains(".."))
+            require(apiPath.none { it == '\r' || it == '\n' || it == '#' })
             require(apiKeyHeader.isNotBlank() || apiProtocol == AiApiProtocol.CUSTOM_JSON)
             require(apiKeyHeader.isBlank() || apiKeyHeader.matches(Regex("^[A-Za-z0-9-]{1,64}$")))
             require(apiKeyQueryParameter.isBlank() || apiKeyQueryParameter.matches(Regex("^[A-Za-z0-9_.-]{1,64}$")))
@@ -56,6 +60,43 @@ data class AiRuntimeConfig(
                 "Use HTTPS. HTTP is allowed only for a loopback AI server such as Ollama on this phone."
             }
             require(uri.port == -1 || uri.port in 1..65535)
+            if (apiProtocol == AiApiProtocol.CUSTOM_JSON) {
+                val headers = try {
+                    Json.parseToJsonElement(apiExtraHeadersJson).jsonObject
+                } catch (error: Exception) {
+                    throw IllegalArgumentException("Additional HTTP headers must be a valid JSON object.", error)
+                }
+                require(headers.all { (name, value) ->
+                    name.matches(Regex("^[A-Za-z0-9-]{1,64}$")) &&
+                        value is JsonPrimitive && value.isString &&
+                        value.content.length <= 2_048 &&
+                        !value.content.contains("\r") && !value.content.contains("\n")
+                }) { "Additional HTTP headers must contain safe string values." }
+
+                val sampleTokens = mapOf(
+                    "{{model}}" to JsonPrimitive("sample-model").toString(),
+                    "{{api_key}}" to JsonPrimitive("sample-api-key").toString(),
+                    "{{system_prompt}}" to JsonPrimitive("system").toString(),
+                    "{{user_prompt}}" to JsonPrimitive("user").toString(),
+                    "{{messages_json}}" to "[]",
+                    "{{anthropic_messages_json}}" to "[]",
+                    "{{gemini_contents_json}}" to "[]",
+                    "{{tools_json}}" to "[]",
+                    "{{anthropic_tools_json}}" to "[]",
+                    "{{gemini_tools_json}}" to "[]",
+                    "{{max_tokens}}" to "256"
+                )
+                var sampleBody = customRequestTemplate
+                sampleTokens.forEach { (token, value) -> sampleBody = sampleBody.replace(token, value) }
+                require(!Regex("\\{\\{[a-zA-Z0-9_]+}}").containsMatchIn(sampleBody)) {
+                    "The custom request template contains an unknown token."
+                }
+                try {
+                    Json.parseToJsonElement(sampleBody).jsonObject
+                } catch (error: Exception) {
+                    throw IllegalArgumentException("The custom request template must produce a valid JSON object. Template tokens must not be wrapped in extra quotes.", error)
+                }
+            }
         }
         require(localMaxOutputTokens in 64..768)
         require(localTemperature in 0.0..2.0)
