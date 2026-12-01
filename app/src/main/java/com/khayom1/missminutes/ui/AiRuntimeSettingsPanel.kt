@@ -416,6 +416,31 @@ internal fun AiRuntimeSettingsPanel(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
                 )
 
+                val starterModel = modelManager.installedModel()
+                val importedModel = modelManager.importedModel()
+                if (starterModel != null && importedModel != null) {
+                    Text(
+                        tr("Модели истифодашаванда", "Выбранная модель", "Choose active model"),
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = activeModel?.absolutePath == starterModel.absolutePath,
+                            onClick = {
+                                if (modelManager.selectStarterModel()) refreshing++
+                            },
+                            label = { Text("Qwen3 0.6B") }
+                        )
+                        FilterChip(
+                            selected = activeModel?.absolutePath == importedModel.absolutePath,
+                            onClick = {
+                                if (modelManager.selectImportedModel()) refreshing++
+                            },
+                            label = { Text(tr("Модели воридшуда", "Импортированная", "Imported model")) }
+                        )
+                    }
+                }
+
                 if (downloading) {
                     CircularProgressIndicator(progress = { downloadPercent / 100f })
                     Text(
