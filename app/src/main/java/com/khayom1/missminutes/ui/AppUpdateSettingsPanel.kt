@@ -36,6 +36,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.khayom1.missminutes.BuildConfig
+import com.khayom1.missminutes.update.UpdateCheckResult
+import com.khayom1.missminutes.update.UpdateInstallPermissionRequired
+import com.khayom1.missminutes.update.UpdateInstaller
+import com.khayom1.missminutes.update.UpdateRepository
+import com.khayom1.missminutes.update.UpdateStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
