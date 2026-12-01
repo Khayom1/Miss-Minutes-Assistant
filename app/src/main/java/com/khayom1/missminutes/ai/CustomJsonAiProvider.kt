@@ -178,7 +178,7 @@ class CustomJsonAiProvider(
         )
         var body = config.customRequestTemplate
         replacements.forEach { (token, value) -> body = body.replace(token, value) }
-        if (Regex("\\{\\{[a-zA-Z0-9_]+}}").containsMatchIn(body)) {
+        if (Regex("\\{\\{[a-zA-Z0-9_]+\\}\\}").containsMatchIn(body)) {
             throw AiProviderException.InvalidConfiguration("The custom JSON template contains an unknown template token.")
         }
         try {

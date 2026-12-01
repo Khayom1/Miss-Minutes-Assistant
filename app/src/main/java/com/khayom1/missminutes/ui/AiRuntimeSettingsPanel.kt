@@ -449,7 +449,7 @@ internal fun AiRuntimeSettingsPanel(
                     }
                     if (apiKeyConfigured) {
                         TextButton(onClick = { onClearApiKey(config.providerName) }, enabled = !isBusy && config.providerName.isNotBlank()) {
-                            Text(tr("Пок кардан", "Удалить", "Remove"))
+                            Text(tr("Нест кардани калиди API", "Удалить API-ключ", "Remove API key"))
                         }
                     }
                 }
@@ -824,9 +824,9 @@ internal fun AiRuntimeSettingsPanel(
                 }
                 Text(
                     tr(
-                        "Офлайн: .litertlm бо LiteRT-LM ва .gguf бо llama.cpp кор мекунад. Моделҳои вазнин ё номувофиқ интихоб намешаванд. Идоракунии барномаҳо ва плагинҳо ҳоло ба API ниёз доранд.",
-                        "Офлайн: .litertlm работает через LiteRT-LM, а .gguf — через llama.cpp. Слишком тяжёлые или несовместимые модели не выбираются. Управление приложениями и плагины пока требуют API.",
-                        "Offline: .litertlm runs through LiteRT-LM and .gguf through llama.cpp. Models too heavy or incompatible with this device are not selectable. Device control and plugins still require an API provider."
+                        "Офлайн: .litertlm бо LiteRT-LM ва .gguf бо llama.cpp кор мекунанд. Ҳамаи файлҳои дастгиришавандаи насбшуда интихоб мешаванд; мувофиқати RAM тахминӣ аст ва муҳаррик ҳангоми боркунӣ формат ва меъмориро месанҷад. Барои кӯшиши модели дорои хатари баланд гузариши болоиро фаъол кунед. Идоракунии барномаҳо ва плагинҳо ҳоло ба API ниёз доранд.",
+                        "Офлайн: .litertlm работает через LiteRT-LM, а .gguf — через llama.cpp. Все установленные файлы поддерживаемых форматов можно выбрать; оценка совместимости по ОЗУ приблизительная, а движок проверяет формат и архитектуру при загрузке. Для попытки запуска модели с высоким риском включите переключатель выше. Управление приложениями и плагины пока требуют API.",
+                        "Offline: .litertlm runs through LiteRT-LM and .gguf through llama.cpp. Any installed model with a supported file format can be selected. RAM fit is an estimate; the runtime validates model format and architecture when loading. Enable the override above to attempt a high-risk model. Device control and plugins still require an API provider."
                     ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
