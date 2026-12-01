@@ -2201,6 +2201,7 @@ fun MissMinutesApp(
                                 onClearApiKey = clearApiKey,
                                 aiModelSettingsStore = aiModelSettingsStore,
                                 localModelStore = localModelStore,
+                                aiProvider = aiProvider,
                                 validateLocalModel = validateLocalModel,
                                 wakeEnabled = wakeEnabled,
                                 wakeMessage = wakeMessage,
@@ -3061,6 +3062,7 @@ private fun SettingsScreen(
     onClearApiKey: () -> Unit,
     aiModelSettingsStore: AiModelSettingsStore,
     localModelStore: LocalModelStore,
+    aiProvider: AiProvider,
     validateLocalModel: suspend (String) -> Unit,
     wakeEnabled: Boolean,
     wakeMessage: String?,
@@ -3267,6 +3269,7 @@ private fun SettingsScreen(
             language = language,
             settingsStore = aiModelSettingsStore,
             localModelStore = localModelStore,
+            aiProvider = aiProvider,
             validateLocalModel = validateLocalModel
         )
         SettingsSectionHeader(if (language == AppLanguage.Tajik) "Идоракунии ёвар" else if (language == AppLanguage.Russian) "Управление помощником" else "Assistant controls", sectionDescriptions[2], Modifier.testTag("settings_section_assistant"))
