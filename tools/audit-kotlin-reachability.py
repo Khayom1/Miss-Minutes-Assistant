@@ -78,49 +78,78 @@ def main():
     for item in declarations:
         grouped[item["name"]].append(item)
 
-    for name, items in grouped.items():
-        token = re.compile(r"(?<![A-Za-z0-9_])" + re.escape(name) + r"(?![A-Za-z0-9_])")
-        hits, occurrences = [], 0
-        production_occurrences, test_occurrences, other_occurrences = 0, 0, 0
-        production_locations, test_locations, other_locations = [], [], []
-        for source_path, source_text in searchable.items():
-            for number, line in enumerate(source_text.splitlines(), 1):
-                if source_path.endswith(".kt") and number in declaration_lines.get((source_path, name), set()):
-                    continue
-                count = len(token.findall(line))
-                if not count:
-                    continue
-                occurrences += count
-                source_set = ("production" if "/src/main/" in source_path else
-                              "test" if "/src/test/" in source_path or "/src/androidTest/" in source_path
-                              else "other")
-                location = {"path": source_path, "line": number, "text": line.strip()[:220]}
+    # Scan identifiers once across the tracked source tree. The previous
+    # implementation rescanned every source line once per declaration name,
+    # which made this audit quadratic on larger repositories.
+    identifier = re.compile(r"(?<![A-Za-z0-9_])[A-Za-z_][A-Za-z0-9_]*(?![A-Za-z0-9_])")
+    reference_stats = {
+        name: {
+            "occurrences": 0,
+            "production_occurrences": 0,
+            "test_occurrences": 0,
+            "other_occurrences": 0,
+            "hits": [],
+            "production_locations": [],
+            "test_locations": [],
+            "other_locations": [],
+        }
+        for name in grouped
+    }
+
+    for source_path, source_text in searchable.items():
+        source_set = ("production" if "/src/main/" in source_path else
+                      "test" if "/src/test/" in source_path or "/src/androidTest/" in source_path
+                      else "other")
+        for number, line in enumerate(source_text.splitlines(), 1):
+            line_counts = defaultdict(int)
+            for match in identifier.finditer(line):
+                name = match.group(0)
+                if name in reference_stats and not (
+                    source_path.endswith(".kt") and
+                    number in declaration_lines.get((source_path, name), set())
+                ):
+                    line_counts[name] += 1
+
+            if not line_counts:
+                continue
+
+            location = {"path": source_path, "line": number, "text": line.strip()[:220]}
+            for name, count in line_counts.items():
+                stats = reference_stats[name]
+                stats["occurrences"] += count
                 if source_set == "production":
-                    production_occurrences += count
-                    if len(production_locations) < 40: production_locations.append(location)
+                    stats["production_occurrences"] += count
+                    if len(stats["production_locations"]) < 40:
+                        stats["production_locations"].append(location)
                 elif source_set == "test":
-                    test_occurrences += count
-                    if len(test_locations) < 40: test_locations.append(location)
+                    stats["test_occurrences"] += count
+                    if len(stats["test_locations"]) < 40:
+                        stats["test_locations"].append(location)
                 else:
-                    other_occurrences += count
-                    if len(other_locations) < 40: other_locations.append(location)
-                if len(hits) < 40: hits.append(location)
+                    stats["other_occurrences"] += count
+                    if len(stats["other_locations"]) < 40:
+                        stats["other_locations"].append(location)
+                if len(stats["hits"]) < 40:
+                    stats["hits"].append(location)
+
+    for name, items in grouped.items():
+        stats = reference_stats[name]
         for item in items:
-            item["reference_occurrences_outside_declaration_lines"] = occurrences
-            item["production_reference_occurrences"] = production_occurrences
-            item["test_reference_occurrences"] = test_occurrences
-            item["other_reference_occurrences"] = other_occurrences
-            item["reference_locations"] = hits
-            item["production_reference_locations"] = production_locations
-            item["test_reference_locations"] = test_locations
-            item["other_reference_locations"] = other_locations
+            item["reference_occurrences_outside_declaration_lines"] = stats["occurrences"]
+            item["production_reference_occurrences"] = stats["production_occurrences"]
+            item["test_reference_occurrences"] = stats["test_occurrences"]
+            item["other_reference_occurrences"] = stats["other_occurrences"]
+            item["reference_locations"] = stats["hits"]
+            item["production_reference_locations"] = stats["production_locations"]
+            item["test_reference_locations"] = stats["test_locations"]
+            item["other_reference_locations"] = stats["other_locations"]
             source_lines = texts.get(item["path"], "").splitlines()
             context = "\n".join(source_lines[max(0, item["line"]-4):item["line"]+2])
             framework = any(marker in context for marker in FRAMEWORK_MARKERS)
             android_base = any(re.search(r"(?::|extends\s+)\s*" + re.escape(base) + r"\b", context)
                                for base in ANDROID_BASES)
             item["triage"] = ("framework_or_annotation_entrypoint_review" if framework or android_base
-                              else "has_textual_reference" if occurrences
+                              else "has_textual_reference" if stats["occurrences"]
                               else "no_textual_reference_candidate")
             item["manual_review_required"] = True
 
