@@ -13,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Menu
@@ -1979,6 +1980,18 @@ fun MissMinutesApp(
                                 }
                                 Spacer(Modifier.height(8.dp))
                                 NavigationDrawerItem(
+                                    label = { Text(copy.chat) },
+                                    selected = screen == AppScreen.Chat,
+                                    onClick = {
+                                        selectedScreenName = AppScreen.Chat.name
+                                        scope.launch { drawerState.close() }
+                                    },
+                                    icon = {
+                                        Icon(Icons.Filled.ChatBubbleOutline, contentDescription = null)
+                                    },
+                                    modifier = Modifier.testTag("main_nav_chat")
+                                )
+                                NavigationDrawerItem(
                                     label = {
                                         Text(
                                             when (language) {
@@ -1996,7 +2009,7 @@ fun MissMinutesApp(
                                     icon = {
                                         Icon(Icons.Filled.Add, contentDescription = null)
                                     },
-                                    modifier = Modifier.testTag("main_nav_chat")
+                                    modifier = Modifier.testTag("drawer_new_chat")
                                 )
                                 NavigationDrawerItem(
                                     label = { Text(copy.history) },
