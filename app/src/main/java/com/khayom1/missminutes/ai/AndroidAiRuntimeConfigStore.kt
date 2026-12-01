@@ -27,6 +27,7 @@ data class AiRuntimeConfig(
     val customToolCallFormat: AiCustomToolCallFormat = AiCustomToolCallFormat.OPENAI,
     val apiProtocol: AiApiProtocol = AiApiProtocol.OPENAI_CHAT,
     val localBackend: AiLocalBackend = AiLocalBackend.CPU,
+    val allowRiskyLocalModels: Boolean = false,
     val localMaxOutputTokens: Int = 256,
     val localTemperature: Double = 0.7,
     val localTopK: Int = 32,
@@ -98,7 +99,7 @@ data class AiRuntimeConfig(
                 }
             }
         }
-        require(localMaxOutputTokens in 64..768)
+        require(localMaxOutputTokens in 1..16_384)
         require(localTemperature in 0.0..2.0)
         require(localTopK in 1..128)
         require(localTopP in 0.1..1.0)
@@ -148,6 +149,7 @@ class AndroidAiRuntimeConfigStore(context: Context) {
                 AiApiProtocol.valueOf(preferences.getString(KEY_API_PROTOCOL, AiApiProtocol.OPENAI_CHAT.name) ?: AiApiProtocol.OPENAI_CHAT.name)
             }.getOrDefault(AiApiProtocol.OPENAI_CHAT),
             localBackend = backend,
+            allowRiskyLocalModels = preferences.getBoolean(KEY_ALLOW_RISKY_LOCAL_MODELS, false),
             localMaxOutputTokens = preferences.getInt(KEY_LOCAL_MAX_OUTPUT, 256),
             localTemperature = preferences.getString(KEY_LOCAL_TEMPERATURE, "0.7")?.toDoubleOrNull() ?: 0.7,
             localTopK = preferences.getInt(KEY_LOCAL_TOP_K, 32),
@@ -174,6 +176,7 @@ class AndroidAiRuntimeConfigStore(context: Context) {
             .putString(KEY_CUSTOM_TOOL_CALL_FORMAT, config.customToolCallFormat.name)
             .putString(KEY_API_PROTOCOL, config.apiProtocol.name)
             .putString(KEY_LOCAL_BACKEND, config.localBackend.name)
+            .putBoolean(KEY_ALLOW_RISKY_LOCAL_MODELS, config.allowRiskyLocalModels)
             .putInt(KEY_LOCAL_MAX_OUTPUT, config.localMaxOutputTokens)
             .putString(KEY_LOCAL_TEMPERATURE, config.localTemperature.toString())
             .putInt(KEY_LOCAL_TOP_K, config.localTopK)
@@ -198,6 +201,7 @@ class AndroidAiRuntimeConfigStore(context: Context) {
         private const val KEY_CUSTOM_TOOL_CALL_FORMAT = "custom_tool_call_format"
         private const val KEY_API_PROTOCOL = "api_protocol"
         private const val KEY_LOCAL_BACKEND = "local_backend"
+        private const val KEY_ALLOW_RISKY_LOCAL_MODELS = "allow_risky_local_models"
         private const val KEY_LOCAL_MAX_OUTPUT = "local_max_output"
         private const val KEY_LOCAL_TEMPERATURE = "local_temperature"
         private const val KEY_LOCAL_TOP_K = "local_top_k"

@@ -5,15 +5,15 @@ Miss Minutes supports two on-device model formats:
 - LiteRT-LM files (.litertlm) run through Google's LiteRT-LM runtime.
 - GGUF files (.gguf) run through the Android JNI backend from the pinned upstream llama.cpp submodule.
 
-The model picker estimates required RAM from the file size, adds a reserved amount for Android and the inference context, and sorts models that fit the current device first. A model that does not pass the memory estimate remains visible below suitable models but cannot be selected. Before the first engine load, the app separately checks currently available RAM. The estimate is conservative, not a benchmark guarantee.
+The model picker estimates required RAM from the file size and sorts likely-compatible models first. Every valid imported model remains selectable. By default, the app blocks a load when currently available RAM is below its conservative estimate. Advanced users can explicitly enable the high-risk override; this bypasses the estimate, not the runtime's own validation, and Android may still terminate the app if the model exhausts memory. The estimate is not a benchmark guarantee.
 
 GGUF models run on CPU through the upstream Android backend in this integration. The CPU/GPU/Auto option applies only to LiteRT-LM models. A selected GGUF model does not silently switch to another model if it cannot load.
 
 ## Add your own model
 
-From AI Settings, import a model already stored on the phone, or paste a direct HTTPS download URL. The filename can be supplied explicitly when the URL does not end in a supported extension. An optional SHA-256 checksum is verified before the file is added. Downloads are bounded by the app's size and available-storage limits, redirects must remain HTTPS, and downloaded GGUF files are checked for the GGUF header before they appear in the model list.
+From AI Settings, import a model already stored on the phone, or paste a direct HTTPS download URL. The filename can be supplied explicitly when the URL does not end in a supported extension. An optional SHA-256 checksum is verified before the file is added. Downloads are bounded by the phone's currently available storage plus a safety reserve rather than an arbitrary fixed 32 GB ceiling. Redirects must remain HTTPS, and downloaded GGUF files are checked for the GGUF header before they appear in the model list.
 
-Only direct `.gguf` and `.litertlm` files are accepted. A repository page or a ZIP archive is not a model file; use the direct download link for the actual model weights.
+Only direct `.gguf` and `.litertlm` files are accepted by the installed runtimes. A repository page or a ZIP archive is not a model file; use the direct download link for the actual model weights. Other formats require an inference backend that can actually load them; renaming a file does not convert it.
 
 ## Third-party notices and model licenses
 

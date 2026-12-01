@@ -74,7 +74,7 @@ class LlamaCppLocalAiProvider(
 
             val response = StringBuilder()
             try {
-                engine.sendUserPrompt(prompt, request.maxOutputTokens.coerceIn(1, 768)).collect { token ->
+                engine.sendUserPrompt(prompt, request.maxOutputTokens.coerceIn(1, 16_384)).collect { token ->
                     response.append(token)
                     if (response.length > MAX_RESPONSE_CHARS) {
                         throw AiProviderException.InvalidResponse()

@@ -19,6 +19,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Switch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -482,6 +483,19 @@ internal fun AiRuntimeSettingsPanel(
                     tr("Танзимоти иҷрои модели маҳаллӣ", "Параметры локальной модели", "Local inference settings"),
                     style = MaterialTheme.typography.titleSmall
                 )
+                Text(
+                    tr(
+                        "Кӯшиши модели вазнинро иҷозат додан. Агар RAM нарасад, Android метавонад барномаро маҷбуран қатъ кунад.",
+                        "Разрешить запуск тяжёлой модели. При нехватке ОЗУ Android может принудительно закрыть приложение.",
+                        "Allow attempting a model above the RAM estimate. Android may terminate the app if memory is insufficient."
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Switch(
+                    checked = config.allowRiskyLocalModels,
+                    onCheckedChange = { config = config.copy(allowRiskyLocalModels = it) }
+                )
                 if (activeModelFormat == LocalModelFormat.GGUF) {
                     Text(
                         tr(
@@ -522,14 +536,14 @@ internal fun AiRuntimeSettingsPanel(
                 OutlinedTextField(
                     value = outputTokensText,
                     onValueChange = { value ->
-                        outputTokensText = value.filter(Char::isDigit).take(3)
-                        outputTokensText.toIntOrNull()?.takeIf { it in 64..768 }?.let {
+                        outputTokensText = value.filter(Char::isDigit).take(5)
+                        outputTokensText.toIntOrNull()?.takeIf { it in 1..16_384 }?.let {
                             config = config.copy(localMaxOutputTokens = it)
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    label = { Text(tr("Ҳадди токенҳои ҷавоб (64–768)", "Макс. токены ответа (64–768)", "Max output tokens (64–768)")) },
+                    label = { Text(tr("Ҳадди токенҳои ҷавоб (1–16384)", "Макс. токены ответа (1–16384)", "Max output tokens (1–16384)")) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
                 )
                 if (activeModelFormat != LocalModelFormat.GGUF) {
@@ -590,16 +604,16 @@ internal fun AiRuntimeSettingsPanel(
                                 onClick = {
                                     if (modelManager.selectModel(model)) refreshing++
                                 },
-                                enabled = modelManager.isRecommendedForDevice(model),
+                                enabled = true,
                                 label = { Text(if (modelManager.isRecommendedForDevice(model)) "✓ ${model.name.take(26)}" else "⚠ ${model.name.take(26)}") }
                             )
                         }
                     }
                     Text(
                         tr(
-                            "Моделҳо аз рӯи мувофиқат ба RAM-и телефон ҷобаҷо шудаанд: тавсияшаванда аввал, моделҳои вазнинтар баъд. Андозаи файл танҳо тахмин аст; мутобиқат ҳангоми боркунии муҳаррик санҷида мешавад.",
-                            "Модели отсортированы по предполагаемой совместимости с ОЗУ: рекомендуемые сначала, более тяжёлые ниже. Размер файла — лишь оценка; окончательная проверка выполняется движком.",
-                            "Models are sorted by estimated device fit: recommended models first, heavier models below. File size is only a heuristic; the runtime performs the final compatibility check."
+                            "Моделҳо аз рӯи мувофиқат ба RAM ҷобаҷо шудаанд. Ҳар моделро интихоб кардан мумкин аст; агар тахмини RAM номувофиқ бошад, барои кӯшиш гузариши болоиро фаъол кунед. Санҷиши ниҳоиро муҳаррик мекунад.",
+                            "Модели отсортированы по предполагаемой совместимости с ОЗУ. Выбрать можно любую модель; для попытки запуска модели с высоким риском включите переключатель выше. Окончательную проверку выполняет движок.",
+                            "Models are sorted by estimated RAM fit. Any model can be selected; enable the override above to attempt a high-risk model. The inference engine remains the final compatibility check."
                         ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant

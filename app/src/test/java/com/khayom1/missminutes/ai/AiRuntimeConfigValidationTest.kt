@@ -96,12 +96,20 @@ class AiRuntimeConfigValidationTest {
 
     @Test
     fun validatesLocalSamplingRanges() {
-        assertFalse(runCatching { AiRuntimeConfig(localMaxOutputTokens = 32).validate() }.isSuccess)
+        assertFalse(runCatching { AiRuntimeConfig(localMaxOutputTokens = 0).validate() }.isSuccess)
         assertFalse(runCatching { AiRuntimeConfig(localTemperature = 2.1).validate() }.isSuccess)
         assertFalse(runCatching { AiRuntimeConfig(localTopK = 0).validate() }.isSuccess)
         assertFalse(runCatching { AiRuntimeConfig(localTopP = 0.0).validate() }.isSuccess)
-        val valid = AiRuntimeConfig(localMaxOutputTokens = 512, localTemperature = 0.3, localTopK = 64, localTopP = 0.95)
+        val valid = AiRuntimeConfig(
+            mode = AiRuntimeMode.LOCAL,
+            localMaxOutputTokens = 16_384,
+            allowRiskyLocalModels = true,
+            localTemperature = 0.3,
+            localTopK = 64,
+            localTopP = 0.95
+        )
         valid.validate()
-        assertEquals(512, valid.localMaxOutputTokens)
+        assertEquals(16_384, valid.localMaxOutputTokens)
+        assertTrue(valid.allowRiskyLocalModels)
     }
 }

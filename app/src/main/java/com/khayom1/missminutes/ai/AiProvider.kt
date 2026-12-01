@@ -67,7 +67,7 @@ data class AiRequest(
         require(messages.last().role == AiRole.USER || messages.last().role == AiRole.TOOL) {
             "The final message must be from the user or a tool."
         }
-        require(maxOutputTokens in 1..768) { "maxOutputTokens must be between 1 and 768." }
+        require(maxOutputTokens in 1..16_384) { "maxOutputTokens must be between 1 and 16,384." }
         require(messages.all {
             (it.content.isNotBlank() || (it.role == AiRole.ASSISTANT && it.toolCalls.isNotEmpty())) &&
                 it.content.length <= 8_000

@@ -38,12 +38,18 @@ class MainActivity : ComponentActivity() {
             context = applicationContext,
             modelSource = { localModelManager.activeModel() },
             configSource = { runtimeConfigStore.load() },
-            modelSuitabilitySource = { localModelManager.hasEnoughAvailableMemoryNow(it) }
+            modelSuitabilitySource = { file ->
+                runtimeConfigStore.load().allowRiskyLocalModels ||
+                    localModelManager.hasEnoughAvailableMemoryNow(file)
+            }
         )
         val ggufProvider = LlamaCppLocalAiProvider(
             context = applicationContext,
             modelSource = { localModelManager.activeModel() },
-            modelSuitabilitySource = { localModelManager.hasEnoughAvailableMemoryNow(it) }
+            modelSuitabilitySource = { file ->
+                runtimeConfigStore.load().allowRiskyLocalModels ||
+                    localModelManager.hasEnoughAvailableMemoryNow(file)
+            }
         )
         val localProvider = LocalModelAiProviderRouter(
             modelSource = { localModelManager.activeModel() },

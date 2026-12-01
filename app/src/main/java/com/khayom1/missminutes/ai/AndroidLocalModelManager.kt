@@ -156,8 +156,9 @@ class AndroidLocalModelManager(private val context: Context) {
                 val finalUrl = connection.url.toURI()
                 require(finalUrl.scheme == "https") { "Model download did not remain on HTTPS." }
                 val declaredLength = connection.contentLengthLong
-                require(declaredLength in MIN_MODEL_BYTES..MAX_MODEL_BYTES) {
-                    "The model server returned an unexpected file size."
+                require(declaredLength >= MIN_MODEL_BYTES &&
+                    declaredLength <= assessment.freeStorageBytes - REQUIRED_STORAGE_MARGIN) {
+                    "The model server returned an unexpected file size or the phone lacks enough free storage."
                 }
                 require(declaredLength + REQUIRED_STORAGE_MARGIN <= StatFs(context.filesDir.absolutePath).availableBytes) {
                     "Not enough free storage for this model and its temporary download."
@@ -174,7 +175,7 @@ class AndroidLocalModelManager(private val context: Context) {
                         while (input.read(buffer).also { count = it } >= 0) {
                             if (count == 0) continue
                             downloaded += count
-                            require(downloaded <= MAX_MODEL_BYTES && downloaded <= declaredLength) {
+                            require(downloaded <= assessment.freeStorageBytes - REQUIRED_STORAGE_MARGIN && downloaded <= declaredLength) {
                                 "The model download exceeded its declared size."
                             }
                             digest.update(buffer, 0, count)
@@ -288,7 +289,10 @@ class AndroidLocalModelManager(private val context: Context) {
                 "The model download redirected to an insecure URL."
             }
             val declaredLength = connection.contentLengthLong
-            require(declaredLength == -1L || declaredLength in format.minimumFileBytes..MAX_MODEL_BYTES) {
+            require(declaredLength == -1L || (
+                declaredLength >= format.minimumFileBytes &&
+                    declaredLength <= freeAtStart - REQUIRED_STORAGE_MARGIN
+            )) {
                 "The model server returned an unexpected file size."
             }
             if (declaredLength > 0) {
@@ -308,8 +312,7 @@ class AndroidLocalModelManager(private val context: Context) {
                             if (count == 0) continue
                             downloaded += count
                             require(
-                                downloaded <= MAX_MODEL_BYTES &&
-                                    downloaded + REQUIRED_STORAGE_MARGIN <= freeAtStart
+                                downloaded <= freeAtStart - REQUIRED_STORAGE_MARGIN
                             ) {
                                 "The model download exceeded the allowed file or storage limit."
                             }
@@ -324,7 +327,8 @@ class AndroidLocalModelManager(private val context: Context) {
                     }
                 }
             }
-            require(downloaded in format.minimumFileBytes..MAX_MODEL_BYTES) {
+            require(downloaded >= format.minimumFileBytes &&
+                downloaded <= freeAtStart - REQUIRED_STORAGE_MARGIN) {
                 "The downloaded file is too small or too large to be a supported model."
             }
             if (declaredLength > 0) {
@@ -398,7 +402,7 @@ class AndroidLocalModelManager(private val context: Context) {
                     while (input.read(buffer).also { count = it } >= 0) {
                         if (count == 0) continue
                         size += count
-                        require(size <= MAX_MODEL_BYTES && size + REQUIRED_STORAGE_MARGIN <= free) {
+                        require(size <= free - REQUIRED_STORAGE_MARGIN) {
                             "The selected model is too large for the available storage."
                         }
                         output.write(buffer, 0, count)
@@ -411,7 +415,7 @@ class AndroidLocalModelManager(private val context: Context) {
                     throw error
                 }
             }
-            require(size in modelFormat.minimumFileBytes..MAX_MODEL_BYTES) {
+            require(size >= modelFormat.minimumFileBytes && size <= free - REQUIRED_STORAGE_MARGIN) {
                 "The selected file is too small or too large to be a supported text model."
             }
             if (modelFormat == LocalModelFormat.GGUF) {
@@ -450,14 +454,16 @@ class AndroidLocalModelManager(private val context: Context) {
 
     fun activeModel(): File? {
         val selectedName = preferences.getString(KEY_ACTIVE_MODEL_FILE, null)
+        val models = availableModels()
         if (!selectedName.isNullOrBlank()) {
-            availableModels().firstOrNull { it.name == selectedName && isRecommendedForDevice(it) }?.let { return it }
+            models.firstOrNull { it.name == selectedName }?.let { return it }
         }
-        return when (preferences.getString(KEY_ACTIVE_MODEL, null)) {
+        val recommended = when (preferences.getString(KEY_ACTIVE_MODEL, null)) {
             MODEL_IMPORTED -> listOfNotNull(importedModel(), installedModel()).firstOrNull(::isRecommendedForDevice)
             MODEL_STARTER -> listOfNotNull(installedModel(), *importedModels().toTypedArray()).firstOrNull(::isRecommendedForDevice)
-            else -> availableModels().firstOrNull(::isRecommendedForDevice)
+            else -> models.firstOrNull(::isRecommendedForDevice)
         }
+        return recommended ?: models.firstOrNull()
     }
 
     companion object {
@@ -474,7 +480,6 @@ class AndroidLocalModelManager(private val context: Context) {
         private const val STARTER_SHA256 =
             "c5f39b4191926786c3e6668b62af4d6eb15248dfc7a5348252a9b406f33f2108"
         private const val MIN_MODEL_BYTES = 1L * 1024L * 1024L
-        private const val MAX_MODEL_BYTES = 32L * 1024L * 1024L * 1024L
         private val SUPPORTED_IMPORT_FORMATS = setOf("litertlm", "gguf")
         private const val REQUIRED_FREE_STORAGE = 750L * 1024L * 1024L
         private const val REQUIRED_STORAGE_MARGIN = 128L * 1024L * 1024L
