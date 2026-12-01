@@ -18,6 +18,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -60,6 +61,7 @@ internal fun AiModelCenterPanel(
     var providerId by remember { mutableStateOf(initial.providerId) }
     var endpoint by remember { mutableStateOf(initial.endpoint) }
     var model by remember { mutableStateOf(initial.model) }
+    var maxOutputTokens by remember { mutableStateOf(initial.maxOutputTokens.toFloat()) }
     var apiKey by remember { mutableStateOf("") }
     var status by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -105,7 +107,10 @@ internal fun AiModelCenterPanel(
                     providerId = "local"
                     endpoint = ""
                     model = ""
-                    runCatching { settingsStore.save("local", "", "") }
+                    runCatching {
+                        settingsStore.save("local", "", "")
+                        settingsStore.saveMaxOutputTokens(maxOutputTokens.toInt())
+                    }
                     onSettingsChanged()
                     status = tr("Модели маҳаллӣ ворид ва санҷида шуд.", "Локальная модель импортирована и проверена.", "Local model imported and validated.")
                 }.onFailure {
@@ -158,6 +163,16 @@ internal fun AiModelCenterPanel(
                     )
                 }
             }
+            Text(
+                tr("Ҳадди ҷавоб: " + maxOutputTokens.toInt() + " токен", "Лимит ответа: " + maxOutputTokens.toInt() + " токенов", "Maximum output: " + maxOutputTokens.toInt() + " tokens"),
+                fontWeight = FontWeight.SemiBold
+            )
+            Slider(
+                value = maxOutputTokens,
+                onValueChange = { maxOutputTokens = it },
+                valueRange = 64f..768f,
+                steps = 21
+            )
             if (providerId == "local") {
                 Text(tr("Модели маҳаллӣ", "Локальная модель", "Local model"), fontWeight = FontWeight.SemiBold)
                 Text(
@@ -182,7 +197,10 @@ internal fun AiModelCenterPanel(
                         enabled = !busy && localModelPath != null,
                         onClick = {
                             scope.launch {
-                                runCatching { settingsStore.save("local", "", "") }
+                                runCatching {
+                                    settingsStore.save("local", "", "")
+                                    settingsStore.saveMaxOutputTokens(maxOutputTokens.toInt())
+                                }
                                     .onSuccess { providerId = "local"; onSettingsChanged(); status = tr("Модели маҳаллӣ фаъол шуд.", "Локальная модель включена.", "Local model selected.") }
                                     .onFailure { status = it.message }
                             }
@@ -289,8 +307,10 @@ internal fun AiModelCenterPanel(
                                 runCatching {
                                     if (providerId == "local") {
                                         settingsStore.save("local", "", "")
+                                        settingsStore.saveMaxOutputTokens(maxOutputTokens.toInt())
                                     } else {
                                         settingsStore.save(providerId, endpoint, model)
+                                        settingsStore.saveMaxOutputTokens(maxOutputTokens.toInt())
                                         if (providerId != "deepseek" && apiKey.isNotBlank()) {
                                             settingsStore.saveApiKey(providerId, apiKey)
                                         }
