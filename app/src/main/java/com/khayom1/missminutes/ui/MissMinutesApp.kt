@@ -690,6 +690,8 @@ fun MissMinutesApp(
     var apiKeySaving by remember { mutableStateOf(false) }
     var apiKeyInput by remember { mutableStateOf("") }
     var apiKeyMessage by remember { mutableStateOf<String?>(null) }
+    var aiModelSettingsRevision by remember { mutableStateOf(0) }
+    val activeAiSettings = remember(aiModelSettingsRevision) { aiModelSettingsStore.load() }
     var messages by remember { mutableStateOf<List<ChatMessage>>(emptyList()) }
     var currentOwnerId by remember { mutableStateOf<String?>(null) }
     var activeConversationId by remember { mutableStateOf<String?>(null) }
@@ -2160,12 +2162,34 @@ fun MissMinutesApp(
                             AppScreen.Dashboard -> DashboardScreen(
                                 copy = copy,
                                 accountLabel = userEmail,
-                                aiStatus = if (apiKeyConfigured) {
-                                    copy.providerConfigured
-                                } else {
-                                    copy.providerNeedsKey
+                                aiStatus = when (activeAiSettings.providerId) {
+                                    "deepseek" -> if (apiKeyConfigured) copy.providerConfigured else copy.providerNeedsKey
+                                    "local" -> if (localModelStore.currentModelPath() != null) {
+                                        when (language) {
+                                            AppLanguage.Tajik -> "Модели маҳаллӣ фаъол · бе интернет"
+                                            AppLanguage.Russian -> "Локальная модель активна · без интернета"
+                                            AppLanguage.English -> "Local model active · offline"
+                                        }
+                                    } else {
+                                        when (language) {
+                                            AppLanguage.Tajik -> "Модели маҳаллиро ворид кунед"
+                                            AppLanguage.Russian -> "Импортируйте локальную модель"
+                                            AppLanguage.English -> "Import a local model"
+                                        }
+                                    }
+                                    else -> if (aiModelSettingsStore.hasApiKey(activeAiSettings.providerId)) {
+                                        (com.khayom1.missminutes.ai.AiProviderCatalog.find(activeAiSettings.providerId)?.title ?: "AI") + " configured"
+                                    } else {
+                                        (com.khayom1.missminutes.ai.AiProviderCatalog.find(activeAiSettings.providerId)?.title ?: "AI") + " API key required"
+                                    }
                                 },
-                                localAiStatus = copy.localAiUnavailable,
+                                localAiStatus = if (localModelStore.currentModelPath() != null) {
+                                    when (language) {
+                                        AppLanguage.Tajik -> "Модели маҳаллӣ омода аст"
+                                        AppLanguage.Russian -> "Локальная модель готова"
+                                        AppLanguage.English -> "Local model ready"
+                                    }
+                                } else copy.localAiUnavailable,
                                 voiceStatus = copy.voiceNeedsSetup
                             )
                             AppScreen.History -> HistoryScreen(
@@ -2202,6 +2226,7 @@ fun MissMinutesApp(
                                 aiModelSettingsStore = aiModelSettingsStore,
                                 localModelStore = localModelStore,
                                 aiProvider = aiProvider,
+                                onAiModelSettingsChanged = { aiModelSettingsRevision += 1 },
                                 validateLocalModel = validateLocalModel,
                                 wakeEnabled = wakeEnabled,
                                 wakeMessage = wakeMessage,
@@ -3063,6 +3088,7 @@ private fun SettingsScreen(
     aiModelSettingsStore: AiModelSettingsStore,
     localModelStore: LocalModelStore,
     aiProvider: AiProvider,
+    onAiModelSettingsChanged: () -> Unit,
     validateLocalModel: suspend (String) -> Unit,
     wakeEnabled: Boolean,
     wakeMessage: String?,
@@ -3270,6 +3296,7 @@ private fun SettingsScreen(
             settingsStore = aiModelSettingsStore,
             localModelStore = localModelStore,
             aiProvider = aiProvider,
+            onSettingsChanged = onAiModelSettingsChanged,
             validateLocalModel = validateLocalModel
         )
         SettingsSectionHeader(if (language == AppLanguage.Tajik) "Идоракунии ёвар" else if (language == AppLanguage.Russian) "Управление помощником" else "Assistant controls", sectionDescriptions[2], Modifier.testTag("settings_section_assistant"))
