@@ -40,7 +40,8 @@ class LiteRtLocalAiProvider(
         val modelFile = withContext(Dispatchers.IO) { modelSource() }
             ?.takeIf { it.isFile && it.canRead() && it.length() > 0 }
             ?: throw AiProviderException.LocalModelMissing()
-        return withContext(dispatcher) {
+        return try {
+            withContext(dispatcher) {
             if (closed.get()) throw AiProviderException.Unavailable()
             val config = configSource()
             ensureEngine(modelFile, config.localBackend)
@@ -94,6 +95,12 @@ class LiteRtLocalAiProvider(
             } finally {
                 conversation.close()
             }
+        } catch (error: OutOfMemoryError) {
+            releaseForModelSwitch()
+            throw AiProviderException.DeviceIncompatibleModel()
+        } catch (error: AiProviderException.DeviceIncompatibleModel) {
+            releaseForModelSwitch()
+            throw error
         }
     }
 
