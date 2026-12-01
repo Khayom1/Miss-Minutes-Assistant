@@ -43,6 +43,24 @@ class AiRuntimeConfigValidationTest {
     }
 
     @Test
+    fun localModeDoesNotRequireAnUnusedApiEndpoint() {
+        AiRuntimeConfig(
+            mode = AiRuntimeMode.LOCAL,
+            providerName = "",
+            baseUrl = "",
+            model = ""
+        ).validate()
+    }
+
+    @Test
+    fun apiModeStillRequiresAValidProviderEndpoint() {
+        val error = runCatching {
+            AiRuntimeConfig(mode = AiRuntimeMode.API, baseUrl = "").validate()
+        }.exceptionOrNull()
+        assertTrue(error is IllegalArgumentException)
+    }
+
+    @Test
     fun validatesLocalSamplingRanges() {
         assertFalse(runCatching { AiRuntimeConfig(localMaxOutputTokens = 32).validate() }.isSuccess)
         assertFalse(runCatching { AiRuntimeConfig(localTemperature = 2.1).validate() }.isSuccess)
