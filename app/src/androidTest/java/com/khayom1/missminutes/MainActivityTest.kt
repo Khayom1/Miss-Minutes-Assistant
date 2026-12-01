@@ -195,10 +195,22 @@ class MainActivityTest {
             "Connections & agents",
             "Plugins & device tools",
             "Tasks & memory",
-            "Backup & data"
+            "Backup & data",
+            "App updates"
         ).forEach { heading ->
             composeRule.onNodeWithText(heading).performScrollTo().assertIsDisplayed()
         }
+    }
+
+
+    @Test
+    fun appUpdateSettingsExposeTheInAppUpdateControls() {
+        assertChatReady()
+        composeRule.onNodeWithTag("main_nav_settings").performClick()
+        composeRule.onNodeWithTag("settings_nav_7").performClick()
+        composeRule.onNodeWithTag("settings_section_updates").assertIsDisplayed()
+        composeRule.onNodeWithTag("app_update_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("update_check_now").assertIsDisplayed()
     }
 
     @Test

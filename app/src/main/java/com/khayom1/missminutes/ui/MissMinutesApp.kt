@@ -2887,12 +2887,12 @@ private fun SettingsScreen(
 ) {
     val settingsScope = rememberCoroutineScope()
     val settingsScrollState = rememberScrollState()
-    val sectionRequesters = remember { List(7) { BringIntoViewRequester() } }
+    val sectionRequesters = remember { List(8) { BringIntoViewRequester() } }
     var selectedSettingsSection by rememberSaveable { mutableStateOf(0) }
     val sectionShortcuts = when (language) {
-        AppLanguage.Tajik -> listOf("Намуд", "AI", "Ёвар", "Пайваст", "Плагинҳо", "Вазифаҳо", "Маълумот")
-        AppLanguage.Russian -> listOf("Вид", "ИИ", "Помощник", "Связи", "Плагины", "Задачи", "Данные")
-        AppLanguage.English -> listOf("Appearance", "AI", "Assistant", "Connections", "Plugins", "Tasks", "Data")
+        AppLanguage.Tajik -> listOf("Намуд", "AI", "Ёвар", "Пайваст", "Плагинҳо", "Вазифаҳо", "Маълумот", "Навсозӣ")
+        AppLanguage.Russian -> listOf("Вид", "ИИ", "Помощник", "Связи", "Плагины", "Задачи", "Данные", "Обновления")
+        AppLanguage.English -> listOf("Appearance", "AI", "Assistant", "Connections", "Plugins", "Tasks", "Data", "Updates")
     }
     val sectionDescriptions = when (language) {
         AppLanguage.Tajik -> listOf(
@@ -2902,7 +2902,8 @@ private fun SettingsScreen(
             "GitHub, MCP ва агентҳои дурдасти A2A-ро пайваст кунед.",
             "Плагинҳо ва иҷозатҳои абзорҳои телефониро назорат кунед.",
             "Вазифаҳои AI ва хотираи маҳаллии ёварро идора кунед.",
-            "Нусхаи эҳтиётӣ созед ё маълумоти маҳаллиро барқарор кунед."
+            "Нусхаи эҳтиётӣ созед ё маълумоти маҳаллиро барқарор кунед.",
+            "Версияи навро санҷед ва онро бе пок кардани маълумоти барнома насб кунед."
         )
         AppLanguage.Russian -> listOf(
             "Настройте язык и внешний вид Miss Minutes.",
@@ -2911,7 +2912,8 @@ private fun SettingsScreen(
             "Подключайте GitHub, серверы MCP и удалённых агентов A2A.",
             "Управляйте плагинами и разрешениями инструментов телефона.",
             "Управляйте задачами ИИ и локальной памятью помощника.",
-            "Создавайте резервные копии и восстанавливайте локальные данные."
+            "Создавайте резервные копии и восстанавливайте локальные данные.",
+            "Проверяйте новые версии и устанавливайте их без удаления данных приложения."
         )
         AppLanguage.English -> listOf(
             "Choose the app language and visual appearance.",
@@ -2920,7 +2922,8 @@ private fun SettingsScreen(
             "Connect GitHub, MCP servers and remote A2A agents.",
             "Manage extensions and Android device-tool permissions.",
             "Review AI tasks and manage the assistant's local memory.",
-            "Create backups and restore or manage local data."
+            "Create backups and restore or manage local data.",
+            "Check for new versions and install them without removing app data."
         )
     }
     Column(
@@ -3764,6 +3767,14 @@ private fun SettingsScreen(
             onConfirmRestore = onConfirmBackupRestore,
             onDismissPreview = onDismissBackupPreview
         )
+        SettingsSectionHeader(
+            if (language == AppLanguage.Tajik) "Навсозиҳои барнома"
+            else if (language == AppLanguage.Russian) "Обновления приложения"
+            else "App updates",
+            sectionDescriptions[7],
+            Modifier.bringIntoViewRequester(sectionRequesters[7]).testTag("settings_section_updates")
+        )
+        AppUpdateSettingsPanel(language)
         }
     }
 }
