@@ -107,14 +107,20 @@ class LiteRtLocalAiProvider(
 
         // Per LiteRT-LM lifecycle requirements, do not retain or close an Engine
         // instance if initialize() throws. AUTO can safely fall back to a fresh CPU engine.
-        val initialized = when (backendPreference) {
-            AiLocalBackend.CPU -> createInitializedEngine(path, Backend.CPU())
-            AiLocalBackend.GPU -> createInitializedEngine(path, Backend.GPU())
-            AiLocalBackend.AUTO -> runCatching {
-                createInitializedEngine(path, Backend.GPU())
-            }.getOrElse {
-                createInitializedEngine(path, Backend.CPU())
+        val initialized = try {
+            when (backendPreference) {
+                AiLocalBackend.CPU -> createInitializedEngine(path, Backend.CPU())
+                AiLocalBackend.GPU -> createInitializedEngine(path, Backend.GPU())
+                AiLocalBackend.AUTO -> runCatching {
+                    createInitializedEngine(path, Backend.GPU())
+                }.getOrElse {
+                    createInitializedEngine(path, Backend.CPU())
+                }
             }
+        } catch (error: AiProviderException) {
+            throw error
+        } catch (error: Exception) {
+            throw AiProviderException.UnsupportedLocalModel(error)
         }
         engine = initialized
         loadedModelPath = path
