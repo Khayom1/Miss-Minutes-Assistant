@@ -11,6 +11,9 @@ data class AiRuntimeConfig(
     val providerName: String = "DeepSeek",
     val baseUrl: String = "https://api.deepseek.com",
     val model: String = "deepseek-chat",
+    val apiPath: String = "/chat/completions",
+    val apiKeyHeader: String = "Authorization",
+    val apiKeyPrefix: String = "Bearer ",
     val localBackend: AiLocalBackend = AiLocalBackend.CPU,
     val localMaxOutputTokens: Int = 256,
     val localTemperature: Double = 0.7,
@@ -21,6 +24,9 @@ data class AiRuntimeConfig(
         if (mode == AiRuntimeMode.API) {
             require(providerName.isNotBlank() && providerName.length <= 80)
             require(model.isNotBlank() && model.length <= 200)
+            require(apiPath.startsWith("/") && apiPath.length in 1..256 && !apiPath.contains(".."))
+            require(apiKeyHeader.matches(Regex("^[A-Za-z0-9-]{1,64}$")))
+            require(apiKeyPrefix.length <= 128 && !apiKeyPrefix.contains("\\r") && !apiKeyPrefix.contains("\\n"))
             require(baseUrl.length in 8..512)
             val uri = try {
                 URI(baseUrl.trim())
@@ -70,6 +76,9 @@ class AndroidAiRuntimeConfigStore(context: Context) {
             providerName = preferences.getString(KEY_PROVIDER, "DeepSeek") ?: "DeepSeek",
             baseUrl = preferences.getString(KEY_URL, "https://api.deepseek.com") ?: "https://api.deepseek.com",
             model = preferences.getString(KEY_MODEL, "deepseek-chat") ?: "deepseek-chat",
+            apiPath = preferences.getString(KEY_API_PATH, "/chat/completions") ?: "/chat/completions",
+            apiKeyHeader = preferences.getString(KEY_API_KEY_HEADER, "Authorization") ?: "Authorization",
+            apiKeyPrefix = preferences.getString(KEY_API_KEY_PREFIX, "Bearer ") ?: "Bearer ",
             localBackend = backend,
             localMaxOutputTokens = preferences.getInt(KEY_LOCAL_MAX_OUTPUT, 256),
             localTemperature = preferences.getString(KEY_LOCAL_TEMPERATURE, "0.7")?.toDoubleOrNull() ?: 0.7,
@@ -86,6 +95,9 @@ class AndroidAiRuntimeConfigStore(context: Context) {
             .putString(KEY_PROVIDER, config.providerName.trim())
             .putString(KEY_URL, config.baseUrl.trim().trimEnd('/'))
             .putString(KEY_MODEL, config.model.trim())
+            .putString(KEY_API_PATH, config.apiPath.trim())
+            .putString(KEY_API_KEY_HEADER, config.apiKeyHeader.trim())
+            .putString(KEY_API_KEY_PREFIX, config.apiKeyPrefix)
             .putString(KEY_LOCAL_BACKEND, config.localBackend.name)
             .putInt(KEY_LOCAL_MAX_OUTPUT, config.localMaxOutputTokens)
             .putString(KEY_LOCAL_TEMPERATURE, config.localTemperature.toString())
@@ -100,6 +112,9 @@ class AndroidAiRuntimeConfigStore(context: Context) {
         private const val KEY_PROVIDER = "provider"
         private const val KEY_URL = "base_url"
         private const val KEY_MODEL = "model"
+        private const val KEY_API_PATH = "api_path"
+        private const val KEY_API_KEY_HEADER = "api_key_header"
+        private const val KEY_API_KEY_PREFIX = "api_key_prefix"
         private const val KEY_LOCAL_BACKEND = "local_backend"
         private const val KEY_LOCAL_MAX_OUTPUT = "local_max_output"
         private const val KEY_LOCAL_TEMPERATURE = "local_temperature"
