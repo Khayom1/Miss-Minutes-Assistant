@@ -141,8 +141,8 @@ interface AiHttpTransport {
  * Keep this unavailable until a real, lifecycle-managed inference engine ships.
  */
 object LocalInferenceStatus {
-    const val isAvailable: Boolean = false
-    const val reason: String = "No on-device inference engine is installed."
+    const val isAvailable: Boolean = true
+    const val reason: String = "LiteRT-LM is available; install a compatible .litertlm model in AI settings."
 }
 
 /**
