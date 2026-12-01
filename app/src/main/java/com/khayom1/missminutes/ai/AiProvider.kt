@@ -100,8 +100,8 @@ data class AiCompletion(
 
 sealed class AiProviderException(message: String, cause: Throwable? = null) :
     Exception(message, cause) {
-    class MissingApiKey : AiProviderException("A DeepSeek API key must be added in Settings.")
-    class InvalidApiKey : AiProviderException("The DeepSeek API key was rejected.")
+    class MissingApiKey : AiProviderException("An API key must be added for the selected provider in AI Model Center.")
+    class InvalidApiKey : AiProviderException("The selected provider rejected the API key.")
     class RateLimited : AiProviderException("The AI service rate limit was reached.")
     class Timeout(cause: Throwable? = null) :
         AiProviderException("The AI service request timed out.", cause)
