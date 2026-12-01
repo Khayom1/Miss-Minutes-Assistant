@@ -274,7 +274,7 @@ private fun copyFor(language: AppLanguage): UiCopy = when (language) {
         composerHint = "Message Miss Minutes",
         send = "Send",
         cancel = "Cancel",
-        gatewayNotice = "Chat, history and memory stay on this device. AI replies require your optional DeepSeek API key and go directly to DeepSeek over HTTPS. On-device AI inference is not available in this build.",
+        gatewayNotice = "Chat, history and memory stay on this device. Choose an OpenAI-compatible API provider or download a supported local model for offline chat.",
         you = "You",
         dashboardTitle = "Your workspace",
         dashboardBody = "A clear view of assistant capabilities and their connection status.",
@@ -283,8 +283,8 @@ private fun copyFor(language: AppLanguage): UiCopy = when (language) {
         memory = "Memory",
         deviceTools = "Android tools",
         notConnected = "Not connected",
-        providerConfigured = "DeepSeek configured · internet required",
-        providerNeedsKey = "DeepSeek API key required",
+        providerConfigured = "Provider configured · internet required",
+        providerNeedsKey = "Provider API key required",
         localAi = "On-device AI",
         localAiUnavailable = "Unavailable — no on-device inference engine is installed.",
         historyTitle = "Conversation history",
@@ -297,7 +297,7 @@ private fun copyFor(language: AppLanguage): UiCopy = when (language) {
         about = "About",
         version = "Version",
         guestAccount = "Guest (local only)",
-        apiKeyRequired = "Add your DeepSeek API key in Settings to use AI replies. Guest conversations remain on this device.",
+        apiKeyRequired = "Add the selected provider's API key in AI settings, or install a local model for offline chat. Guest conversations remain on this device.",
         account = "Account",
         sending = "Thinking…",
         sendFailed = "No response received. Check your connection and server configuration.",
@@ -324,7 +324,7 @@ private fun copyFor(language: AppLanguage): UiCopy = when (language) {
         composerHint = "Сообщение Miss Minutes",
         send = "Отправить",
         cancel = "Отмена",
-        gatewayNotice = "Чаты, история и память хранятся на устройстве. Ответы ИИ требуют API-ключ DeepSeek и отправляются напрямую в DeepSeek по HTTPS. Локальный запуск модели ИИ в этой сборке недоступен.",
+        gatewayNotice = "Чаты, история и память хранятся на устройстве. Выберите OpenAI-совместимый API или скачайте поддерживаемую локальную модель для офлайн-чата.",
         you = "Вы",
         dashboardTitle = "Ваше пространство",
         dashboardBody = "Состояние возможностей помощника и подключённых сервисов.",
@@ -333,8 +333,8 @@ private fun copyFor(language: AppLanguage): UiCopy = when (language) {
         memory = "Память",
         deviceTools = "Инструменты Android",
         notConnected = "Не подключено",
-        providerConfigured = "DeepSeek настроен · нужен интернет",
-        providerNeedsKey = "Требуется API-ключ DeepSeek",
+        providerConfigured = "Провайдер настроен · нужен интернет",
+        providerNeedsKey = "Требуется API-ключ провайдера",
         localAi = "Локальный ИИ",
         localAiUnavailable = "Недоступно — локальный движок ИИ не установлен.",
         historyTitle = "История диалогов",
@@ -347,7 +347,7 @@ private fun copyFor(language: AppLanguage): UiCopy = when (language) {
         about = "О приложении",
         version = "Версия",
         guestAccount = "Гость (только локально)",
-        apiKeyRequired = "Добавьте свой API-ключ DeepSeek в настройках. Гостевые диалоги остаются на устройстве.",
+        apiKeyRequired = "Добавьте API-ключ выбранного провайдера в настройках ИИ или установите локальную модель для офлайн-чата. Гостевые диалоги остаются на устройстве.",
         account = "Аккаунт",
         sending = "Думаю…",
         sendFailed = "Ответ не получен. Проверьте подключение и ключ DeepSeek.",
@@ -374,7 +374,7 @@ private fun copyFor(language: AppLanguage): UiCopy = when (language) {
         composerHint = "Ба Miss Minutes паём нависед",
         send = "Фиристодан",
         cancel = "Бекор кардан",
-        gatewayNotice = "Чат, таърих ва хотира дар ҳамин телефон нигоҳ дошта мешаванд. Барои ҷавобҳои AI калиди шахсии DeepSeek лозим аст; дархост тавассути HTTPS мустақиман ба DeepSeek меравад. Иҷрои модели AI дар худи телефон дар ин версия дастрас нест.",
+        gatewayNotice = "Чат, таърих ва хотира дар телефон мемонанд. Провайдери мувофиқи OpenAI API-ро интихоб кунед ё барои чати офлайн модели маҳаллиро зеркашӣ кунед.",
         you = "Шумо",
         dashboardTitle = "Муҳити кории шумо",
         dashboardBody = "Ҳолати имкониятҳо ва пайвасти хидматҳои ёвар.",
@@ -383,8 +383,8 @@ private fun copyFor(language: AppLanguage): UiCopy = when (language) {
         memory = "Хотира",
         deviceTools = "Абзорҳои Android",
         notConnected = "Пайваст нест",
-        providerConfigured = "DeepSeek танзим шудааст · интернет лозим",
-        providerNeedsKey = "Калиди API-и DeepSeek лозим аст",
+        providerConfigured = "Провайдер танзим шудааст · интернет лозим",
+        providerNeedsKey = "Калиди API-и провайдер лозим аст",
         localAi = "AI-и маҳаллӣ",
         localAiUnavailable = "Дастнорас — муҳаррики маҳаллии AI насб нашудааст.",
         historyTitle = "Таърихи гуфтугӯҳо",
@@ -397,7 +397,7 @@ private fun copyFor(language: AppLanguage): UiCopy = when (language) {
         about = "Дар бораи барнома",
         version = "Версия",
         guestAccount = "Меҳмон (танҳо маҳаллӣ)",
-        apiKeyRequired = "Барои ҷавоби AI калиди шахсии DeepSeek-ро дар Танзимот илова кунед. Гуфтугӯҳои меҳмонӣ танҳо дар телефон мемонанд.",
+        apiKeyRequired = "Барои ҷавоби AI калиди API-и провайдерро дар танзимоти AI илова кунед ё модели маҳаллиро барои чати офлайн насб кунед. Гуфтугӯҳои меҳмонӣ дар телефон мемонанд.",
         account = "Ҳисоб",
         sending = "Фикр карда истодаам…",
         sendFailed = "Ҷавоб гирифта нашуд. Пайвастшавӣ ва калиди DeepSeek-ро санҷед.",
@@ -1343,9 +1343,9 @@ fun MissMinutesApp(
                 }.onFailure { error ->
                     apiKeyMessage = if (error is IllegalArgumentException) {
                         when (language) {
-                            AppLanguage.English -> "The key format looks invalid. Check your DeepSeek key."
-                            AppLanguage.Russian -> "Неверный формат ключа. Проверьте ключ DeepSeek."
-                            AppLanguage.Tajik -> "Формати калид нодуруст аст. Калиди DeepSeek-ро санҷед."
+                            AppLanguage.English -> "The key format looks invalid. Check the selected provider's API key."
+                            AppLanguage.Russian -> "Неверный формат ключа. Проверьте API-ключ выбранного провайдера."
+                            AppLanguage.Tajik -> "Формати калид нодуруст аст. Калиди API-и провайдерро санҷед."
                         }
                     } else {
                         when (language) {
@@ -1693,9 +1693,9 @@ fun MissMinutesApp(
                     } catch (_: AiProviderException.InvalidApiKey) {
                         if (requestGeneration == conversationGeneration) {
                             chatError = when (language) {
-                                AppLanguage.Tajik -> "DeepSeek ин калиди API-ро рад кард. Онро дар Танзимот санҷед ё иваз кунед."
-                                AppLanguage.Russian -> "DeepSeek отклонил этот API-ключ. Проверьте его или замените в настройках."
-                                AppLanguage.English -> "DeepSeek rejected this API key. Check it or replace it in Settings."
+                                AppLanguage.Tajik -> "Провайдер калиди API-ро рад кард. Онро дар танзимоти AI санҷед ё иваз кунед."
+                                AppLanguage.Russian -> "Выбранный провайдер отклонил API-ключ. Проверьте его или замените в настройках ИИ."
+                                AppLanguage.English -> "The selected provider rejected this API key. Check it or replace it in AI settings."
                             }
                         }
                     } catch (_: ConversationLimitReachedException) {
