@@ -65,7 +65,6 @@ class UpdateManifestParserTest {
             )
         }
     }
-
     @Test
     fun acceptsApkVersionMetadataOnlyWhenBothFieldsMatchManifest() {
         val parsed = UpdateManifestParser.parse(manifest(), "com.khayom1.missminutes")
