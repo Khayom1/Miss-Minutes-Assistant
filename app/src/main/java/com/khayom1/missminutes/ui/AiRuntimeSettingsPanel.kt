@@ -184,6 +184,9 @@ internal fun AiRuntimeSettingsPanel(
                                     providerName = preset.label,
                                     baseUrl = preset.baseUrl,
                                     model = preset.model,
+                                    apiPath = "/chat/completions",
+                                    apiKeyHeader = "Authorization",
+                                    apiKeyPrefix = "Bearer ",
                                     mode = AiRuntimeMode.API
                                 )
                                 onProviderNameChange(preset.label)
