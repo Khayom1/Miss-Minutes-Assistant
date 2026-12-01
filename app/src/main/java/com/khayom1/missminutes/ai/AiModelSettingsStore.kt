@@ -174,7 +174,7 @@ class AiModelCenterProvider(
                     config = OpenAiCompatibleConfig(
                         endpoint = selected.endpoint,
                         model = selected.model,
-                        apiKey = credentials.loadApiKey(selected.providerId)
+                        apiKey = null
                     ),
                     keySource = AiApiKeySource { credentials.loadApiKey(selected.providerId) },
                     transport = transport
