@@ -17,7 +17,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.viewinterop.AndroidView
 
 /**
- * Local SVG character renderer. The SVG is bundled in assets and rendered without
+ * Original animated SVG identity renderer. The SVG is bundled in assets and rendered without
  * JavaScript, file access, content access or network requests.
  */
 @Composable
@@ -50,7 +50,7 @@ internal fun MissMinutesAvatar(modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
             .clip(CircleShape)
-            .semantics { contentDescription = "Miss Minutes animated SVG character" }
+            .semantics { contentDescription = "Miss Minutes original animated energy mark" }
             .testTag("miss_minutes_avatar")
     ) {
         // AndroidView invokes factory on the UI thread. Constructing WebView in
