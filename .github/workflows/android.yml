@@ -118,9 +118,12 @@ jobs:
       - name: Scan resolved dependencies for known vulnerabilities (OSV)
         uses: google/osv-scanner-action/osv-scanner-action@v2.7.1
         with:
+          # Audit shipped Android application dependencies only. The pinned llama.cpp
+          # submodule contains unrelated Python test and web-UI lockfiles; those tools
+          # are neither built nor packaged into this Android APK.
           scan-args: |-
             --recursive
-            .
+            app
 
       - name: Enable KVM
         run: |
