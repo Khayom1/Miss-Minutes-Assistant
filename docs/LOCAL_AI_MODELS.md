@@ -30,6 +30,8 @@ git submodule update --init --recursive
 
 Android builds use NDK 29.0.13113456 and CMake 3.31.6. The Android CI workflow installs both versions before compiling the APK.
 
+The Android build disables the optional upstream KleidiAI download by default and uses llama.cpp’s built-in ARM64/NEON CPU kernels. This keeps the build independent of an external ARM release asset. To opt into KleidiAI on a network that can reach the ARM release archive, build with `-PmissMinutesEnableKleidiAi=true`.
+
 ## Limits
 
 The application validates the GGUF header before import, but the final architecture, tokenizer and tensor compatibility check occurs when llama.cpp loads the model. A valid GGUF file can still use an architecture unsupported by the pinned llama.cpp revision or exceed the phone's memory budget. Third-party model licenses and usage terms remain the user's responsibility.

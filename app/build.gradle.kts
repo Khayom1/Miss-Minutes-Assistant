@@ -16,6 +16,8 @@ val hasReleaseSigningConfig = listOf(
     releaseKeyPassword
 ).all { !it.isNullOrBlank() }
 
+val enableKleidiAi = providers.gradleProperty("missMinutesEnableKleidiAi").orNull == "true"
+
 android {
     namespace = "com.khayom1.missminutes"
     compileSdk = 36
@@ -53,6 +55,8 @@ android {
                 arguments += "-DGGML_BACKEND_DL=ON"
                 arguments += "-DGGML_CPU_ALL_VARIANTS=ON"
                 arguments += "-DGGML_LLAMAFILE=OFF"
+                arguments += "-DCMAKE_PROJECT_INCLUDE=${file("src/main/cpp/AndroidLlamaBuildOverrides.cmake").absolutePath}"
+                arguments += "-DMISS_MINUTES_ENABLE_KLEIDIAI=${if (enableKleidiAi) "ON" else "OFF"}"
             }
         }
     }
