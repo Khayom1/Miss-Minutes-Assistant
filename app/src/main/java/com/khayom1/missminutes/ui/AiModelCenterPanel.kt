@@ -154,7 +154,7 @@ internal fun AiModelCenterPanel(
                                 else -> descriptor.defaultEndpoint?.let { endpoint = it }
                             }
                             model = when (descriptor.id) {
-                                "deepseek" -> "deepseek-chat"
+                                "deepseek" -> "deepseek-flash"
                                 "openai" -> "gpt-4o-mini"
                                 "openrouter" -> "openai/gpt-4o-mini"
                                 "groq" -> "llama-3.1-8b-instant"
