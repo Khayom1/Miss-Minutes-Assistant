@@ -62,7 +62,18 @@ jobs:
       - name: Build app-local bytecode reachability graph
         run: |
           mkdir -p build/bytecode-audit
-          curl --fail --silent --show-error --location --retry 3 --retry-all-errors https://repo.maven.apache.org/maven2/org/ow2/asm/asm/9.8/asm-9.8.jar --output build/bytecode-audit/asm.jar
+          ASM_PATH="org/ow2/asm/asm/9.8/asm-9.8.jar"
+          ASM_MIRRORS=(
+            "https://repo.maven.apache.org/maven2/${ASM_PATH}"
+            "https://maven-central.storage-download.googleapis.com/maven2/${ASM_PATH}"
+          )
+          for ASM_URL in "${ASM_MIRRORS[@]}"; do
+            if curl --fail --silent --show-error --location --retry 5 --retry-delay 8 --retry-all-errors --retry-max-time 90 "${ASM_URL}" --output build/bytecode-audit/asm.jar; then
+              break
+            fi
+            rm -f build/bytecode-audit/asm.jar
+          done
+          test -s build/bytecode-audit/asm.jar || { echo "::error::Could not download pinned ASM 9.8 from Maven Central mirrors"; exit 1; }
           javac -cp build/bytecode-audit/asm.jar -d build/bytecode-audit tools/BytecodeReachability.java
           python3 tools/test-bytecode-reachability.py build/bytecode-audit build/bytecode-audit/asm.jar
           ./gradlew --no-daemon :app:assembleDebug

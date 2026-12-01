@@ -42,6 +42,32 @@ class PluginRegistryTest {
     }
 
     @Test
+    fun observedAndUnverifiedActionOutcomesNeverBecomeSucceeded() {
+        val request = PluginExecutionRequest(
+            "test_plugin",
+            "read_info",
+            mapOf("locale" to PluginValue.Text("en"))
+        )
+        for (status in listOf(
+            PluginExecutionStatus.ACTION_OBSERVED,
+            PluginExecutionStatus.ACTION_UNVERIFIED
+        )) {
+            val registry = registry(consented = true) {
+                PluginActionOutput(
+                    success = true,
+                    message = "Android accepted the request but the requested outcome is not verified.",
+                    status = status
+                )
+            }
+            assertTrue(registry.install(manifest))
+            val result = registry.execute(request)
+
+            assertFalse(result.success)
+            assertEquals(status, result.status)
+        }
+    }
+
+    @Test
     fun consentedAllowlistedActionExecutes() {
         var calls = 0
         val registry = registry(consented = true) { calls++; PluginActionOutput(true, "ok") }
@@ -872,6 +898,85 @@ class PluginRegistryTest {
             ).success
         )
         assertEquals(1, calls)
+    }
+
+
+    @Test
+    fun observedAndUnverifiedActionOutputsNeverBecomeSucceeded() {
+        listOf(
+            PluginExecutionStatus.ACTION_OBSERVED,
+            PluginExecutionStatus.ACTION_UNVERIFIED
+        ).forEach { status ->
+            val registry = registry(consented = true) {
+                // Even a handler's optimistic Boolean cannot override a non-success outcome.
+                PluginActionOutput(true, "Android accepted the action.", status)
+            }
+            assertTrue(registry.install(manifest))
+            val result = registry.execute(
+                PluginExecutionRequest(
+                    "test_plugin",
+                    "read_info",
+                    mapOf("locale" to PluginValue.Text("tg"))
+                )
+            )
+            assertFalse(result.success)
+            assertEquals(status, result.status)
+        }
+    }
+
+    @Test
+    fun accessibilitySideEffectTimeoutIsReportedAsUnverifiedNotGenericTimeout() {
+        val started = CountDownLatch(1)
+        val accessibilityHandler = object : PluginActionHandler {
+            override val actionId = "click_text"
+            override val capability = PluginCapability.ACCESSIBILITY_AUTOMATION
+            override val sideEffect = true
+
+            override fun execute(arguments: Map<String, PluginValue>): PluginActionOutput {
+                started.countDown()
+                try {
+                    CountDownLatch(1).await()
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                }
+                return PluginActionOutput(true, "Android accepted the click.")
+            }
+        }
+        val accessibilityManifest = PluginManifest(
+            id = "accessibility_plugin",
+            version = "1.0.0",
+            displayName = "Accessibility",
+            description = "Test-only GUI action.",
+            capabilities = setOf(PluginCapability.ACCESSIBILITY_AUTOMATION),
+            actions = listOf(
+                PluginActionSpec("click_text", PluginCapability.ACCESSIBILITY_AUTOMATION)
+            ),
+            maxExecutionMillis = 150L
+        )
+        val registry = PluginRegistry(
+            handlers = listOf(accessibilityHandler),
+            consentStore = PluginConsentStore { true },
+            auditLog = PluginAuditLog {},
+            accessChecker = testAccessChecker
+        )
+        assertTrue(registry.install(accessibilityManifest))
+
+        val result = AtomicReference<PluginExecutionResult?>()
+        val worker = Thread {
+            result.set(registry.execute(PluginExecutionRequest("accessibility_plugin", "click_text")))
+        }.apply {
+            isDaemon = true
+            start()
+        }
+
+        assertTrue(started.await(2, TimeUnit.SECONDS))
+        worker.join(2_000L)
+
+        assertFalse(worker.isAlive)
+        assertFalse(result.get()?.success ?: true)
+        assertEquals(PluginExecutionStatus.ACTION_UNVERIFIED, result.get()?.status)
+        assertTrue(result.get()?.message?.contains("outcome is unverified") == true)
+        assertTrue(result.get()?.message?.contains("Inspect the screen before retrying") == true)
     }
 
 }

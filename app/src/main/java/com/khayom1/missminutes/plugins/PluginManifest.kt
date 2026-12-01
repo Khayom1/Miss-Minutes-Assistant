@@ -56,7 +56,11 @@ data class PluginManifest(
     val maxExecutionMillis: Long = 1_500L
 )
 
-data class PluginActionOutput(val success: Boolean, val message: String)
+data class PluginActionOutput(
+    val success: Boolean,
+    val message: String,
+    val status: PluginExecutionStatus? = null
+)
 
 data class PluginExecutionRequest(
     val pluginId: String,
@@ -84,7 +88,9 @@ enum class PluginExecutionStatus {
     EXECUTION_CAPACITY_EXCEEDED,
     OUTPUT_REJECTED,
     TIMED_OUT,
-    CANCELLED
+    CANCELLED,
+    ACTION_OBSERVED,
+    ACTION_UNVERIFIED
 }
 
 data class PluginExecutionResult(

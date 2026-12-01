@@ -14,6 +14,7 @@ import com.khayom1.missminutes.ai.TtsProvider
 import com.khayom1.missminutes.memory.AndroidKeystoreConversationCipher
 import com.khayom1.missminutes.memory.LocalConversationStore
 import com.khayom1.missminutes.ui.MissMinutesApp
+import com.khayom1.missminutes.update.UpdateScheduler
 
 class MainActivity : ComponentActivity() {
     private var ttsProvider: TtsProvider? = null
@@ -22,6 +23,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        UpdateScheduler.schedule(applicationContext)
 
         val transport = OkHttpAiHttpTransport()
         val apiKeyStore = AndroidDeepSeekApiKeyStore(applicationContext)

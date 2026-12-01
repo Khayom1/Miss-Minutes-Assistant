@@ -12,6 +12,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -131,6 +133,20 @@ class MainActivityTest {
         composeRule.onNodeWithText("How can I help?").assertIsDisplayed()
     }
 
+    private fun openDrawer() {
+        composeRule.onNodeWithTag("app_menu").performClick()
+    }
+
+    private fun openSettings() {
+        openDrawer()
+        composeRule.onNodeWithTag("main_nav_settings").performClick()
+    }
+
+    private fun openHistory() {
+        openDrawer()
+        composeRule.onNodeWithTag("main_nav_history").performClick()
+    }
+
     @Test
     fun guestWorkspaceOpensAssistantWithoutAccount() {
         waitForChatScreen()
@@ -162,25 +178,76 @@ class MainActivityTest {
     }
 
     @Test
-    fun topControlsExposeHistoryNewChatAndSettingsOnly() {
+    fun topControlsExposeDrawerHistoryNewChatAndSettings() {
         assertChatReady()
 
-        composeRule.onNodeWithText("History").assertIsDisplayed()
-        composeRule.onNodeWithText("New").assertIsDisplayed()
-        composeRule.onNodeWithText("Settings").assertIsDisplayed()
+        openDrawer()
+        composeRule.onNodeWithTag("main_nav_chat").assertIsDisplayed()
+        composeRule.onNodeWithTag("main_nav_history").assertIsDisplayed()
+        composeRule.onNodeWithTag("main_nav_settings").assertIsDisplayed()
         assertEquals(0, composeRule.onAllNodesWithText("Dashboard").fetchSemanticsNodes().size)
 
-        composeRule.onNodeWithText("History").performClick()
+        composeRule.onNodeWithTag("main_nav_history").performClick()
         composeRule.onNodeWithText("Conversation history").assertIsDisplayed()
 
-        composeRule.onNodeWithText("Settings").performClick()
+        openDrawer()
+        composeRule.onNodeWithTag("main_nav_settings").performClick()
         composeRule.onAllNodesWithText("App settings").get(0).assertIsDisplayed()
 
-        composeRule.onNodeWithText("New").performClick()
+        composeRule.onNodeWithTag("new_chat_action").performClick()
         waitForChatScreen()
         composeRule.onNodeWithText("How can I help?").assertIsDisplayed()
     }
 
+    @Test
+    fun settingsAreOrganizedIntoReadableSections() {
+        assertChatReady()
+        openSettings()
+
+        listOf(
+            "Language & appearance",
+            "AI & voice",
+            "Assistant controls",
+            "Connections & agents",
+            "Plugins & device tools",
+            "Tasks & memory",
+            "Backup & data",
+            "App updates"
+        ).forEach { heading ->
+            composeRule.onNodeWithText(heading).performScrollTo().assertIsDisplayed()
+        }
+    }
+
+
+    @Test
+    fun appUpdateSettingsExposeTheInAppUpdateControls() {
+        assertChatReady()
+        openSettings()
+        composeRule.onNodeWithTag("settings_section_updates").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("app_update_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("update_check_now").assertIsDisplayed()
+    }
+
+    @Test
+    fun githubConnectionIsAvailableInSettings() {
+        assertChatReady()
+        openSettings()
+        composeRule.onNodeWithText("Connections & agents").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("GitHub").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("github_create_token").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("github_token_input").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("github_connect").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun settingsSectionsCanBeReachedByScrolling() {
+        assertChatReady()
+        openSettings()
+
+        composeRule.onNodeWithTag("settings_section_connections").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("GitHub").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("github_create_token").performScrollTo().assertIsDisplayed()
+    }
     @Test
     fun chatComposerCallsInjectedProviderAndRendersItsResponse() {
         assertChatReady()
@@ -216,17 +283,23 @@ class MainActivityTest {
             composeRule.onAllNodesWithText("Mock AI response").fetchSemanticsNodes().isNotEmpty()
         }
 
-        composeRule.onNodeWithText("History").performClick()
+        openHistory()
         composeRule.onNodeWithText("Persistent conversation title").assertIsDisplayed()
+        val conversationId = conversationStore.listConversations("guest-local").single().id
+        composeRule.onNodeWithTag("history_more_$conversationId").performClick()
         composeRule.onNodeWithText("Open").performClick()
-        // The same conversation title is also rendered in History, so wait for
-        // the Chat-only composer before asserting that navigation completed.
+        // A restored conversation is not an empty workspace; verify its message and composer.
         waitForChatScreen()
-        composeRule.onNodeWithText("How can I help?").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_input").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_message_list")
+            .performScrollToNode(hasText("Persistent conversation title"))
+        composeRule.onNodeWithText("Persistent conversation title").assertIsDisplayed()
         composeRule.waitUntil(timeoutMillis = 5_000) {
             composeRule.onAllNodesWithText("Mock AI response").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText("Mock AI response").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_message_list")
+            .performScrollToNode(hasText("Mock AI response"))
+        composeRule.onNodeWithText("Mock AI response").assertIsDisplayed()
     }
 
     @Test
@@ -241,14 +314,16 @@ class MainActivityTest {
             composeRule.onAllNodesWithText("Thinking…").fetchSemanticsNodes().isNotEmpty()
         }
 
-        composeRule.onNodeWithText("History").performClick()
-        composeRule.onNodeWithText("New conversation").performClick()
+        openHistory()
+        composeRule.onNodeWithTag("new_chat_action").performClick()
         // Navigation happens after the new row is committed and loaded off the UI thread.
         waitForChatScreen()
         composeRule.onNodeWithText("How can I help?").assertIsDisplayed()
         composeRule.onNodeWithTag("chat_input").assertIsDisplayed()
 
-        lateCompletion.complete(AiCompletion(content = "Late original conversation response", model = "test-mock"))
+        composeRule.runOnIdle {
+            lateCompletion.complete(AiCompletion(content = "Late original conversation response", model = "test-mock"))
+        }
         composeRule.waitForIdle()
         assertEquals(
             0,
@@ -273,7 +348,9 @@ class MainActivityTest {
             composeRule.onAllNodesWithTag("chat_send").fetchSemanticsNodes().isNotEmpty()
         }
 
-        pending.complete(AiCompletion(content = "Cancelled late response", model = "test-mock"))
+        composeRule.runOnIdle {
+            pending.complete(AiCompletion(content = "Cancelled late response", model = "test-mock"))
+        }
         composeRule.waitForIdle()
         assertTrue(composeRule.onAllNodesWithText("Cancelled late response").fetchSemanticsNodes().isEmpty())
 
@@ -290,7 +367,7 @@ class MainActivityTest {
     @Test
     fun savedMemoryIsSentOnlyAfterExplicitOptIn() {
         assertChatReady()
-        composeRule.onNodeWithText("Settings").performClick()
+        openSettings()
         composeRule.onNodeWithTag("memory_input").performScrollTo()
         composeRule.onNodeWithTag("memory_input").performTextInput("Prefers concise Tajik explanations")
         composeRule.onNodeWithText("Save memory").performScrollTo().performClick()
@@ -327,6 +404,14 @@ class MainActivityTest {
     }
 
     @Test
+    fun chatShowsAnimatedMissMinutesIdentityAndTwoWayVoiceControls() {
+        assertChatReady()
+        composeRule.onNodeWithTag("miss_minutes_avatar").assertIsDisplayed()
+        composeRule.onNodeWithTag("speech_input").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_composer").assertIsDisplayed()
+    }
+
+    @Test
     fun rejectedDeepSeekKeyShowsClearSettingsHintWithoutAccountGate() {
         assertChatReady()
         aiProvider.nextError = AiProviderException.InvalidApiKey()
@@ -344,7 +429,7 @@ class MainActivityTest {
     @Test
     fun settingsSavesAndRemovesUserOwnedDeepSeekKey() {
         assertChatReady()
-        composeRule.onNodeWithText("Settings").performClick()
+        openSettings()
         composeRule.onNodeWithTag("deepseek_api_key")
             .performScrollTo()
             .performTextInput("sk-user-owned-test-key-123456")
@@ -361,7 +446,7 @@ class MainActivityTest {
     @Test
     fun settingsExposeExplicitFloatingAssistantControls() {
         assertChatReady()
-        composeRule.onNodeWithText("Settings").performClick()
+        openSettings()
 
         composeRule.onNodeWithText("Floating assistant").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("overlay_start").performScrollTo().assertIsDisplayed()
@@ -371,7 +456,7 @@ class MainActivityTest {
     @Test
     fun settingsShowsMicrophoneDisclosureBeforeListeningIsEnabled() {
         assertChatReady()
-        composeRule.onNodeWithText("Settings").performClick()
+        openSettings()
 
         composeRule.onNodeWithTag("wake_phrase_disclosure").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("wake_phrase_disclosure").assertTextContains("Android 12+", substring = true)
@@ -383,7 +468,7 @@ class MainActivityTest {
     @Test
     fun settingsExposeEncryptedBackupAndRestoreControls() {
         assertChatReady()
-        composeRule.onNodeWithText("Settings").performClick()
+        openSettings()
         composeRule.onNodeWithText("Backup and restore").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Backup password (at least 10 characters)")
             .performScrollTo().assertIsDisplayed()
@@ -395,7 +480,7 @@ class MainActivityTest {
     @Test
     fun settingsExposeLocalPluginPackageImportWithoutBackupPassword() {
         assertChatReady()
-        composeRule.onNodeWithText("Settings").performClick()
+        openSettings()
 
         composeRule.onNodeWithTag("plugin_package_import")
             .performScrollTo()
@@ -408,7 +493,7 @@ class MainActivityTest {
     @Test
     fun settingsCanToggleDarkTheme() {
         assertChatReady()
-        composeRule.onNodeWithText("Settings").performClick()
+        openSettings()
         val themeSwitch = composeRule.onNodeWithTag("dark_mode_switch")
         themeSwitch.performScrollTo()
         themeSwitch.assertIsOff()
@@ -420,27 +505,32 @@ class MainActivityTest {
     @Test
     fun settingsSwitchesBetweenSupportedLanguages() {
         assertChatReady()
-        composeRule.onNodeWithText("Settings").performClick()
+        openSettings()
 
-        composeRule.onNodeWithText("Русский").performScrollTo().performClick()
+        // Reveal the Appearance section; language choices are grouped at the top.
+        composeRule.onNodeWithTag("settings_section_appearance").performScrollTo()
+        composeRule.onNodeWithText("Русский").performClick()
         composeRule.waitUntil(timeoutMillis = 2_000) {
             composeRule.onAllNodesWithText("Настройки приложения").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onAllNodesWithText("Настройки приложения").get(0).performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Язык").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_section_appearance").performScrollTo()
+        composeRule.onNodeWithTag("settings_section_appearance").assertIsDisplayed()
+        composeRule.onNodeWithText("Язык").assertIsDisplayed()
 
-        composeRule.onNodeWithText("Тоҷикӣ").performScrollTo().performClick()
+        composeRule.onNodeWithTag("settings_section_appearance").performScrollTo()
+        composeRule.onNodeWithText("Тоҷикӣ").performClick()
         composeRule.waitUntil(timeoutMillis = 2_000) {
             composeRule.onAllNodesWithText("Танзимоти барнома").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onAllNodesWithText("Танзимоти барнома").get(0).performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Забон").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_section_appearance").performScrollTo()
+        composeRule.onNodeWithTag("settings_section_appearance").assertIsDisplayed()
+        composeRule.onNodeWithText("Забон").assertIsDisplayed()
     }
 
     @Test
     fun connectedPluginToolsAreAutomaticallyInjectedIntoModelRequests() {
         assertChatReady()
-        composeRule.onNodeWithText("Settings").performClick()
+        openSettings()
         composeRule.onNodeWithTag("device_capability_device_info")
             .performScrollTo()
             .performClick()

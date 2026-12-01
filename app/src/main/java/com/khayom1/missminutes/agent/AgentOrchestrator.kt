@@ -431,7 +431,9 @@ class AgentOrchestrator(
                 com.khayom1.missminutes.plugins.PluginExecutionStatus.FAILED,
                 com.khayom1.missminutes.plugins.PluginExecutionStatus.TIMED_OUT,
                 com.khayom1.missminutes.plugins.PluginExecutionStatus.CANCELLED,
-                com.khayom1.missminutes.plugins.PluginExecutionStatus.OUTPUT_REJECTED
+                com.khayom1.missminutes.plugins.PluginExecutionStatus.OUTPUT_REJECTED,
+                com.khayom1.missminutes.plugins.PluginExecutionStatus.ACTION_OBSERVED,
+                com.khayom1.missminutes.plugins.PluginExecutionStatus.ACTION_UNVERIFIED
             )
             val finalNode = running.getValue(pending.id).copy(
                 status = when {

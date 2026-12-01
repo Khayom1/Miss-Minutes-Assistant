@@ -1,0 +1,101 @@
+name: Publish signed Android release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: miss-minutes-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build and publish signed APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Checkout tagged source
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools"
+
+      - name: Install Android platform
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Validate release signing secrets and decode keystore
+        env:
+          MM_RELEASE_KEYSTORE_BASE64: ${{ secrets.MM_RELEASE_KEYSTORE_BASE64 }}
+        run: |
+          test -n "$MM_RELEASE_KEYSTORE_BASE64" || { echo "::error::MM_RELEASE_KEYSTORE_BASE64 is not configured"; exit 1; }
+          printf '%s' "$MM_RELEASE_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/miss-minutes-release.jks"
+          test -s "$RUNNER_TEMP/miss-minutes-release.jks"
+          echo "MM_RELEASE_KEYSTORE_PATH=$RUNNER_TEMP/miss-minutes-release.jks" >> "$GITHUB_ENV"
+
+      - name: Build signed release APK
+        env:
+          MM_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.MM_RELEASE_KEYSTORE_PASSWORD }}
+          MM_RELEASE_KEY_ALIAS: ${{ secrets.MM_RELEASE_KEY_ALIAS }}
+          MM_RELEASE_KEY_PASSWORD: ${{ secrets.MM_RELEASE_KEY_PASSWORD }}
+        run: |
+          test -n "$MM_RELEASE_KEYSTORE_PASSWORD"
+          test -n "$MM_RELEASE_KEY_ALIAS"
+          test -n "$MM_RELEASE_KEY_PASSWORD"
+          ./gradlew --no-daemon :app:assembleRelease
+          test -s app/build/outputs/apk/release/app-release.apk
+
+      - name: Prepare APK and update manifest
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+          REPOSITORY: ${{ github.repository }}
+          SERVER_URL: ${{ github.server_url }}
+        run: |
+          mkdir -p release
+          cp app/build/outputs/apk/release/app-release.apk release/Miss-Minutes.apk
+          VERSION_CODE="$(sed -n 's/^[[:space:]]*versionCode = \([0-9][0-9]*\).*/\1/p' app/build.gradle.kts | head -n 1)"
+          VERSION_NAME="$(sed -n 's/^[[:space:]]*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts | head -n 1)"
+          TAG_VERSION="${RELEASE_TAG#v}"
+          test -n "$VERSION_CODE"
+          test "$VERSION_NAME" = "$TAG_VERSION" || { echo "::error::Tag and versionName must match"; exit 1; }
+          SHA256="$(sha256sum release/Miss-Minutes.apk | awk '{print $1}')"
+          APK_URL="$SERVER_URL/$REPOSITORY/releases/download/$RELEASE_TAG/Miss-Minutes.apk"
+          export VERSION_CODE VERSION_NAME APK_URL SHA256
+          python3 - <<'PY'
+          import json, os
+          manifest = {
+              "schemaVersion": 1,
+              "packageName": "com.khayom1.missminutes",
+              "versionCode": int(os.environ["VERSION_CODE"]),
+              "versionName": os.environ["VERSION_NAME"],
+              "apkUrl": os.environ["APK_URL"],
+              "sha256": os.environ["SHA256"],
+              "releaseNotes": f"Miss Minutes {os.environ['VERSION_NAME']}."
+          }
+          with open("release/latest.json", "w", encoding="utf-8") as stream:
+              json.dump(manifest, stream, ensure_ascii=False, indent=2)
+          PY
+          sha256sum release/Miss-Minutes.apk > release/SHA256SUMS.txt
+          cat release/latest.json
+
+      - name: Publish GitHub Release assets
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: Miss Minutes ${{ github.ref_name }}
+          generate_release_notes: true
+          files: |
+            release/Miss-Minutes.apk
+            release/latest.json
+            release/SHA256SUMS.txt
