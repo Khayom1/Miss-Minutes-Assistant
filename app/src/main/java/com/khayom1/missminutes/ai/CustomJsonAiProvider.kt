@@ -123,7 +123,7 @@ class CustomJsonAiProvider(
         }
 
         val base = config.baseUrl.trim().trimEnd('/')
-        val path = config.apiPath.trim()
+        val path = config.apiPath.trim().replace("{{model}}", URLEncoder.encode(config.model, "UTF-8"))
         var endpoint = if (base.endsWith(path.substringBefore('?'))) base + path.substring(path.substringBefore('?').length) else "$base$path"
         if (key.isNotBlank() && config.apiKeyQueryParameter.isNotBlank()) {
             val separator = if (endpoint.contains('?')) '&' else '?'
