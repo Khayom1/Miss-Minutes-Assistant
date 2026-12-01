@@ -2160,7 +2160,7 @@ fun MissMinutesApp(
                                 } else {
                                     copy.providerNeedsKey
                                 },
-                                localAiStatus = copy.localAiUnavailable,
+                                localAiStatus = if (localModelInstalled) {\n                                    when (language) {\n                                        AppLanguage.Tajik -> "Модели маҳаллӣ насб шудааст · офлайн"\n                                        AppLanguage.Russian -> "Локальная модель установлена · офлайн"\n                                        AppLanguage.English -> "Local model installed · offline"\n                                    }\n                                } else copy.localAiUnavailable,
                                 voiceStatus = copy.voiceNeedsSetup
                             )
                             AppScreen.History -> HistoryScreen(
