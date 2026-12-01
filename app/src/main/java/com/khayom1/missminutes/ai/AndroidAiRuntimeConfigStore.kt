@@ -20,7 +20,7 @@ data class AiRuntimeConfig(
         val host = uri.host?.lowercase() ?: throw IllegalArgumentException("Provider URL must include a host.")
         val localHost = host == "localhost" || host == "::1" || host == "127.0.0.1" ||
             host.startsWith("10.") || host.startsWith("192.168.") ||
-            host.matches(Regex("^172\.(1[6-9]|2[0-9]|3[01])\..+")) || host.endsWith(".local")
+            host.matches(Regex("""^172\.(1[6-9]|2[0-9]|3[01])\..+""")) || host.endsWith(".local")
         require(uri.scheme == "https" || (uri.scheme == "http" && localHost)) {
             "Use HTTPS. HTTP is allowed only for a local/private network AI server."
         }
