@@ -2536,6 +2536,48 @@ private fun ChatScreen(
             }
         }
 
+        val latestAssistantMessage = messages.lastOrNull { !it.isUser }
+        if (latestAssistantMessage != null || speechListening) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("chat_voice_console"),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (speechListening || speakingMessageId != null) {
+                    Text(
+                        if (speechListening) {
+                            when (language) {
+                                AppLanguage.Tajik -> "Гӯш мекунам…"
+                                AppLanguage.Russian -> "Слушаю…"
+                                AppLanguage.English -> "Listening…"
+                            }
+                        } else {
+                            voicePreparing
+                        },
+                        modifier = Modifier.weight(1f),
+                        color = MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+                IconButton(
+                    onClick = { latestAssistantMessage?.let(onSpeak) },
+                    enabled = latestAssistantMessage != null,
+                    modifier = Modifier.testTag("voice_reply")
+                ) {
+                    Icon(
+                        Icons.Filled.VolumeUp,
+                        contentDescription = if (speakingMessageId == latestAssistantMessage?.id) {
+                            copy.stopSpeaking
+                        } else {
+                            copy.speak
+                        }
+                    )
+                }
+            }
+        }
+
         val voiceMessage = voiceError ?: speechError
         if (voiceMessage != null) {
             Text(
