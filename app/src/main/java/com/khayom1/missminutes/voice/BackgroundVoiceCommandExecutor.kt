@@ -46,8 +46,16 @@ internal object BackgroundVoiceCommandExecutor {
 
         val keyStore = AndroidDeepSeekApiKeyStore(appContext)
         return try {
+            val runtimeConfig = AndroidAiRuntimeConfigStore(appContext).load()
+            if (runtimeConfig.mode == AiRuntimeMode.LOCAL) {
+                return Outcome.NeedsSetup(
+                    "Offline local AI currently supports chat only. Switch to an API provider to use voice-controlled app actions."
+                )
+            }
             val apiKey = keyStore.load()
-                ?: return Outcome.NeedsSetup("Add your DeepSeek API key in Miss Minutes Settings before using background AI commands.")
+            if (apiKey.isNullOrBlank() && !runtimeConfig.usesLocalHttp) {
+                return Outcome.NeedsSetup("Add an API key for the selected provider in Miss Minutes AI settings before using voice actions.")
+            }
             val orchestrator = AgentTaskRuntime.get(appContext)
             val readyTools = orchestrator.availablePluginTools().filter {
                 it.access is PluginAccessDecision.Granted
@@ -58,8 +66,9 @@ internal object BackgroundVoiceCommandExecutor {
                 )
             }
             val definitions = PluginToolSchemaFactory.toAiToolDefinitions(readyTools)
-            val provider = DirectDeepSeekProvider(
-                keySource = DeepSeekApiKeySource { apiKey },
+            val provider = OpenAiCompatibleAiProvider(
+                configSource = { runtimeConfig },
+                apiKeySource = { apiKey },
                 transport = OkHttpAiHttpTransport()
             )
             val pendingDangerousAction = PendingDangerousActionStore.peek(appContext)
@@ -135,11 +144,11 @@ internal object BackgroundVoiceCommandExecutor {
         } catch (error: CancellationException) {
             throw error
         } catch (error: AiProviderException.MissingApiKey) {
-            Outcome.NeedsSetup("Add your DeepSeek API key in Miss Minutes Settings to run background AI commands.")
+            Outcome.NeedsSetup("Add an API key for the selected provider in Miss Minutes AI settings to run voice actions.")
         } catch (error: AiProviderException.InvalidApiKey) {
-            Outcome.Completed("DeepSeek rejected the saved API key. Update it in Miss Minutes Settings.")
+            Outcome.Completed("The selected provider rejected the saved API key. Update it in Miss Minutes AI settings.")
         } catch (error: AiProviderException.RateLimited) {
-            Outcome.Completed("DeepSeek rate limit reached. The request was not retried.")
+            Outcome.Completed("The selected AI provider rate limit was reached. The request was not retried.")
         } catch (_: Exception) {
             Outcome.Completed("Miss Minutes could not complete the request. Check the foreground app and network, then try again.")
         }
