@@ -22,7 +22,8 @@ data class LocalModelDeviceAssessment(
 
 /**
  * Owns user-selected .litertlm files. Model weights live in app-private files,
- * never in the APK or assets. A downloaded catalog item is verified by SHA-256.
+ * never in the APK or assets. The starter catalog download is verified by SHA-256;
+ * imported files are size-checked and then validated by the LiteRT-LM engine.
  */
 class AndroidLocalModelManager(private val context: Context) {
     private val modelsDirectory = File(context.filesDir, "ai-models")
@@ -113,7 +114,7 @@ class AndroidLocalModelManager(private val context: Context) {
                     }
                 }
                 require(downloaded == declaredLength) { "The model download was incomplete." }
-                val actualHash = digest.digest().joinToString("") { "%02x".format(it) }
+                val actualHash = digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
                 require(actualHash.equals(STARTER_SHA256, ignoreCase = true)) {
                     "The downloaded model failed its SHA-256 integrity check."
                 }
@@ -149,7 +150,6 @@ class AndroidLocalModelManager(private val context: Context) {
         val free = StatFs(context.filesDir.absolutePath).availableBytes
         require(free >= REQUIRED_FREE_STORAGE) { "Not enough free storage to import a local model." }
         try {
-            val digest = MessageDigest.getInstance("SHA-256")
             var size = 0L
             val source = context.contentResolver.openInputStream(uri)
                 ?: throw IllegalArgumentException("Android could not open the selected model file.")
@@ -165,7 +165,6 @@ class AndroidLocalModelManager(private val context: Context) {
                         require(size <= MAX_MODEL_BYTES && size + REQUIRED_STORAGE_MARGIN <= free) {
                             "The selected model is too large for the available storage."
                         }
-                        digest.update(buffer, 0, count)
                         output.write(buffer, 0, count)
                     }
                     output.flush()
@@ -176,7 +175,6 @@ class AndroidLocalModelManager(private val context: Context) {
                     throw error
                 }
             }
-            require(digest.digest().isNotEmpty()) // Consume the streaming digest for the imported model.
             require(size in MIN_MODEL_BYTES..MAX_MODEL_BYTES) {
                 "The selected file is too small or too large to be a supported text model."
             }
