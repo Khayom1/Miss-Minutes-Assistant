@@ -200,9 +200,9 @@ internal fun AiRuntimeSettingsPanel(
                     label = { Text("Base URL") },
                     supportingText = {
                         Text(tr(
-                            "HTTPS ҳатмӣ аст. HTTP танҳо барои localhost ё шабакаи маҳаллӣ иҷозат дода мешавад.",
-                            "HTTPS обязателен. HTTP разрешён только для localhost или локальной сети.",
-                            "HTTPS is required. HTTP is allowed only for localhost or a private LAN server."
+                            "HTTPS ҳатмӣ аст. HTTP танҳо барои localhost иҷозат дода мешавад.",
+                            "HTTPS обязателен. HTTP разрешён только для localhost.",
+                            "HTTPS is required. HTTP is allowed only for localhost."
                         ))
                     }
                 )
