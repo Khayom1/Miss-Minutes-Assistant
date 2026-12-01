@@ -293,7 +293,7 @@ class MainActivityTest {
         composeRule.onNodeWithTag("chat_input").assertIsDisplayed()
         composeRule.onNodeWithTag("chat_message_list")
             .performScrollToNode(hasText("Persistent conversation title"))
-        composeRule.onNodeWithText("Persistent conversation title").assertIsDisplayed()
+        composeRule.onAllNodesWithText("Persistent conversation title").get(0).assertIsDisplayed()
         composeRule.waitUntil(timeoutMillis = 5_000) {
             composeRule.onAllNodesWithText("Mock AI response").fetchSemanticsNodes().isNotEmpty()
         }
@@ -546,7 +546,7 @@ class MainActivityTest {
         composeRule.onNodeWithTag("plugin_access_android_device_status_calendar_summary")
             .performScrollTo()
             .assertIsDisplayed()
-        composeRule.onNodeWithText("New").performClick()
+        composeRule.onNodeWithTag("new_chat_action").performClick()
         // Creating/loading a conversation is asynchronous; wait for Chat to be
         // composed before interacting with its input field.
         waitForChatScreen()
