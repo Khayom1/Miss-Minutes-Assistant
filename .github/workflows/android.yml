@@ -58,16 +58,14 @@ jobs:
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          import re
 
-          workflow = Path(".github/workflows/android.yml").read_text(encoding="utf-8")
-          match = re.search(
-              r"(?ms)^  pull_request:\\s*\\n(.*?)(?=^  [a-zA-Z_]+:|\\Z)",
-              workflow,
-          )
-          if match is None:
-              raise SystemExit("Android CI has no pull_request trigger.")
-          trigger = match.group(1)
+          lines = Path(".github/workflows/android.yml").read_text(encoding="utf-8").splitlines()
+          try:
+              start = lines.index("  pull_request:")
+              end = lines.index("  workflow_dispatch:", start + 1)
+          except ValueError:
+              raise SystemExit("Android CI has no complete pull_request trigger.")
+          trigger = " ".join(lines[start:end])
           missing = [
               branch for branch in ("main", "phase/**", "feature/**")
               if branch not in trigger
