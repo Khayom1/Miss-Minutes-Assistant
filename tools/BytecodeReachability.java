@@ -9,8 +9,8 @@ import org.w3c.dom.*;
 /**
  * Conservative app-local bytecode reachability graph.
  * Direct invoke edges are exact at the bytecode symbolic-reference level.
- * Virtual/interface calls are expanded to all app classes that declare a compatible
- * name+descriptor method; this is intentionally conservative, not whole-program proof.
+ * Virtual/interface calls are expanded only to app classes assignable to the
+ * symbolic receiver type; this is conservative, not whole-program proof.
  */
 public final class BytecodeReachability {
   record Method(String owner, String name, String desc) {
