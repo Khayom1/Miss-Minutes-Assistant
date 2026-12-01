@@ -176,7 +176,8 @@ class AndroidLocalModelManager(private val context: Context) {
                     throw error
                 }
             }
-            require(digest.digest().isNotEmpty()) // Consume the streaming digest for the imported model.\n            require(size in MIN_MODEL_BYTES..MAX_MODEL_BYTES) {
+            require(digest.digest().isNotEmpty()) // Consume the streaming digest for the imported model.
+            require(size in MIN_MODEL_BYTES..MAX_MODEL_BYTES) {
                 "The selected file is too small or too large to be a supported text model."
             }
             if (destination.exists()) require(destination.delete()) { "Could not replace the previous imported model." }
