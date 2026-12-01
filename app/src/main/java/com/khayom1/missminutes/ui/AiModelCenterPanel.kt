@@ -75,7 +75,7 @@ internal fun AiModelCenterPanel(
         else -> en
     }
     val memory = remember(context) {
-        val manager = context.getSystemService(ActivityManager::class.java)
+        val manager = requireNotNull(context.getSystemService(ActivityManager::class.java))
         val info = ActivityManager.MemoryInfo()
         manager.getMemoryInfo(info)
         val totalMb = (info.totalMem / (1024L * 1024L)).toInt().coerceAtLeast(1)
