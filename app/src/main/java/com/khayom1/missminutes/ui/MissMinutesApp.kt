@@ -8,9 +8,19 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material3.Surface
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
@@ -33,16 +43,25 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.NavigationDrawerItem
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -66,6 +85,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -1863,91 +1884,238 @@ fun MissMinutesApp(
         }
     }
 
-    MaterialTheme(colorScheme = if (darkTheme) darkColorScheme() else lightColorScheme()) {
+    val appColors = if (darkTheme) {
+        darkColorScheme(
+            primary = Color(0xFFF1A766),
+            onPrimary = Color(0xFF34200E),
+            primaryContainer = Color(0xFF60401F),
+            onPrimaryContainer = Color(0xFFFFE2C4),
+            secondary = Color(0xFFD4B99D),
+            background = Color(0xFF151310),
+            surface = Color(0xFF1B1815),
+            surfaceVariant = Color(0xFF494037),
+            surfaceContainerLow = Color(0xFF211D19),
+            surfaceContainer = Color(0xFF28231E),
+            surfaceContainerHigh = Color(0xFF332D26),
+            onSurface = Color(0xFFF1E9E0),
+            onSurfaceVariant = Color(0xFFC8BDB1),
+            outline = Color(0xFF918477),
+            outlineVariant = Color(0xFF494139)
+        )
+    } else {
+        lightColorScheme(
+            primary = Color(0xFF9A541F),
+            onPrimary = Color.White,
+            primaryContainer = Color(0xFFFFE4CA),
+            onPrimaryContainer = Color(0xFF351A05),
+            secondary = Color(0xFF705B49),
+            background = Color(0xFFFFFCF8),
+            surface = Color(0xFFFFFCF8),
+            surfaceVariant = Color(0xFFF1E7DD),
+            surfaceContainerLow = Color(0xFFFAF5EF),
+            surfaceContainer = Color(0xFFF4ECE3),
+            surfaceContainerHigh = Color(0xFFECE3D9),
+            onSurface = Color(0xFF211A14),
+            onSurfaceVariant = Color(0xFF685D52),
+            outline = Color(0xFF817469),
+            outlineVariant = Color(0xFFD9CEC3)
+        )
+    }
+
+    MaterialTheme(colorScheme = appColors) {
+        val drawerState = rememberDrawerState(DrawerValue.Closed)
         when {
             isRestoring -> LoadingScreen()
             else -> {
-                val screen = AppScreen.valueOf(selectedScreenName).let { if (it == AppScreen.Dashboard) AppScreen.Chat else it }
-                Scaffold(
-                    topBar = {
-                        CenterAlignedTopAppBar(
-                            title = {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(1.dp)
+                val screen = AppScreen.valueOf(selectedScreenName)
+                    .let { if (it == AppScreen.Dashboard) AppScreen.Chat else it }
+                val appBarTitle = when (screen) {
+                    AppScreen.Chat -> conversationSummaries
+                        .firstOrNull { it.id == activeConversationId }
+                        ?.title ?: ProductIdentity.NAME
+                    AppScreen.Dashboard -> ProductIdentity.NAME
+                    AppScreen.History -> copy.historyTitle
+                    AppScreen.Settings -> copy.settingsTitle
+                }
+                ModalNavigationDrawer(
+                    drawerState = drawerState,
+                    drawerContent = {
+                        ModalDrawerSheet(
+                            modifier = Modifier.fillMaxHeight(),
+                            drawerContainerColor = MaterialTheme.colorScheme.surface
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(horizontal = 14.dp, vertical = 18.dp),
+                                verticalArrangement = Arrangement.spacedBy(7.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    Text(
-                                        text = ProductIdentity.NAME,
-                                        fontWeight = FontWeight.SemiBold,
-                                        style = MaterialTheme.typography.titleMedium
-                                    )
-                                    Text(
-                                        text = when (screen) {
-                                            AppScreen.Chat -> when (language) {
-                                                AppLanguage.Tajik -> "Муҳити корӣ · Чат"
-                                                AppLanguage.Russian -> "Рабочее пространство · Чат"
-                                                AppLanguage.English -> "Workspace · Chat"
-                                            }
-                                            AppScreen.History -> when (language) {
-                                                AppLanguage.Tajik -> "Муҳити корӣ · Таърих"
-                                                AppLanguage.Russian -> "Рабочее пространство · История"
-                                                AppLanguage.English -> "Workspace · History"
-                                            }
-                                            AppScreen.Settings -> when (language) {
-                                                AppLanguage.Tajik -> "Муҳити корӣ · Танзимот"
-                                                AppLanguage.Russian -> "Рабочее пространство · Настройки"
-                                                AppLanguage.English -> "Workspace · Settings"
-                                            }
-                                            AppScreen.Dashboard -> ProductIdentity.NAME
-                                        },
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        style = MaterialTheme.typography.labelSmall
-                                    )
+                                    MissMinutesAvatar(Modifier.size(42.dp))
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            ProductIdentity.NAME,
+                                            style = MaterialTheme.typography.titleLarge,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            when (language) {
+                                                AppLanguage.Tajik -> "Ёвари зеҳни сунъӣ"
+                                                AppLanguage.Russian -> "ИИ-помощник"
+                                                AppLanguage.English -> "AI assistant"
+                                            },
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    }
                                 }
-                            },
-                            actions = {
-                                TextButton(
-                                    onClick = startNewConversation,
-                                    modifier = Modifier.testTag("new_chat_action")
-                                ) {
+                                Spacer(Modifier.height(8.dp))
+                                NavigationDrawerItem(
+                                    label = {
+                                        Text(
+                                            when (language) {
+                                                AppLanguage.Tajik -> "Чати нав"
+                                                AppLanguage.Russian -> "Новый чат"
+                                                AppLanguage.English -> "New chat"
+                                            }
+                                        )
+                                    },
+                                    selected = false,
+                                    onClick = {
+                                        scope.launch { drawerState.close() }
+                                        startNewConversation()
+                                    },
+                                    icon = {
+                                        Icon(Icons.Filled.Add, contentDescription = null)
+                                    },
+                                    modifier = Modifier.testTag("main_nav_chat")
+                                )
+                                NavigationDrawerItem(
+                                    label = { Text(copy.history) },
+                                    selected = screen == AppScreen.History,
+                                    onClick = {
+                                        selectedScreenName = AppScreen.History.name
+                                        scope.launch { drawerState.close() }
+                                    },
+                                    icon = {
+                                        Icon(Icons.Filled.History, contentDescription = null)
+                                    },
+                                    modifier = Modifier.testTag("main_nav_history")
+                                )
+                                if (conversationSummaries.isNotEmpty()) {
                                     Text(
                                         when (language) {
-                                            AppLanguage.English -> "New"
-                                            AppLanguage.Russian -> "Новый"
-                                            AppLanguage.Tajik -> "Нав"
-                                        }
+                                            AppLanguage.Tajik -> "ГУФТУГӮҲОИ ОХИРИН"
+                                            AppLanguage.Russian -> "НЕДАВНИЕ ДИАЛОГИ"
+                                            AppLanguage.English -> "RECENT CHATS"
+                                        },
+                                        modifier = Modifier.padding(start = 14.dp, top = 12.dp, bottom = 3.dp),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold
                                     )
+                                    conversationSummaries.take(5).forEachIndexed { index, conversation ->
+                                        NavigationDrawerItem(
+                                            label = {
+                                                Text(
+                                                    conversation.title,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            },
+                                            selected = activeConversationId == conversation.id,
+                                            onClick = {
+                                                openConversation(conversation.id)
+                                                scope.launch { drawerState.close() }
+                                            },
+                                            modifier = Modifier.testTag("drawer_recent_$index")
+                                        )
+                                    }
+                                    if (conversationSummaries.size > 5) {
+                                        TextButton(
+                                            onClick = {
+                                                selectedScreenName = AppScreen.History.name
+                                                scope.launch { drawerState.close() }
+                                            },
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text(
+                                                when (language) {
+                                                    AppLanguage.Tajik -> "Ҳамаи гуфтугӯҳо"
+                                                    AppLanguage.Russian -> "Все диалоги"
+                                                    AppLanguage.English -> "All conversations"
+                                                }
+                                            )
+                                        }
+                                    }
                                 }
+                                Spacer(Modifier.height(8.dp))
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                NavigationDrawerItem(
+                                    label = { Text(copy.settings) },
+                                    selected = screen == AppScreen.Settings,
+                                    onClick = {
+                                        selectedScreenName = AppScreen.Settings.name
+                                        scope.launch { drawerState.close() }
+                                    },
+                                    icon = {
+                                        Icon(Icons.Filled.Settings, contentDescription = null)
+                                    },
+                                    modifier = Modifier.testTag("main_nav_settings")
+                                )
                             }
-                        )
-                    },
-                    bottomBar = {
-                        NavigationBar {
-                            NavigationBarItem(
-                                selected = screen == AppScreen.Chat,
-                                onClick = { selectedScreenName = AppScreen.Chat.name },
-                                icon = { Text(AppScreen.Chat.symbol) },
-                                label = { Text(copy.chat) },
-                                modifier = Modifier.testTag("main_nav_chat")
-                            )
-                            NavigationBarItem(
-                                selected = screen == AppScreen.History,
-                                onClick = { selectedScreenName = AppScreen.History.name },
-                                icon = { Text(AppScreen.History.symbol) },
-                                label = { Text(copy.history) },
-                                modifier = Modifier.testTag("main_nav_history")
-                            )
-                            NavigationBarItem(
-                                selected = screen == AppScreen.Settings,
-                                onClick = { selectedScreenName = AppScreen.Settings.name },
-                                icon = { Text(AppScreen.Settings.symbol) },
-                                label = { Text(copy.settings) },
-                                modifier = Modifier.testTag("main_nav_settings")
-                            )
                         }
                     }
-                ) { innerPadding ->
-                    Column(
+                ) {
+                    Scaffold(
+                        topBar = {
+                            TopAppBar(
+                                title = {
+                                    Text(
+                                        appBarTitle,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                },
+                                navigationIcon = {
+                                    IconButton(
+                                        onClick = { scope.launch { drawerState.open() } },
+                                        modifier = Modifier.testTag("app_menu")
+                                    ) {
+                                        Icon(
+                                            Icons.Filled.Menu,
+                                            contentDescription = if (language == AppLanguage.Tajik) "Меню" else if (language == AppLanguage.Russian) "Меню" else "Menu"
+                                        )
+                                    }
+                                },
+                                actions = {
+                                    IconButton(
+                                        onClick = startNewConversation,
+                                        modifier = Modifier.testTag("new_chat_action")
+                                    ) {
+                                        Icon(
+                                            Icons.Filled.Add,
+                                            contentDescription = when (language) {
+                                                AppLanguage.Tajik -> "Чати нав"
+                                                AppLanguage.Russian -> "Новый чат"
+                                                AppLanguage.English -> "New chat"
+                                            }
+                                        )
+                                    }
+                                }
+                            )
+                        }
+                    ) { innerPadding ->
+                    Column(                    Column(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(innerPadding)
@@ -2164,6 +2332,7 @@ fun MissMinutesApp(
                         }
                     }
                 }
+                }
             }
         }
         pendingToolApproval?.let { approval ->
@@ -2210,269 +2379,115 @@ private fun ChatScreen(
     val messageListState = rememberLazyListState()
     val focusManager = LocalFocusManager.current
     var showConnectionInfo by rememberSaveable { mutableStateOf(false) }
-    val latestAssistantMessage = messages.lastOrNull { !it.isUser }
-    val voiceTitle = when (language) {
-        AppLanguage.Tajik -> "Овози Miss Minutes"
-        AppLanguage.Russian -> "Голос Miss Minutes"
-        AppLanguage.English -> "Miss Minutes voice"
-    }
-    val voiceStatus = when {
-        speechListening -> when (language) {
-            AppLanguage.Tajik -> "Гӯш мекунам — сухан ба матн мегузарад"
-            AppLanguage.Russian -> "Слушаю — речь преобразуется в текст"
-            AppLanguage.English -> "Listening — speech is transcribed to text"
-        }
-        speakingMessageId != null -> voicePreparing
-        voiceError != null || speechError != null -> when (language) {
-            AppLanguage.Tajik -> "Овоз дастрас нест"
-            AppLanguage.Russian -> "Голос недоступен"
-            AppLanguage.English -> "Voice unavailable"
-        }
-        else -> when (language) {
-            AppLanguage.Tajik -> "Микрофон танҳо баъди пахши тугма фаъол мешавад"
-            AppLanguage.Russian -> "Микрофон включается только после нажатия"
-            AppLanguage.English -> "The microphone starts only after you tap"
-        }
-    }
-    val voiceReplyLabel = if (latestAssistantMessage != null &&
-        speakingMessageId == latestAssistantMessage.id
-    ) copy.stopSpeaking else copy.speak
 
-    LaunchedEffect(messages.lastOrNull()?.id) {
-        if (messages.isNotEmpty()) messageListState.animateScrollToItem(messages.lastIndex)
+    val suggestions = when (language) {
+        AppLanguage.Tajik -> listOf(
+            "Ту чӣ кор карда метавонӣ?",
+            "Ба ман дар кор кӯмак кун",
+            "Фарқи A2A ва MCP чист?"
+        )
+        AppLanguage.Russian -> listOf(
+            "Что ты умеешь?",
+            "Помоги мне с задачей",
+            "Чем отличаются A2A и MCP?"
+        )
+        AppLanguage.English -> listOf(
+            "What can you do?",
+            "Help me with a task",
+            "What is the difference between A2A and MCP?"
+        )
+    }
+
+    LaunchedEffect(messages.lastOrNull()?.id, isSending) {
+        if (messages.isNotEmpty()) {
+            messageListState.animateScrollToItem(
+                if (isSending) messages.size else messages.lastIndex
+            )
+        }
     }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            MissMinutesAvatar(Modifier.size(64.dp))
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    ProductIdentity.NAME,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    when (language) {
-                        AppLanguage.Tajik -> "Ёвари шахсии шумо"
-                        AppLanguage.Russian -> "Ваш персональный помощник"
-                        AppLanguage.English -> "Your personal assistant"
-                    },
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primaryContainer
-            ) {
-                Text(
-                    when {
-                        isSending -> when (language) {
-                            AppLanguage.Tajik -> "Фикр…"
-                            AppLanguage.Russian -> "Думаю…"
-                            AppLanguage.English -> "Thinking…"
-                        }
-                        speechListening -> when (language) {
-                            AppLanguage.Tajik -> "Гӯш"
-                            AppLanguage.Russian -> "Слушаю"
-                            AppLanguage.English -> "Listening"
-                        }
-                        else -> when (language) {
-                            AppLanguage.Tajik -> "Омода"
-                            AppLanguage.Russian -> "Готова"
-                            AppLanguage.English -> "Ready"
-                        }
-                    },
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-            }
-        }
-
-        Card(
-            modifier = Modifier.fillMaxWidth().testTag("chat_voice_console"),
-            shape = RoundedCornerShape(24.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-            )
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(9.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(voiceTitle, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            voiceStatus,
-                            color = if (speechListening || speakingMessageId != null) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        listOf(9, 16, 25, 19, 12, 22, 11).forEachIndexed { index, barHeight ->
-                            Box(
-                                modifier = Modifier
-                                    .width(4.dp)
-                                    .height((if (speechListening || speakingMessageId != null) barHeight else 6).dp)
-                                    .background(
-                                        color = if (speechListening || speakingMessageId != null) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.outlineVariant
-                                        },
-                                        shape = CircleShape
-                                    )
-                            )
-                        }
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Button(
-                        onClick = onSpeechInput,
-                        enabled = !isSending,
-                        modifier = Modifier.weight(1f).testTag("speech_input"),
-                        shape = RoundedCornerShape(16.dp)
-                    ) {
-                        Text(if (speechListening) copy.stopListening else copy.dictate)
-                    }
-                    OutlinedButton(
-                        onClick = { latestAssistantMessage?.let(onSpeak) },
-                        enabled = latestAssistantMessage != null,
-                        modifier = Modifier.weight(1f).testTag("voice_reply"),
-                        shape = RoundedCornerShape(16.dp)
-                    ) {
-                        Text(voiceReplyLabel)
-                    }
-                }
-                Text(
-                    when (language) {
-                        AppLanguage.Tajik -> "Шинохти нутқ дар худи Android иҷро мешавад, агар модели офлайнии забон насб бошад. Ҷавоб бо овози офлайнии дастгоҳ хонда мешавад. Диктант танҳо матнро пур мекунад — фиристодан бо интихоби шумо аст."
-                        AppLanguage.Russian -> "Распознавание выполняется на устройстве при наличии офлайн-модели языка. Ответ озвучивается системным офлайн-голосом. Диктовка только заполняет текст — отправка остаётся под вашим контролем."
-                        AppLanguage.English -> "Speech recognition uses an installed on-device language model. Replies use the device's offline voice. Dictation only fills the draft; sending remains your choice."
-                    },
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.labelSmall
-                )
-            }
-        }
-
-        if (voiceError != null || speechError != null) {
-            Text(
-                text = voiceError ?: speechError.orEmpty(),
-                modifier = Modifier.fillMaxWidth().testTag("voice_error"),
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodySmall
-            )
-        }
-
-        TextButton(
-            onClick = { showConnectionInfo = !showConnectionInfo },
-            modifier = Modifier.testTag("chat_connection_info")
-        ) {
-            Text(
-                when (language) {
-                    AppLanguage.Tajik -> if (showConnectionInfo) "Пӯшидани маълумоти пайвастшавӣ" else "Маълумот дар бораи AI ва махфият"
-                    AppLanguage.Russian -> if (showConnectionInfo) "Скрыть сведения о подключении" else "ИИ и конфиденциальность"
-                    AppLanguage.English -> if (showConnectionInfo) "Hide connection details" else "AI and privacy details"
-                }
-            )
-        }
-        if (showConnectionInfo) {
-            Text(
-                copy.gatewayNotice,
-                modifier = Modifier.fillMaxWidth().testTag("chat_gateway_notice"),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall
-            )
-        }
-
-        if (error != null) {
-            Text(
-                text = error,
-                modifier = Modifier.fillMaxWidth().testTag("chat_error"),
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodySmall
-            )
-        }
-
         if (messages.isEmpty()) {
             Box(
-                modifier = Modifier.weight(1f).fillMaxWidth().testTag("chat_empty_state"),
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .testTag("chat_empty_state"),
                 contentAlignment = Alignment.Center
             ) {
                 Column(
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    MissMinutesAvatar(Modifier.size(52.dp))
                     Text(
                         copy.welcomeTitle,
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.SemiBold
                     )
                     Text(
                         copy.welcomeBody,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodyMedium
                     )
-                    Text(
-                        when (language) {
-                            AppLanguage.Tajik -> "Метавонед нависед ё бо овоз диктант кунед."
-                            AppLanguage.Russian -> "Напишите сообщение или продиктуйте его."
-                            AppLanguage.English -> "Type a message or dictate it with your voice."
-                        },
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        val suggestions = when (language) {
-                            AppLanguage.Tajik -> listOf("Ту чӣ кор карда метавонӣ?", "Ба ман дар кор кӯмак кун", "Фарқи A2A ва MCP чист?")
-                            AppLanguage.Russian -> listOf("Что ты умеешь?", "Помоги мне с задачей", "Чем отличаются A2A и MCP?")
-                            AppLanguage.English -> listOf("What can you do?", "Help me with a task", "What is the difference between A2A and MCP?")
-                        }
                         suggestions.forEachIndexed { index, suggestion ->
-                            TextButton(
+                            AssistChip(
                                 onClick = { onDraftChange(suggestion) },
+                                label = { Text(suggestion, maxLines = 1) },
                                 modifier = Modifier.testTag("chat_suggestion_$index")
-                            ) {
-                                Text(suggestion)
-                            }
+                            )
                         }
+                    }
+                    TextButton(
+                        onClick = { showConnectionInfo = !showConnectionInfo },
+                        modifier = Modifier.testTag("chat_connection_info")
+                    ) {
+                        Text(
+                            when (language) {
+                                AppLanguage.Tajik -> if (showConnectionInfo) "Пӯшонидани маълумот" else "AI ва махфият"
+                                AppLanguage.Russian -> if (showConnectionInfo) "Скрыть сведения" else "ИИ и конфиденциальность"
+                                AppLanguage.English -> if (showConnectionInfo) "Hide details" else "AI and privacy"
+                            },
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+                    if (showConnectionInfo) {
+                        Text(
+                            copy.gatewayNotice,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp)
+                                .testTag("chat_gateway_notice"),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall
+                        )
                     }
                 }
             }
         } else {
             LazyColumn(
                 state = messageListState,
-                modifier = Modifier.weight(1f).fillMaxWidth().testTag("chat_message_list"),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .testTag("chat_message_list"),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                    horizontal = 4.dp,
+                    vertical = 12.dp
+                ),
+                verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
                 items(messages, key = { it.id }) { message ->
                     MessageBubble(
@@ -2484,61 +2499,133 @@ private fun ChatScreen(
                 }
                 if (isSending) {
                     item(key = "assistant-thinking") {
-                        Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainer
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.Start
                         ) {
-                            Text(
-                                copy.sending,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                style = MaterialTheme.typography.bodySmall
-                            )
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerLow
+                            ) {
+                                Text(
+                                    copy.sending,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
                         }
                     }
                 }
             }
         }
 
-        Card(
-            modifier = Modifier.fillMaxWidth().testTag("chat_composer"),
-            shape = RoundedCornerShape(22.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainer
+        if (error != null) {
+            Surface(
+                modifier = Modifier.fillMaxWidth().testTag("chat_error"),
+                color = MaterialTheme.colorScheme.errorContainer,
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Text(
+                    text = error,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        }
+
+        val voiceMessage = voiceError ?: speechError
+        if (voiceMessage != null) {
+            Text(
+                text = voiceMessage,
+                modifier = Modifier.fillMaxWidth().testTag("voice_error"),
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall
             )
+        }
+
+        if (speechListening) {
+            Text(
+                when (language) {
+                    AppLanguage.Tajik -> "Гӯш мекунам…"
+                    AppLanguage.Russian -> "Слушаю…"
+                    AppLanguage.English -> "Listening…"
+                },
+                color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.labelMedium
+            )
+        }
+
+        Surface(
+            modifier = Modifier.fillMaxWidth().testTag("chat_composer"),
+            shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            tonalElevation = 1.dp,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                IconButton(
+                    onClick = onSpeechInput,
+                    enabled = !isSending,
+                    modifier = Modifier.testTag("speech_input")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Mic,
+                        contentDescription = copy.dictate,
+                        tint = if (speechListening) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 OutlinedTextField(
                     value = draft,
                     onValueChange = { if (it.length <= 8_000) onDraftChange(it) },
-                    modifier = Modifier.weight(1f).testTag("chat_input"),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("chat_input"),
                     placeholder = { Text(copy.composerHint) },
-                    maxLines = 4,
+                    maxLines = 5,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                     keyboardActions = KeyboardActions(onSend = {
                         focusManager.clearFocus()
-                        if (!isSending) onSend()
-                    })
+                        if (!isSending && draft.isNotBlank()) onSend()
+                    }),
+                    shape = RoundedCornerShape(22.dp)
                 )
-                if (isSending) {
-                    TextButton(
-                        onClick = onCancel,
-                        modifier = Modifier.testTag("chat_cancel")
-                    ) {
-                        Text(copy.cancel)
+                Surface(
+                    shape = CircleShape,
+                    color = if (draft.isNotBlank() || isSending) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHigh
                     }
-                } else {
-                    Button(
-                        onClick = { focusManager.clearFocus(); onSend() },
-                        enabled = draft.isNotBlank(),
-                        modifier = Modifier.testTag("chat_send"),
-                        shape = RoundedCornerShape(16.dp)
+                ) {
+                    IconButton(
+                        onClick = {
+                            focusManager.clearFocus()
+                            if (isSending) onCancel() else onSend()
+                        },
+                        enabled = isSending || draft.isNotBlank(),
+                        modifier = Modifier
+                            .size(46.dp)
+                            .testTag(if (isSending) "chat_cancel" else "chat_send")
                     ) {
-                        Text(copy.send)
+                        if (isSending) {
+                            Text("■", color = MaterialTheme.colorScheme.onPrimary)
+                        } else {
+                            Icon(
+                                Icons.Filled.ArrowUpward,
+                                contentDescription = copy.send,
+                                tint = if (draft.isNotBlank()) MaterialTheme.colorScheme.onPrimary
+                                else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }
@@ -2553,58 +2640,63 @@ private fun MessageBubble(
     speakLabel: String,
     onSpeak: () -> Unit
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = if (message.isUser) Arrangement.End else Arrangement.Start
-    ) {
-        Card(
-            modifier = Modifier.fillMaxWidth(0.9f),
-            shape = RoundedCornerShape(
-                topStart = 20.dp,
-                topEnd = 20.dp,
-                bottomEnd = if (message.isUser) 6.dp else 20.dp,
-                bottomStart = if (message.isUser) 20.dp else 6.dp
-            ),
-            colors = CardDefaults.cardColors(
-                containerColor = if (message.isUser) {
-                    MaterialTheme.colorScheme.primaryContainer
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerHigh
-                }
-            )
+    if (message.isUser) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End
         ) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+            Surface(
+                modifier = Modifier.fillMaxWidth(0.88f),
+                shape = RoundedCornerShape(
+                    topStart = 22.dp,
+                    topEnd = 22.dp,
+                    bottomStart = 22.dp,
+                    bottomEnd = 7.dp
+                ),
+                color = MaterialTheme.colorScheme.secondaryContainer
             ) {
                 Text(
-                    text = if (message.isUser) youLabel else ProductIdentity.NAME,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (message.isUser) {
-                        MaterialTheme.colorScheme.onPrimaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.primary
-                    }
-                )
-                Text(
                     text = message.text,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
                     style = MaterialTheme.typography.bodyLarge
                 )
-                if (!message.isUser) {
-                    TextButton(
-                        onClick = onSpeak,
-                        modifier = Modifier.testTag("tts_message")
-                    ) {
-                        Text(speakLabel)
-                    }
-                }
+            }
+        }
+    } else {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                ProductIdentity.NAME,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Text(
+                text = message.text,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            TextButton(
+                onClick = onSpeak,
+                modifier = Modifier.testTag("tts_message")
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.VolumeUp,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(speakLabel)
             }
         }
     }
 }
 
 @Composable
+private fun DashboardScreen(@Composable
 private fun DashboardScreen(
     copy: UiCopy,
     accountLabel: String,
@@ -2671,51 +2763,165 @@ private fun HistoryScreen(
     onCancelDeleteAll: () -> Unit
 ) {
     val clipboard = LocalClipboardManager.current
+    var expandedConversationId by remember { mutableStateOf<String?>(null) }
     val labels = when (language) {
-        AppLanguage.English -> listOf("New conversation", "Export all data", "Delete all local data", "Open", "Delete", "messages", "Cancel", "Delete", "Export preview; copying happens only when you choose Copy", "Encrypted export")
-        AppLanguage.Russian -> listOf("Новый диалог", "Экспорт всех данных", "Удалить все локальные данные", "Открыть", "Удалить", "сообщений", "Отмена", "Удалить", "Предпросмотр экспорта; копирование выполняется только по вашему выбору", "Зашифрованный экспорт")
-        AppLanguage.Tajik -> listOf("Гуфтугӯи нав", "Содироти ҳамаи маълумот", "Пок кардани ҳамаи маълумоти маҳаллӣ", "Кушодан", "Пок кардан", "паём", "Бекор кардан", "Пок кардан", "Намунаи содирот; нусхабардорӣ танҳо бо интихоби шумо иҷро мешавад", "Содироти рамзгузоришуда")
+        AppLanguage.English -> listOf(
+            "New conversation", "Export all data", "Delete all local data",
+            "Open", "Delete", "messages", "Cancel", "Delete",
+            "Export preview; copying happens only when you choose Copy", "Export"
+        )
+        AppLanguage.Russian -> listOf(
+            "Новый диалог", "Экспорт всех данных", "Удалить все локальные данные",
+            "Открыть", "Удалить", "сообщений", "Отмена", "Удалить",
+            "Предпросмотр экспорта; копирование выполняется только по вашему выбору", "Экспорт"
+        )
+        AppLanguage.Tajik -> listOf(
+            "Гуфтугӯи нав", "Содироти ҳамаи маълумот", "Пок кардани ҳамаи маълумоти маҳаллӣ",
+            "Кушодан", "Пок кардан", "паём", "Бекор кардан", "Пок кардан",
+            "Намунаи содирот; нусхабардорӣ танҳо бо интихоби шумо иҷро мешавад", "Содирот"
+        )
     }
+
     Column(
-        modifier = Modifier.fillMaxSize().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 18.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text(copy.historyTitle, style = MaterialTheme.typography.headlineMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = onNewConversation) { Text(labels[0]) }
-            TextButton(onClick = onExport, enabled = conversations.isNotEmpty()) { Text(labels[1]) }
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(copy.historyTitle, style = MaterialTheme.typography.headlineSmall)
+            Text(
+                when (language) {
+                    AppLanguage.Tajik -> "Гуфтугӯҳои охирини шумо дар ин телефон."
+                    AppLanguage.Russian -> "Ваши последние диалоги на этом устройстве."
+                    AppLanguage.English -> "Your recent conversations on this device."
+                },
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall
+            )
         }
-        TextButton(onClick = onRequestDeleteAll, enabled = conversations.isNotEmpty()) {
-            Text(labels[2], color = MaterialTheme.colorScheme.error)
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            OutlinedButton(
+                onClick = onExport,
+                enabled = conversations.isNotEmpty(),
+                modifier = Modifier.weight(1f)
+            ) {
+                Text(labels[1])
+            }
+            TextButton(
+                onClick = onRequestDeleteAll,
+                enabled = conversations.isNotEmpty()
+            ) {
+                Text(
+                    labels[2],
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.labelMedium
+                )
+            }
         }
+
         if (exportError != null) {
-            Text(exportError, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            Text(
+                exportError,
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall
+            )
         }
+
         if (conversations.isEmpty()) {
-            Text(copy.historyEmpty, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Box(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        copy.historyEmpty,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            }
         } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
                 items(conversations, key = { it.id }) { conversation ->
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable { onOpenConversation(conversation.id) }
+                            .padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Column(
-                            modifier = Modifier.fillMaxWidth().padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(vertical = 5.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
-                            Text(conversation.title, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                conversation.title,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                             Text(
                                 "${conversation.messageCount} ${labels[5]}",
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 style = MaterialTheme.typography.bodySmall
                             )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                TextButton(onClick = { onOpenConversation(conversation.id) }) { Text(labels[3]) }
-                                TextButton(onClick = { onExportConversation(conversation.id) }) { Text(labels[9]) }
-                                TextButton(onClick = { onRequestDelete(conversation.id) }) {
-                                    Text(labels[4], color = MaterialTheme.colorScheme.error)
-                                }
+                        }
+                        Box {
+                            IconButton(
+                                onClick = { expandedConversationId = conversation.id },
+                                modifier = Modifier.testTag("history_more_${conversation.id}")
+                            ) {
+                                Icon(
+                                    Icons.Filled.MoreVert,
+                                    contentDescription = if (language == AppLanguage.Tajik) "Амалиёт" else if (language == AppLanguage.Russian) "Действия" else "Actions"
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = expandedConversationId == conversation.id,
+                                onDismissRequest = { expandedConversationId = null }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text(labels[3]) },
+                                    onClick = {
+                                        expandedConversationId = null
+                                        onOpenConversation(conversation.id)
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(labels[9]) },
+                                    onClick = {
+                                        expandedConversationId = null
+                                        onExportConversation(conversation.id)
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(labels[4], color = MaterialTheme.colorScheme.error)
+                                    },
+                                    onClick = {
+                                        expandedConversationId = null
+                                        onRequestDelete(conversation.id)
+                                    }
+                                )
                             }
                         }
                     }
+                    HorizontalDivider(
+                        modifier = Modifier.padding(start = 14.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                    )
                 }
             }
         }
@@ -2724,7 +2930,9 @@ private fun HistoryScreen(
     if (exportPayload != null) {
         AlertDialog(
             onDismissRequest = onDismissExport,
-            title = { Text(if (language == AppLanguage.Tajik) "Содироти маълумот" else if (language == AppLanguage.Russian) "Экспорт данных" else "Export data") },
+            title = {
+                Text(if (language == AppLanguage.Tajik) "Содироти маълумот" else if (language == AppLanguage.Russian) "Экспорт данных" else "Export data")
+            },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(labels[8], style = MaterialTheme.typography.bodySmall)
@@ -2739,7 +2947,9 @@ private fun HistoryScreen(
                 TextButton(onClick = {
                     clipboard.setText(AnnotatedString(exportPayload))
                     onDismissExport()
-                }) { Text(if (language == AppLanguage.Tajik) "Нусхабардорӣ" else if (language == AppLanguage.Russian) "Копировать" else "Copy export") }
+                }) {
+                    Text(if (language == AppLanguage.Tajik) "Нусхабардорӣ" else if (language == AppLanguage.Russian) "Копировать" else "Copy export")
+                }
             },
             dismissButton = {
                 TextButton(onClick = onDismissExport) { Text(labels[6]) }
@@ -2750,8 +2960,12 @@ private fun HistoryScreen(
     if (pendingDeleteConversationId != null) {
         AlertDialog(
             onDismissRequest = onCancelDelete,
-            title = { Text(if (language == AppLanguage.Tajik) "Гуфтугӯ пок шавад?" else if (language == AppLanguage.Russian) "Удалить диалог?" else "Delete conversation?") },
-            text = { Text(if (language == AppLanguage.Tajik) "Ин амал танҳо ин гуфтугӯро аз телефони шумо пок мекунад." else if (language == AppLanguage.Russian) "Этот диалог будет удалён только с этого устройства." else "This conversation will be deleted from this device.") },
+            title = {
+                Text(if (language == AppLanguage.Tajik) "Гуфтугӯ пок шавад?" else if (language == AppLanguage.Russian) "Удалить диалог?" else "Delete conversation?")
+            },
+            text = {
+                Text(if (language == AppLanguage.Tajik) "Ин амал танҳо ин гуфтугӯро аз телефони шумо пок мекунад." else if (language == AppLanguage.Russian) "Этот диалог будет удалён только с этого устройства." else "This conversation will be deleted from this device.")
+            },
             confirmButton = {
                 TextButton(onClick = { onConfirmDelete(pendingDeleteConversationId) }) {
                     Text(labels[7], color = MaterialTheme.colorScheme.error)
@@ -2764,11 +2978,18 @@ private fun HistoryScreen(
     if (confirmDeleteAll) {
         AlertDialog(
             onDismissRequest = onCancelDeleteAll,
-            title = { Text(if (language == AppLanguage.Tajik) "Ҳамаи маълумоти маҳаллӣ пок шавад?" else if (language == AppLanguage.Russian) "Удалить все локальные данные?" else "Delete all local data?") },
-            text = { Text(if (language == AppLanguage.Tajik) "Ҳамаи гуфтугӯҳо ва хотираҳои маҳаллӣ пок мешаванд. Ин амал барқарор намешавад." else if (language == AppLanguage.Russian) "Все локальные диалоги и сохранённые воспоминания будут удалены. Это действие нельзя отменить." else "All local conversations and saved memories will be deleted. This cannot be undone.") },
+            title = {
+                Text(if (language == AppLanguage.Tajik) "Ҳамаи маълумоти маҳаллӣ пок шавад?" else if (language == AppLanguage.Russian) "Удалить все локальные данные?" else "Delete all local data?")
+            },
+            text = {
+                Text(if (language == AppLanguage.Tajik) "Ҳамаи гуфтугӯҳо ва хотираҳои маҳаллӣ пок мешаванд. Ин амал барқарор намешавад." else if (language == AppLanguage.Russian) "Все локальные диалоги и сохранённые воспоминания будут удалены. Это действие нельзя отменить." else "All local conversations and saved memories will be deleted. This cannot be undone.")
+            },
             confirmButton = {
                 TextButton(onClick = onConfirmDeleteAll) {
-                    Text(if (language == AppLanguage.Tajik) "Ҳамаашро пок кун" else if (language == AppLanguage.Russian) "Удалить всё" else "Delete everything", color = MaterialTheme.colorScheme.error)
+                    Text(
+                        if (language == AppLanguage.Tajik) "Ҳамаашро пок кун" else if (language == AppLanguage.Russian) "Удалить всё" else "Delete everything",
+                        color = MaterialTheme.colorScheme.error
+                    )
                 }
             },
             dismissButton = { TextButton(onClick = onCancelDeleteAll) { Text(labels[6]) } }
@@ -2777,6 +2998,7 @@ private fun HistoryScreen(
 }
 
 @Composable
+private fun SettingsSectionHeader(@Composable
 private fun SettingsSectionHeader(
     title: String,
     description: String,
@@ -2885,84 +3107,16 @@ private fun SettingsScreen(
     onConfirmBackupRestore: () -> Unit,
     onDismissBackupPreview: () -> Unit
 ) {
-    val settingsScope = rememberCoroutineScope()
     val settingsScrollState = rememberScrollState()
-    val sectionRequesters = remember { List(8) { BringIntoViewRequester() } }
-    var selectedSettingsSection by rememberSaveable { mutableStateOf(0) }
-    val sectionShortcuts = when (language) {
-        AppLanguage.Tajik -> listOf("Намуд", "AI", "Ёвар", "Пайваст", "Плагинҳо", "Вазифаҳо", "Маълумот", "Навсозӣ")
-        AppLanguage.Russian -> listOf("Вид", "ИИ", "Помощник", "Связи", "Плагины", "Задачи", "Данные", "Обновления")
-        AppLanguage.English -> listOf("Appearance", "AI", "Assistant", "Connections", "Plugins", "Tasks", "Data", "Updates")
-    }
-    val sectionDescriptions = when (language) {
-        AppLanguage.Tajik -> listOf(
-            "Забон ва намуди зоҳирии Miss Minutes-ро танзим кунед.",
-            "Провайдери AI ва калиди дастрасиро барои ҷавобҳо идора кунед.",
-            "Тарзи фаъолшавӣ, намоиш ва гӯшкунии ёварро танзим кунед.",
-            "GitHub, MCP ва агентҳои дурдасти A2A-ро пайваст кунед.",
-            "Плагинҳо ва иҷозатҳои абзорҳои телефониро назорат кунед.",
-            "Вазифаҳои AI ва хотираи маҳаллии ёварро идора кунед.",
-            "Нусхаи эҳтиётӣ созед ё маълумоти маҳаллиро барқарор кунед.",
-            "Версияи навро санҷед ва онро бе пок кардани маълумоти барнома насб кунед."
-        )
-        AppLanguage.Russian -> listOf(
-            "Настройте язык и внешний вид Miss Minutes.",
-            "Управляйте провайдером ИИ и ключом для ответов.",
-            "Настройте запуск, отображение и прослушивание помощника.",
-            "Подключайте GitHub, серверы MCP и удалённых агентов A2A.",
-            "Управляйте плагинами и разрешениями инструментов телефона.",
-            "Управляйте задачами ИИ и локальной памятью помощника.",
-            "Создавайте резервные копии и восстанавливайте локальные данные.",
-            "Проверяйте новые версии и устанавливайте их без удаления данных приложения."
-        )
-        AppLanguage.English -> listOf(
-            "Choose the app language and visual appearance.",
-            "Manage the AI provider and the key used for responses.",
-            "Configure how the assistant appears, starts and listens.",
-            "Connect GitHub, MCP servers and remote A2A agents.",
-            "Manage extensions and Android device-tool permissions.",
-            "Review AI tasks and manage the assistant's local memory.",
-            "Create backups and restore or manage local data.",
-            "Check for new versions and install them without removing app data."
-        )
-    }
     Column(
-        modifier = Modifier.fillMaxSize().padding(16.dp),
+        modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(copy.settingsTitle, style = MaterialTheme.typography.headlineMedium)
-            Text(
-                when (language) {
-                    AppLanguage.Tajik -> "Ҳар бахш вазифаи муайян дорад. Барои гузаштан ба бахши лозимӣ тугмаи онро интихоб кунед."
-                    AppLanguage.Russian -> "Каждый раздел отвечает за отдельную функцию. Выберите нужный раздел ниже."
-                    AppLanguage.English -> "Each area has a clear purpose. Choose a category to jump directly to its controls."
-                },
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall
-            )
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            sectionShortcuts.forEachIndexed { index, shortcut ->
-                FilterChip(
-                    selected = selectedSettingsSection == index,
-                    onClick = {
-                        selectedSettingsSection = index
-                        settingsScope.launch { sectionRequesters[index].bringIntoView() }
-                    },
-                    label = { Text(shortcut) },
-                    modifier = Modifier.testTag("settings_nav_$index")
-                )
-            }
-        }
         Column(
             modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(settingsScrollState),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
-        SettingsSectionHeader(if (language == AppLanguage.Tajik) "Намуди зоҳирӣ ва забон" else if (language == AppLanguage.Russian) "Язык и оформление" else "Language & appearance", sectionDescriptions[0], Modifier.bringIntoViewRequester(sectionRequesters[0]).testTag("settings_section_appearance"))
+        SettingsSectionHeader(if (language == AppLanguage.Tajik) "Намуди зоҳирӣ ва забон" else if (language == AppLanguage.Russian) "Язык и оформление" else "Language & appearance", sectionDescriptions[0], Modifier.testTag("settings_section_appearance"))
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(copy.language, fontWeight = FontWeight.SemiBold)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2996,7 +3150,7 @@ private fun SettingsScreen(
                 )
             }
         }
-        SettingsSectionHeader(if (language == AppLanguage.Tajik) "Зеҳни сунъӣ ва овоз" else if (language == AppLanguage.Russian) "ИИ и голос" else "AI & voice", sectionDescriptions[1], Modifier.bringIntoViewRequester(sectionRequesters[1]).testTag("settings_section_ai"))
+        SettingsSectionHeader(if (language == AppLanguage.Tajik) "Зеҳни сунъӣ ва овоз" else if (language == AppLanguage.Russian) "ИИ и голос" else "AI & voice", sectionDescriptions[1], Modifier.testTag("settings_section_ai"))
         val keyTitle = when (language) {
             AppLanguage.English -> "DeepSeek API key"
             AppLanguage.Russian -> "Ключ API DeepSeek"
@@ -3054,7 +3208,7 @@ private fun SettingsScreen(
                 }
             }
         }
-        SettingsSectionHeader(if (language == AppLanguage.Tajik) "Идоракунии ёвар" else if (language == AppLanguage.Russian) "Управление помощником" else "Assistant controls", sectionDescriptions[2], Modifier.bringIntoViewRequester(sectionRequesters[2]).testTag("settings_section_assistant"))
+        SettingsSectionHeader(if (language == AppLanguage.Tajik) "Идоракунии ёвар" else if (language == AppLanguage.Russian) "Управление помощником" else "Assistant controls", sectionDescriptions[2], Modifier.testTag("settings_section_assistant"))
         AssistantRoleSettingsPanel()
         val overlayContext = LocalContext.current
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -3182,7 +3336,7 @@ private fun SettingsScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodySmall
         )
-        SettingsSectionHeader(if (language == AppLanguage.Tajik) "Пайвастшавӣ ва агентҳо" else if (language == AppLanguage.Russian) "Подключения и агенты" else "Connections & agents", sectionDescriptions[3], Modifier.bringIntoViewRequester(sectionRequesters[3]).testTag("settings_section_connections"))
+        SettingsSectionHeader(if (language == AppLanguage.Tajik) "Пайвастшавӣ ва агентҳо" else if (language == AppLanguage.Russian) "Подключения и агенты" else "Connections & agents", sectionDescriptions[3], Modifier.testTag("settings_section_connections"))
         GitHubSettingsPanel(language = language)
         McpSettingsPanel(
             language = language,
@@ -3205,7 +3359,7 @@ private fun SettingsScreen(
             onRefresh = onRefreshA2a
         )
         SkillArchiveScanPanel(language = language)
-        SettingsSectionHeader(if (language == AppLanguage.Tajik) "Плагинҳо ва абзорҳои телефон" else if (language == AppLanguage.Russian) "Плагины и инструменты телефона" else "Plugins & device tools", sectionDescriptions[4], Modifier.bringIntoViewRequester(sectionRequesters[4]).testTag("settings_section_plugins"))
+        SettingsSectionHeader(if (language == AppLanguage.Tajik) "Плагинҳо ва абзорҳои телефон" else if (language == AppLanguage.Russian) "Плагины и инструменты телефона" else "Plugins & device tools", sectionDescriptions[4], Modifier.testTag("settings_section_plugins"))
         var pendingDeviceCommand by remember { mutableStateOf<DeviceToolCommand?>(null) }
         var deviceToolMessage by remember { mutableStateOf<String?>(null) }
         var shareTextDraft by rememberSaveable { mutableStateOf("") }
@@ -3615,7 +3769,7 @@ private fun SettingsScreen(
                 )
             }
         }
-        SettingsSectionHeader(if (language == AppLanguage.Tajik) "Вазифаҳо ва хотира" else if (language == AppLanguage.Russian) "Задачи и память" else "Tasks & memory", sectionDescriptions[5], Modifier.bringIntoViewRequester(sectionRequesters[5]).testTag("settings_section_tasks"))
+        SettingsSectionHeader(if (language == AppLanguage.Tajik) "Вазифаҳо ва хотира" else if (language == AppLanguage.Russian) "Задачи и память" else "Tasks & memory", sectionDescriptions[5], Modifier.testTag("settings_section_tasks"))
         var showAgentTaskPanel by rememberSaveable { mutableStateOf(false) }
         OutlinedButton(
             onClick = { showAgentTaskPanel = !showAgentTaskPanel },
@@ -3739,7 +3893,7 @@ private fun SettingsScreen(
             Text(copy.about, fontWeight = FontWeight.SemiBold)
             Text("${ProductIdentity.NAME} · ${copy.version} ${ProductIdentity.VERSION_NAME}")
         }
-        SettingsSectionHeader(if (language == AppLanguage.Tajik) "Нусхаи эҳтиётӣ ва маълумот" else if (language == AppLanguage.Russian) "Резервная копия и данные" else "Backup & data", sectionDescriptions[6], Modifier.bringIntoViewRequester(sectionRequesters[6]).testTag("settings_section_backup"))
+        SettingsSectionHeader(if (language == AppLanguage.Tajik) "Нусхаи эҳтиётӣ ва маълумот" else if (language == AppLanguage.Russian) "Резервная копия и данные" else "Backup & data", sectionDescriptions[6], Modifier.testTag("settings_section_backup"))
         BackupRestorePanel(
             language = language,
             categories = backupCategories,
@@ -3772,7 +3926,7 @@ private fun SettingsScreen(
             else if (language == AppLanguage.Russian) "Обновления приложения"
             else "App updates",
             sectionDescriptions[7],
-            Modifier.bringIntoViewRequester(sectionRequesters[7]).testTag("settings_section_updates")
+            Modifier.testTag("settings_section_updates")
         )
         AppUpdateSettingsPanel(language)
         }
