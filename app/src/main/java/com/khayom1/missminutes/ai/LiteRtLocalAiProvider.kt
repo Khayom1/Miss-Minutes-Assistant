@@ -22,7 +22,8 @@ import kotlinx.coroutines.withContext
 class LiteRtLocalAiProvider(
     context: Context,
     private val modelSource: () -> File?,
-    private val configSource: () -> AiRuntimeConfig
+    private val configSource: () -> AiRuntimeConfig,
+    private val modelSuitabilitySource: (File) -> Boolean = { true }
 ) : AiProvider, AutoCloseable {
     private val appContext = context.applicationContext
     private val executor = Executors.newSingleThreadExecutor { runnable ->
@@ -39,6 +40,7 @@ class LiteRtLocalAiProvider(
         val modelFile = withContext(Dispatchers.IO) { modelSource() }
             ?.takeIf { it.isFile && it.canRead() && it.length() > 0 }
             ?: throw AiProviderException.LocalModelMissing()
+        if (!modelSuitabilitySource(modelFile)) throw AiProviderException.DeviceIncompatibleModel()
 
         return withContext(dispatcher) {
             if (closed.get()) throw AiProviderException.Unavailable()
