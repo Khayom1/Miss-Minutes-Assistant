@@ -49,6 +49,7 @@ internal fun AiModelCenterPanel(
     language: AppLanguage,
     settingsStore: AiModelSettingsStore,
     localModelStore: LocalModelStore,
+    aiProvider: AiProvider,
     validateLocalModel: suspend (String) -> Unit
 ) {
     val context = LocalContext.current
