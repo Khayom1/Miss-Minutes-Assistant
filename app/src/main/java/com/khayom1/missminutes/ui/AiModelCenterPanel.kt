@@ -259,6 +259,7 @@ internal fun AiModelCenterPanel(
                                 val result = withContext(Dispatchers.IO) {
                                     runCatching {
                                         settingsStore.save(providerId, endpoint, model)
+                                        settingsStore.saveMaxOutputTokens(maxOutputTokens.toInt())
                                         if (providerId != "deepseek" && apiKey.isNotBlank()) settingsStore.saveApiKey(providerId, apiKey)
                                     }
                                 }
