@@ -91,7 +91,7 @@ class AndroidDeepSeekApiKeyStore(context: Context) : DeepSeekApiKeyStore {
 
     private fun encryptAndStore(preferenceKey: String, aad: ByteArray, apiKey: String) {
         val value = apiKey.trim()
-        require(value.length in 8..2_048 && value.none(Char::isWhitespace)) { "Enter a valid API key." }
+        require(value.length in 1..4_096 && value.none(Char::isWhitespace)) { "Enter a valid API key." }
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
         cipher.updateAAD(aad)
