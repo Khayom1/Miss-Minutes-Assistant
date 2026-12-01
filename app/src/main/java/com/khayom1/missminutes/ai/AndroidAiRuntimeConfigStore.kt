@@ -93,7 +93,7 @@ data class AiRuntimeConfig(
                 )
                 var sampleBody = customRequestTemplate
                 sampleTokens.forEach { (token, value) -> sampleBody = sampleBody.replace(token, value) }
-                require(!Regex("\\{\\{[a-zA-Z0-9_]+}}").containsMatchIn(sampleBody)) {
+                require(!Regex("\\{\\{[a-zA-Z0-9_]+\\}\\}").containsMatchIn(sampleBody)) {
                     "The custom request template contains an unknown token."
                 }
                 try {
