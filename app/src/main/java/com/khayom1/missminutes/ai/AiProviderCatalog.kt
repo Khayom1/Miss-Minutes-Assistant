@@ -4,7 +4,8 @@ enum class AiProviderProtocol {
     DEEPSEEK_NATIVE,
     OPENAI_CHAT_COMPLETIONS,
     GEMINI_NATIVE,
-    ANTHROPIC_MESSAGES
+    ANTHROPIC_MESSAGES,
+    LOCAL
 }
 
 data class AiProviderDescriptor(
@@ -23,6 +24,7 @@ data class AiProviderDescriptor(
 object AiProviderCatalog {
     val descriptors = listOf(
         AiProviderDescriptor("deepseek", "DeepSeek", AiProviderProtocol.DEEPSEEK_NATIVE, "https://api.deepseek.com/chat/completions", true),
+        AiProviderDescriptor("local", "Local model", AiProviderProtocol.LOCAL, null, false),
         AiProviderDescriptor("openai", "OpenAI", AiProviderProtocol.OPENAI_CHAT_COMPLETIONS, "https://api.openai.com/v1/chat/completions", true),
         AiProviderDescriptor("openrouter", "OpenRouter", AiProviderProtocol.OPENAI_CHAT_COMPLETIONS, "https://openrouter.ai/api/v1/chat/completions", true),
         AiProviderDescriptor("groq", "Groq", AiProviderProtocol.OPENAI_CHAT_COMPLETIONS, "https://api.groq.com/openai/v1/chat/completions", true),
