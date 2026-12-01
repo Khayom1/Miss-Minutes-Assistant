@@ -13,7 +13,8 @@ import javax.crypto.spec.GCMParameterSpec
 data class AiModelSettings(
     val providerId: String,
     val endpoint: String,
-    val model: String
+    val model: String,
+    val maxOutputTokens: Int
 )
 
 /** Persists model routing separately from API credentials; credentials are AES-GCM encrypted by Android Keystore. */
@@ -25,7 +26,8 @@ class AiModelSettingsStore(context: Context) {
         providerId = preferences.getString(KEY_PROVIDER, "deepseek")
             ?.takeIf { AiProviderCatalog.find(it) != null } ?: "deepseek",
         endpoint = preferences.getString(KEY_ENDPOINT, DEFAULT_ENDPOINT).orEmpty(),
-        model = preferences.getString(KEY_MODEL, DEFAULT_MODEL).orEmpty()
+        model = preferences.getString(KEY_MODEL, DEFAULT_MODEL).orEmpty(),
+        maxOutputTokens = preferences.getInt(KEY_MAX_OUTPUT_TOKENS, DEFAULT_MAX_OUTPUT_TOKENS).coerceIn(64, 768)
     )
 
     @Synchronized
@@ -44,6 +46,14 @@ class AiModelSettingsStore(context: Context) {
             .putString(KEY_ENDPOINT, endpoint.trim())
             .putString(KEY_MODEL, model.trim())
             .commit()) { "AI model settings could not be saved." }
+    }
+
+    @Synchronized
+    fun saveMaxOutputTokens(value: Int) {
+        require(value in 64..768) { "Output token limit must be between 64 and 768." }
+        check(preferences.edit().putInt(KEY_MAX_OUTPUT_TOKENS, value).commit()) {
+            "AI output limit could not be saved."
+        }
     }
 
     @Synchronized
@@ -121,6 +131,8 @@ class AiModelSettingsStore(context: Context) {
         private const val KEY_PROVIDER = "provider"
         private const val KEY_ENDPOINT = "endpoint"
         private const val KEY_MODEL = "model"
+        private const val KEY_MAX_OUTPUT_TOKENS = "max_output_tokens"
+        private const val DEFAULT_MAX_OUTPUT_TOKENS = 384
         private const val DEFAULT_ENDPOINT = "https://api.deepseek.com/chat/completions"
         private const val DEFAULT_MODEL = "deepseek-chat"
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
@@ -141,14 +153,15 @@ class AiModelCenterProvider(
 ) : AiProvider {
     override suspend fun complete(request: AiRequest): AiCompletion {
         val selected = settings.load()
+        val routedRequest = request.copy(maxOutputTokens = minOf(request.maxOutputTokens, selected.maxOutputTokens))
         return when (selected.providerId) {
             "deepseek" -> DirectDeepSeekProvider(
                 keySource = deepSeekKeySource,
                 transport = transport,
                 model = selected.model,
                 endpoint = selected.endpoint
-            ).complete(request)
-            "local" -> localProvider.complete(request)
+            ).complete(routedRequest)
+            "local" -> localProvider.complete(routedRequest)
             else -> {
                 val descriptor = AiProviderCatalog.find(selected.providerId)
                     ?: throw AiProviderException.Unavailable()
@@ -163,7 +176,7 @@ class AiModelCenterProvider(
                     ),
                     keySource = AiApiKeySource { credentials.loadApiKey(selected.providerId) },
                     transport = transport
-                ).complete(request)
+                ).complete(routedRequest)
             }
         }
     }
