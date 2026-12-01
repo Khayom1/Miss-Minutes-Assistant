@@ -13,6 +13,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import java.security.MessageDigest
 import java.util.ArrayDeque
+import java.util.IdentityHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
@@ -126,10 +127,20 @@ internal fun isCurrentAccessibilityServiceInstance(
 ): Boolean = currentService != null && currentService === candidate
 
 class AccessibilityAutomationService : AccessibilityService() {
-    private data class AccessibilityNodeSnapshot(
+    private class AccessibilityNodeSnapshot(
         val nodes: List<AccessibilityNodeInfo>,
-        val truncated: Boolean
-    )
+        private val parents: IdentityHashMap<AccessibilityNodeInfo, AccessibilityNodeInfo?>,
+        val truncated: Boolean,
+        private val ownedHandles: OwnedNodeHandles<AccessibilityNodeInfo>
+    ) : AutoCloseable {
+        fun parentOf(node: AccessibilityNodeInfo): AccessibilityNodeInfo? = parents[node]
+
+        override fun close() {
+            parents.clear()
+            ownedHandles.close()
+        }
+    }
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         synchronized(serviceLifecycleLock) {
@@ -165,86 +176,96 @@ class AccessibilityAutomationService : AccessibilityService() {
         val root = activeRoot() ?: return failure("No accessible foreground app window is available.")
         val packageName = root.packageName?.toString().orEmpty()
         val snapshot = collectNodes(root)
-        val renderedLines = ArrayList<String>(minOf(snapshot.nodes.size, MAX_OUTPUT_NODES))
-        var outputTruncated = snapshot.truncated
-        val sensitiveScanDeadline = SystemClock.uptimeMillis() + MAX_SENSITIVE_FIELD_SCAN_MS
-        for (node in snapshot.nodes) {
-            if (renderedLines.size >= MAX_OUTPUT_NODES) {
-                outputTruncated = true
-                break
-            }
-            val type = node.className?.toString()?.substringAfterLast('.') ?: "View"
-            val sensitiveAssessment = assessSensitiveField(node, root, sensitiveScanDeadline)
-            if (sensitiveAssessment == SensitiveFieldAssessment.INDETERMINATE) {
-                outputTruncated = true
-                break
-            }
-            val sensitiveField = shouldRedactSensitiveField(sensitiveAssessment)
-            val text = if (sensitiveField) "[authentication field redacted]" else redactSensitiveScreenText(node.text?.toString()?.trim().orEmpty())
-            val description = if (sensitiveField) "" else redactSensitiveScreenText(node.contentDescription?.toString()?.trim().orEmpty())
-            val hint = if (sensitiveField) "" else redactSensitiveScreenText(node.hintText?.toString()?.trim().orEmpty())
-            if (text.isBlank() && description.isBlank() && hint.isBlank() &&
-                !node.isEditable && !node.isClickable && !node.isScrollable
-            ) continue
+        return try {
+            val renderedLines = ArrayList<String>(minOf(snapshot.nodes.size, MAX_OUTPUT_NODES))
+            var outputTruncated = snapshot.truncated
+            val sensitiveScanDeadline = SystemClock.uptimeMillis() + MAX_SENSITIVE_FIELD_SCAN_MS
+            for (node in snapshot.nodes) {
+                if (renderedLines.size >= MAX_OUTPUT_NODES) {
+                    outputTruncated = true
+                    break
+                }
+                val type = node.className?.toString()?.substringAfterLast('.') ?: "View"
+                val sensitiveAssessment = assessSensitiveField(node, root, sensitiveScanDeadline)
+                if (sensitiveAssessment == SensitiveFieldAssessment.INDETERMINATE) {
+                    outputTruncated = true
+                    break
+                }
+                val sensitiveField = shouldRedactSensitiveField(sensitiveAssessment)
+                val text = if (sensitiveField) "[authentication field redacted]" else redactSensitiveScreenText(node.text?.toString()?.trim().orEmpty())
+                val description = if (sensitiveField) "" else redactSensitiveScreenText(node.contentDescription?.toString()?.trim().orEmpty())
+                val hint = if (sensitiveField) "" else redactSensitiveScreenText(node.hintText?.toString()?.trim().orEmpty())
+                if (text.isBlank() && description.isBlank() && hint.isBlank() &&
+                    !node.isEditable && !node.isClickable && !node.isScrollable
+                ) continue
 
-            renderedLines += buildString {
-                append('[').append(type).append(']')
-                if (text.isNotBlank()) append(" text=").append(text)
-                if (description.isNotBlank() && description != text) append(" description=").append(description)
-                if (hint.isNotBlank() && hint != text && hint != description) append(" hint=").append(hint)
-                if (node.isEditable) append(" editable")
-                if (node.isFocused) append(" focused")
-                if (node.isClickable) append(" clickable")
-                if (node.isScrollable) append(" scrollable")
+                renderedLines += buildString {
+                    append('[').append(type).append(']')
+                    if (text.isNotBlank()) append(" text=").append(text)
+                    if (description.isNotBlank() && description != text) append(" description=").append(description)
+                    if (hint.isNotBlank() && hint != text && hint != description) append(" hint=").append(hint)
+                    if (node.isEditable) append(" editable")
+                    if (node.isFocused) append(" focused")
+                    if (node.isClickable) append(" clickable")
+                    if (node.isScrollable) append(" scrollable")
+                }
             }
-        }
-        val observedAt = SystemClock.uptimeMillis()
-        val eventGenerationStable = inspectionEventGeneration == screenEventGeneration.get()
-        if (!eventGenerationStable) outputTruncated = true
-        val fingerprint = activeScreenFingerprint(root, snapshot)
-        val journalUpdate = if (fingerprint != null) {
-            screenObservationJournal.record(
-                fingerprint,
-                observedAt,
-                ScreenObservationOrigin.MODEL_INSPECTION
+            val observedAt = SystemClock.uptimeMillis()
+            val eventGenerationStable = inspectionEventGeneration == screenEventGeneration.get()
+            if (!eventGenerationStable) outputTruncated = true
+            val fingerprint = activeScreenFingerprint(root, snapshot)
+            val journalUpdate = if (fingerprint != null) {
+                screenObservationJournal.record(
+                    fingerprint,
+                    observedAt,
+                    ScreenObservationOrigin.MODEL_INSPECTION
+                )
+            } else {
+                null
+            }
+            val contextNote = buildList {
+                if (journalUpdate?.changedSinceLastInspection == true) {
+                    add("The foreground screen differs from the previous model observation; discard earlier target assumptions.")
+                }
+                if (journalUpdate?.revisitedRecentScreen == true) {
+                    add("This screen matches a recent earlier screen; re-check its current state before acting.")
+                }
+                if (!eventGenerationStable) {
+                    add("Accessibility events changed during capture; request a fresh screen observation.")
+                }
+            }.joinToString(" ")
+            val renderedSnapshot = formatAccessibilityScreenSnapshot(
+                packageName = packageName,
+                nodeLines = renderedLines,
+                truncated = outputTruncated,
+                maxCharacters = MAX_SCREEN_CHARACTERS,
+                contextNote = contextNote
             )
-        } else {
-            null
+            if (fingerprint != null && eventGenerationStable &&
+                canIssueScreenObservationLease(outputTruncated, renderedSnapshot)
+            ) {
+                screenObservationLease.record(fingerprint, observedAt, inspectionEventGeneration)
+            } else {
+                screenObservationLease.clear()
+            }
+            success(renderedSnapshot)
+        } finally {
+            snapshot.close()
         }
-        val contextNote = buildList {
-            if (journalUpdate?.changedSinceLastInspection == true) {
-                add("The foreground screen differs from the previous model observation; discard earlier target assumptions.")
-            }
-            if (journalUpdate?.revisitedRecentScreen == true) {
-                add("This screen matches a recent earlier screen; re-check its current state before acting.")
-            }
-            if (!eventGenerationStable) {
-                add("Accessibility events changed during capture; request a fresh screen observation.")
-            }
-        }.joinToString(" ")
-        val renderedSnapshot = formatAccessibilityScreenSnapshot(
-            packageName = packageName,
-            nodeLines = renderedLines,
-            truncated = outputTruncated,
-            maxCharacters = MAX_SCREEN_CHARACTERS,
-            contextNote = contextNote
-        )
-        if (fingerprint != null && eventGenerationStable &&
-            canIssueScreenObservationLease(outputTruncated, renderedSnapshot)
-        ) {
-            screenObservationLease.record(fingerprint, observedAt, inspectionEventGeneration)
-        } else {
-            screenObservationLease.clear()
-        }
-        return success(renderedSnapshot)
     }
+
     /**
      * Builds a bounded, on-demand fingerprint for post-action verification.
      * Credential fields are represented only by a redacted marker; only a SHA-256 digest leaves this method.
      */
     private fun activeScreenFingerprint(): String? {
         val root = activeRoot() ?: return null
-        return activeScreenFingerprint(root, collectNodes(root))
+        val snapshot = collectNodes(root)
+        return try {
+            activeScreenFingerprint(root, snapshot)
+        } finally {
+            snapshot.close()
+        }
     }
 
     private fun activeScreenFingerprint(
@@ -300,62 +321,66 @@ class AccessibilityAutomationService : AccessibilityService() {
         }
         val root = activeRoot() ?: return failure("No accessible foreground app window is available.")
         val snapshot = collectNodes(root)
-        if (snapshot.truncated) {
-            return failure("The screen tree snapshot exceeded its node, depth, or time budget; no click was attempted. Request a fresh screen observation.")
-        }
-        val allNodes = snapshot.nodes.filter { it.isVisibleToUser }
-        val highRiskContext = allNodes.asSequence()
-            .flatMap { nodeLabels(it).asSequence() }
-            .firstOrNull(AccessibilityAutomationPolicy::isHighRiskControlLabel)
-        val directRisk = AccessibilityAutomationPolicy.isHighRiskControlLabel(query)
-        val contextualRisk = AccessibilityAutomationPolicy.isConfirmationControlLabel(query) &&
-            !highRiskContext.isNullOrBlank()
-        val isDangerous = directRisk || contextualRisk || allowDangerousAction
-        val reason = when {
-            directRisk -> query
-            !highRiskContext.isNullOrBlank() -> highRiskContext
-            else -> null
-        }
-        if (isDangerous && !allowDangerousAction) {
-            val riskReason = reason ?: query
-            val packageName = root.packageName?.toString().orEmpty()
-            val saved = packageName.isNotBlank() &&
-                PendingDangerousActionStore.save(this, query, riskReason, packageName)
-            return if (saved) {
-                "CONFIRMATION_REQUIRED: " + riskReason +
-                    " may be destructive, financial, or affect account security. A separate confirmation is required before clicking " +
-                    query + "."
-            } else {
-                failure("This control is high risk and was blocked. The confirmation request could not be stored.")
+        return try {
+            if (snapshot.truncated) {
+                return failure("The screen tree snapshot exceeded its node, depth, or time budget; no click was attempted. Request a fresh screen observation.")
             }
-        }
-        if (allowDangerousAction) {
-            val packageName = root.packageName?.toString().orEmpty()
-            if (reason.isNullOrBlank() || !PendingDangerousActionStore.consumeIfCurrentContext(
-                    this,
-                    query,
-                    packageName,
-                    reason
-                )
-            ) {
-                return failure("The pending dangerous-action approval does not match this app screen or visible control.")
+            val allNodes = snapshot.nodes.filter { it.isVisibleToUser }
+            val highRiskContext = allNodes.asSequence()
+                .flatMap { nodeLabels(it).asSequence() }
+                .firstOrNull(AccessibilityAutomationPolicy::isHighRiskControlLabel)
+            val directRisk = AccessibilityAutomationPolicy.isHighRiskControlLabel(query)
+            val contextualRisk = AccessibilityAutomationPolicy.isConfirmationControlLabel(query) &&
+                !highRiskContext.isNullOrBlank()
+            val isDangerous = directRisk || contextualRisk || allowDangerousAction
+            val reason = when {
+                directRisk -> query
+                !highRiskContext.isNullOrBlank() -> highRiskContext
+                else -> null
             }
+            if (isDangerous && !allowDangerousAction) {
+                val riskReason = reason ?: query
+                val packageName = root.packageName?.toString().orEmpty()
+                val saved = packageName.isNotBlank() &&
+                    PendingDangerousActionStore.save(this, query, riskReason, packageName)
+                return if (saved) {
+                    "CONFIRMATION_REQUIRED: " + riskReason +
+                        " may be destructive, financial, or affect account security. A separate confirmation is required before clicking " +
+                        query + "."
+                } else {
+                    failure("This control is high risk and was blocked. The confirmation request could not be stored.")
+                }
+            }
+            if (allowDangerousAction) {
+                val packageName = root.packageName?.toString().orEmpty()
+                if (reason.isNullOrBlank() || !PendingDangerousActionStore.consumeIfCurrentContext(
+                        this,
+                        query,
+                        packageName,
+                        reason
+                    )
+                ) {
+                    return failure("The pending dangerous-action approval does not match this app screen or visible control.")
+                }
+            }
+            val normalizedQuery = AccessibilityAutomationPolicy.normalize(query)
+            val nodes = allNodes.filter { node ->
+                !node.isPassword && nodeMatches(node, normalizedQuery)
+            }
+            val exact = nodes.filter { node ->
+                nodeLabels(node).any { AccessibilityAutomationPolicy.normalize(it) == normalizedQuery }
+            }
+            val matching = if (exact.isNotEmpty()) exact else nodes
+            val clickTargets = matching.mapNotNull { clickableAncestor(it, snapshot) }
+                .distinctBy(::boundsKey)
+            if (clickTargets.isEmpty()) return failure("No clickable control matched the requested visible label.")
+            if (clickTargets.size != 1) return failure("More than one visible control matched. Use a more specific label.")
+            val clicked = clickTargets.single().performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            if (clicked) success("Clicked the visible control: " + query)
+            else failure("Android did not accept the click action.")
+        } finally {
+            snapshot.close()
         }
-        val normalizedQuery = AccessibilityAutomationPolicy.normalize(query)
-        val nodes = allNodes.filter { node ->
-            !node.isPassword && nodeMatches(node, normalizedQuery)
-        }
-        val exact = nodes.filter { node ->
-            nodeLabels(node).any { AccessibilityAutomationPolicy.normalize(it) == normalizedQuery }
-        }
-        val matching = if (exact.isNotEmpty()) exact else nodes
-        val clickTargets = matching.mapNotNull(::clickableAncestor)
-            .distinctBy(::boundsKey)
-        if (clickTargets.isEmpty()) return failure("No clickable control matched the requested visible label.")
-        if (clickTargets.size != 1) return failure("More than one visible control matched. Use a more specific label.")
-        val clicked = clickTargets.single().performAction(AccessibilityNodeInfo.ACTION_CLICK)
-        return if (clicked) success("Clicked the visible control: " + query)
-        else failure("Android did not accept the click action.")
     }
 
     private fun enterText(requestedText: String, requestedTarget: String?): String {
@@ -364,56 +389,63 @@ class AccessibilityAutomationService : AccessibilityService() {
             return failure("Text must contain between 1 and " + MAX_TYPED_CHARACTERS + " characters.")
         }
         val root = activeRoot() ?: return failure("No accessible foreground app window is available.")
-        val target = requestedTarget?.trim().orEmpty()
-        val editable = if (target.isBlank()) {
-            listOfNotNull(root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT))
-                .filter { it.isEditable }
-        } else {
-            val snapshot = collectNodes(root)
+        val snapshot = collectNodes(root)
+        return try {
             if (snapshot.truncated) {
                 return failure("The screen tree snapshot exceeded its node, depth, or time budget; no text was entered. Request a fresh screen observation.")
             }
-            val normalizedTarget = AccessibilityAutomationPolicy.normalize(target)
-            snapshot.nodes.filter { node ->
-                node.isEditable && node.isVisibleToUser &&
-                    nodeLabels(node).any { AccessibilityAutomationPolicy.normalize(it) == normalizedTarget }
+            val target = requestedTarget?.trim().orEmpty()
+            val editable = if (target.isBlank()) {
+                snapshot.nodes.filter { it.isEditable && it.isVisibleToUser && it.isFocused }
+            } else {
+                val normalizedTarget = AccessibilityAutomationPolicy.normalize(target)
+                snapshot.nodes.filter { node ->
+                    node.isEditable && node.isVisibleToUser &&
+                        nodeLabels(node).any { AccessibilityAutomationPolicy.normalize(it) == normalizedTarget }
+                }
             }
+            if (editable.isEmpty()) return failure("No matching focused or labeled text field is available.")
+            if (editable.size != 1) return failure("More than one editable field matched. Specify the field label.")
+            val field = editable.single()
+            val sensitiveAssessment = assessSensitiveField(
+                field,
+                root,
+                SystemClock.uptimeMillis() + MAX_SENSITIVE_FIELD_SCAN_MS
+            )
+            if (!canEnterTextField(sensitiveAssessment)) {
+                return failure("Authentication, credential, or incompletely classified fields are blocked from assistant text entry.")
+            }
+            field.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+            val arguments = Bundle().apply {
+                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+            }
+            val changed = field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, arguments)
+            if (changed) success("Entered text into the selected field.")
+            else failure("The app rejected text entry in that field.")
+        } finally {
+            snapshot.close()
         }
-        if (editable.isEmpty()) return failure("No matching focused or labeled text field is available.")
-        if (editable.size != 1) return failure("More than one editable field matched. Specify the field label.")
-        val field = editable.single()
-        val sensitiveAssessment = assessSensitiveField(
-            field,
-            root,
-            SystemClock.uptimeMillis() + MAX_SENSITIVE_FIELD_SCAN_MS
-        )
-        if (!canEnterTextField(sensitiveAssessment)) {
-            return failure("Authentication, credential, or incompletely classified fields are blocked from assistant text entry.")
-        }
-        field.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
-        val arguments = Bundle().apply {
-            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
-        }
-        val changed = field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, arguments)
-        return if (changed) success("Entered text into the selected field.")
-        else failure("The app rejected text entry in that field.")
     }
 
     private fun scrollVisibleContent(direction: String): String {
         val root = activeRoot() ?: return failure("No accessible foreground app window is available.")
         val snapshot = collectNodes(root)
-        if (snapshot.truncated) {
-            return failure("The screen tree snapshot exceeded its node, depth, or time budget; no scroll was attempted. Request a fresh screen observation.")
+        return try {
+            if (snapshot.truncated) {
+                return failure("The screen tree snapshot exceeded its node, depth, or time budget; no scroll was attempted. Request a fresh screen observation.")
+            }
+            val scrollable = snapshot.nodes.firstOrNull { it.isScrollable }
+                ?: return failure("The foreground app exposes no scrollable control.")
+            val action = when (direction) {
+                "down" -> AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+                "up" -> AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+                else -> return failure("Scroll direction must be up or down.")
+            }
+            if (scrollable.performAction(action)) success("Scrolled " + direction + ".")
+            else failure("The app did not accept the scroll action.")
+        } finally {
+            snapshot.close()
         }
-        val scrollable = snapshot.nodes.firstOrNull { it.isScrollable }
-            ?: return failure("The foreground app exposes no scrollable control.")
-        val action = when (direction) {
-            "down" -> AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
-            "up" -> AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
-            else -> return failure("Scroll direction must be up or down.")
-        }
-        return if (scrollable.performAction(action)) success("Scrolled " + direction + ".")
-        else failure("The app did not accept the scroll action.")
     }
 
     private fun redactSensitiveScreenText(value: String): String {
@@ -499,39 +531,26 @@ class AccessibilityAutomationService : AccessibilityService() {
         }
     }
 
-    private fun activeRoot(): AccessibilityNodeInfo? =
-        rootInActiveWindow?.takeIf { it.isVisibleToUser }
+    private fun activeRoot(): AccessibilityNodeInfo? {
+        val root = rootInActiveWindow ?: return null
+        if (root.isVisibleToUser) return root
+        root.recycle()
+        return null
+    }
 
     private fun collectNodes(root: AccessibilityNodeInfo): AccessibilityNodeSnapshot {
+        val ownedHandles = OwnedNodeHandles<AccessibilityNodeInfo> { it.recycle() }
         val nodes = ArrayList<AccessibilityNodeInfo>(MAX_TRAVERSED_NODES)
-        val queue = ArrayDeque<Pair<AccessibilityNodeInfo, Int>>()
+        val parents = IdentityHashMap<AccessibilityNodeInfo, AccessibilityNodeInfo?>()
+        val queue = ArrayDeque<Triple<AccessibilityNodeInfo, Int, AccessibilityNodeInfo?>>()
         val deadline = SystemClock.uptimeMillis() + MAX_TREE_CAPTURE_MS
         var visited = 0
         var truncated = false
-        queue.addLast(root to 0)
-        while (queue.isNotEmpty()) {
-            if (isAccessibilityTreeReadBudgetExceeded(
-                    SystemClock.uptimeMillis(),
-                    deadline,
-                    visited,
-                    MAX_TRAVERSED_NODES
-                )
-            ) {
-                truncated = true
-                break
-            }
-            val entry = queue.removeFirst()
-            val node = entry.first
-            val depth = entry.second
-            visited++
-            if (node.isVisibleToUser) nodes += node
-            val childCount = node.childCount
-            if (depth >= MAX_TREE_DEPTH) {
-                if (childCount > 0) truncated = true
-                if (truncated) break
-                continue
-            }
-            for (index in 0 until childCount) {
+        var ownershipTransferred = false
+        ownedHandles.own(root)
+        queue.addLast(Triple(root, 0, null))
+        try {
+            while (queue.isNotEmpty()) {
                 if (isAccessibilityTreeReadBudgetExceeded(
                         SystemClock.uptimeMillis(),
                         deadline,
@@ -542,17 +561,46 @@ class AccessibilityAutomationService : AccessibilityService() {
                     truncated = true
                     break
                 }
-                if (!canQueueAccessibilityTreeNode(visited, queue.size, MAX_TRAVERSED_NODES)) {
-                    truncated = true
-                    break
+                val entry = queue.removeFirst()
+                val node = entry.first
+                val depth = entry.second
+                parents[node] = entry.third
+                visited++
+                if (node.isVisibleToUser) nodes += node
+                val childCount = node.childCount
+                if (depth >= MAX_TREE_DEPTH) {
+                    if (childCount > 0) truncated = true
+                    if (truncated) break
+                    continue
                 }
-                val child = node.getChild(index) ?: continue
-                queue.addLast(child to depth + 1)
+                for (index in 0 until childCount) {
+                    if (isAccessibilityTreeReadBudgetExceeded(
+                            SystemClock.uptimeMillis(),
+                            deadline,
+                            visited,
+                            MAX_TRAVERSED_NODES
+                        )
+                    ) {
+                        truncated = true
+                        break
+                    }
+                    if (!canQueueAccessibilityTreeNode(visited, queue.size, MAX_TRAVERSED_NODES)) {
+                        truncated = true
+                        break
+                    }
+                    val child = node.getChild(index) ?: continue
+                    ownedHandles.own(child)
+                    queue.addLast(Triple(child, depth + 1, node))
+                }
+                if (truncated) break
             }
-            if (truncated) break
+            if (queue.isNotEmpty()) truncated = true
+            val snapshot = AccessibilityNodeSnapshot(nodes.toList(), parents, truncated, ownedHandles)
+            ownershipTransferred = true
+            return snapshot
+        } finally {
+            if (!ownershipTransferred) ownedHandles.close()
         }
-        if (queue.isNotEmpty()) truncated = true
-        return AccessibilityNodeSnapshot(nodes, truncated)
     }
 
     private fun nodeLabels(node: AccessibilityNodeInfo): List<String> = buildList {
@@ -567,12 +615,15 @@ class AccessibilityAutomationService : AccessibilityService() {
             normalized == query || normalized.contains(query)
         }
 
-    private fun clickableAncestor(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+    private fun clickableAncestor(
+        node: AccessibilityNodeInfo,
+        snapshot: AccessibilityNodeSnapshot
+    ): AccessibilityNodeInfo? {
         var current: AccessibilityNodeInfo? = node
         repeat(MAX_CLICK_ANCESTORS) {
             val candidate = current ?: return null
             if (candidate.isClickable && candidate.isVisibleToUser) return candidate
-            current = candidate.parent
+            current = snapshot.parentOf(candidate)
         }
         return null
     }
@@ -615,9 +666,18 @@ class AccessibilityAutomationService : AccessibilityService() {
 
         fun currentForegroundPackage(): String? {
             val result = invokeService(action = { service ->
-                val packageName = service.activeRoot()?.packageName?.toString().orEmpty()
-                if (packageName.isBlank()) failure("No foreground package is available.")
-                else success(packageName)
+                val root = service.activeRoot()
+                if (root == null) {
+                    failure("No foreground package is available.")
+                } else {
+                    try {
+                        val packageName = root.packageName?.toString().orEmpty()
+                        if (packageName.isBlank()) failure("No foreground package is available.")
+                        else success(packageName)
+                    } finally {
+                        root.recycle()
+                    }
+                }
             })
             return result.takeIf { it.startsWith("OK:") }?.removePrefix("OK:")?.trim()
         }
