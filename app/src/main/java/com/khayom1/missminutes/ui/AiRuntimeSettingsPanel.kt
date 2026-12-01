@@ -36,6 +36,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import com.khayom1.missminutes.ai.AiRuntimeMode
 import com.khayom1.missminutes.ai.AiApiProtocol
+import com.khayom1.missminutes.ai.AiCustomToolCallFormat
 import com.khayom1.missminutes.ai.AndroidAiRuntimeConfigStore
 import com.khayom1.missminutes.ai.AndroidLocalModelManager
 import kotlinx.coroutines.Dispatchers
@@ -53,7 +54,8 @@ private data class AiProviderPreset(
     val extraHeaders: String = "{}",
     val requestTemplate: String = """{"model":{{model}},"messages":{{messages_json}},"max_tokens":{{max_tokens}}}""",
     val responsePath: String = "choices.0.message.content",
-    val toolCallsPath: String = "choices.0.message.tool_calls"
+    val toolCallsPath: String = "choices.0.message.tool_calls",
+    val toolCallFormat: AiCustomToolCallFormat = AiCustomToolCallFormat.OPENAI
 )
 
 @Composable
@@ -116,13 +118,13 @@ internal fun AiRuntimeSettingsPanel(
             apiProtocol = AiApiProtocol.CUSTOM_JSON, apiPath = "/v1/messages",
             apiKeyHeader = "x-api-key", apiKeyPrefix = "",
             extraHeaders = """{"anthropic-version":"2023-06-01"}""",
-            requestTemplate = """{"model":{{model}},"max_tokens":{{max_tokens}},"system":{{system_prompt}},"messages":{{anthropic_messages_json}}}""",
-            responsePath = "content.0.text", toolCallsPath = ""),
+            requestTemplate = """{"model":{{model}},"max_tokens":{{max_tokens}},"system":{{system_prompt}},"messages":{{anthropic_messages_json}},"tools":{{anthropic_tools_json}}}""",
+            responsePath = "content", toolCallsPath = "content", toolCallFormat = AiCustomToolCallFormat.ANTHROPIC),
         AiProviderPreset("Gemini Native", "https://generativelanguage.googleapis.com", "gemini-2.5-flash",
             apiProtocol = AiApiProtocol.CUSTOM_JSON, apiPath = "/v1beta/models/{{model}}:generateContent",
             apiKeyHeader = "x-goog-api-key", apiKeyPrefix = "",
-            requestTemplate = """{"systemInstruction":{"parts":[{"text":{{system_prompt}}}]},"contents":{{gemini_contents_json}},"generationConfig":{"maxOutputTokens":{{max_tokens}}}}""",
-            responsePath = "candidates.0.content.parts.0.text", toolCallsPath = ""),
+            requestTemplate = """{"systemInstruction":{"parts":[{"text":{{system_prompt}}}]},"contents":{{gemini_contents_json}},"tools":{{gemini_tools_json}},"generationConfig":{"maxOutputTokens":{{max_tokens}}}}""",
+            responsePath = "candidates.0.content.parts", toolCallsPath = "candidates.0.content.parts", toolCallFormat = AiCustomToolCallFormat.GEMINI),
         AiProviderPreset("Custom", "https://api.example.com/v1", "your-model")
     )
 
@@ -262,6 +264,15 @@ internal fun AiRuntimeSettingsPanel(
                         label = { Text(tr("Роҳи tool calls (ихтиёрӣ)", "Путь tool calls (необязательно)", "Tool calls path (optional)")) },
                         supportingText = { Text(tr("Формати OpenAI tool_calls; холӣ гузоред, агар API tool calls надошта бошад.", "Формат OpenAI tool_calls; оставьте пустым, если API не поддерживает инструменты.", "OpenAI tool_calls format; leave blank if the API has no tool calls.")) }
                     )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(AiCustomToolCallFormat.OPENAI, AiCustomToolCallFormat.ANTHROPIC, AiCustomToolCallFormat.GEMINI).forEach { format ->
+                            FilterChip(
+                                selected = config.customToolCallFormat == format,
+                                onClick = { config = config.copy(customToolCallFormat = format) },
+                                label = { Text(format.name) }
+                            )
+                        }
+                    }
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -283,6 +294,7 @@ internal fun AiRuntimeSettingsPanel(
                                     customRequestTemplate = preset.requestTemplate,
                                     customResponsePath = preset.responsePath,
                                     customToolCallsPath = preset.toolCallsPath,
+                                    customToolCallFormat = preset.toolCallFormat,
                                     apiKeyQueryParameter = "",
                                     mode = AiRuntimeMode.API
                                 )
