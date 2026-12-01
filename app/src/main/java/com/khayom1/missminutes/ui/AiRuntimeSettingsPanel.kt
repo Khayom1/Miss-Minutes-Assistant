@@ -570,6 +570,7 @@ internal fun AiRuntimeSettingsPanel(
                                 onClick = {
                                     if (modelManager.selectModel(model)) refreshing++
                                 },
+                                enabled = modelManager.isRecommendedForDevice(model),
                                 label = { Text(if (modelManager.isRecommendedForDevice(model)) "✓ ${model.name.take(26)}" else "⚠ ${model.name.take(26)}") }
                             )
                         }
@@ -626,7 +627,7 @@ internal fun AiRuntimeSettingsPanel(
                         onClick = { importLauncher.launch(arrayOf("*/*")) },
                         enabled = !downloading && !isBusy
                     ) {
-                        Text(tr("Ворид кардани .litertlm", "Импорт .litertlm", "Import .litertlm"))
+                        Text(tr("Ворид кардани .litertlm / .gguf", "Импорт .litertlm / .gguf", "Import .litertlm / .gguf"))
                     }
                 }
                 if (modelReady) {
@@ -651,9 +652,9 @@ internal fun AiRuntimeSettingsPanel(
                 }
                 Text(
                     tr(
-                        "Эзоҳ: ин режим чатро офлайн иҷро мекунад. Идоракунии барномаҳои дигар, плагинҳо ва амалиёти агентӣ ҳоло бо модели маҳаллӣ фаъол нестанд.",
-                        "Важно: этот режим поддерживает офлайн-чат. Управление другими приложениями, плагины и действия агента пока недоступны с локальной моделью.",
-                        "Note: this mode provides offline chat. Cross-app automation, plugins and agent actions are not enabled with the local model yet."
+                        "Офлайн: .litertlm бо LiteRT-LM ва .gguf бо llama.cpp кор мекунад. Моделҳои вазнин ё номувофиқ интихоб намешаванд. Идоракунии барномаҳо ва плагинҳо ҳоло ба API ниёз доранд.",
+                        "Офлайн: .litertlm работает через LiteRT-LM, а .gguf — через llama.cpp. Слишком тяжёлые или несовместимые модели не выбираются. Управление приложениями и плагины пока требуют API.",
+                        "Offline: .litertlm runs through LiteRT-LM and .gguf through llama.cpp. Models too heavy or incompatible with this device are not selectable. Device control and plugins still require an API provider."
                     ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant

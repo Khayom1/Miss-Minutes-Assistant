@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.os.StatFs
+import com.arm.aichat.gguf.GgufMetadataReader
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
@@ -35,11 +36,14 @@ class AndroidLocalModelManager(private val context: Context) {
 
     fun importedModel(): File? = importedModelFile.takeIf { it.isFile && it.length() > MIN_MODEL_BYTES }
 
-    /** All imported compatible models are retained independently in app-private storage. */
+    /** Imported LiteRT-LM and GGUF models are retained independently in app-private storage. */
     fun importedModels(): List<File> = modelsDirectory.listFiles()
         .orEmpty()
-        .filter { it.isFile && it.extension.equals("litertlm", ignoreCase = true) &&
-            it.name != STARTER_FILE_NAME && it.length() > MIN_MODEL_BYTES }
+        .filter { file ->
+            val format = file.localModelFormat()
+            file.isFile && format != null && file.name != STARTER_FILE_NAME &&
+                file.length() >= format.minimumFileBytes
+        }
         .sortedBy { it.name.lowercase() }
 
     /**
@@ -52,13 +56,19 @@ class AndroidLocalModelManager(private val context: Context) {
             .sortedWith(compareBy<File> { !isRecommendedForDevice(it) }.thenBy { it.length() }.thenBy { it.name.lowercase() })
 
     fun isRecommendedForDevice(file: File): Boolean {
-        if (!file.isFile || file.length() <= MIN_MODEL_BYTES) return false
+        val format = file.localModelFormat() ?: return false
+        if (!file.isFile || file.length() < format.minimumFileBytes) return false
         val memory = android.app.ActivityManager.MemoryInfo()
         (context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager).getMemoryInfo(memory)
-        val estimatedModelRam = (file.length() * ESTIMATED_MODEL_RAM_MULTIPLIER).toLong()
+        // GGUF needs more working memory for tensors, KV cache and runtime buffers.
+        val multiplier = when (format) {
+            LocalModelFormat.LITERT_LM -> LITERT_RAM_MULTIPLIER
+            LocalModelFormat.GGUF -> GGUF_RAM_MULTIPLIER
+        }
+        val estimatedModelRam = (file.length() * multiplier).toLong()
         val systemReserve = maxOf(MIN_SYSTEM_RAM_RESERVE, (memory.totalMem * SYSTEM_RAM_RESERVE_FRACTION).toLong())
         val requiredAvailableRam = estimatedModelRam + systemReserve
-        return memory.availMem >= requiredAvailableRam &&
+        return memory.availMem >= maxOf(requiredAvailableRam, MIN_RECOMMENDED_AVAILABLE_RAM) &&
             StatFs(context.filesDir.absolutePath).availableBytes >= MIN_RECOMMENDED_STORAGE
     }
 
@@ -185,8 +195,13 @@ class AndroidLocalModelManager(private val context: Context) {
         val displayName = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
             ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
             .orEmpty()
-        require(displayName.endsWith(".litertlm", ignoreCase = true)) {
-            "Choose a LiteRT-LM model file with the .litertlm extension."
+        val extension = displayName.substringAfterLast('.', "").lowercase()
+        require(extension in SUPPORTED_IMPORT_FORMATS) {
+            "Choose a supported .litertlm or .gguf model file."
+        }
+        val modelFormat = when (extension) {
+            "gguf" -> LocalModelFormat.GGUF
+            else -> LocalModelFormat.LITERT_LM
         }
         require(!modelsDirectory.exists() || modelsDirectory.isDirectory || modelsDirectory.delete()) {
             "The private AI model location is unavailable."
@@ -194,19 +209,20 @@ class AndroidLocalModelManager(private val context: Context) {
         if (!modelsDirectory.exists() && !modelsDirectory.mkdirs()) {
             throw IllegalStateException("Could not create the private AI model directory.")
         }
-        val safeName = displayName
+        val safeStem = displayName.substringBeforeLast('.')
             .replace(Regex("[^A-Za-z0-9._-]"), "_")
             .trim('.', '_')
-            .take(80)
-            .ifBlank { "imported-model.litertlm" }
-            .let { if (it.endsWith(".litertlm", ignoreCase = true)) it else "$it.litertlm" }
+            .take(72)
+            .ifBlank { "imported-model" }
+        val suffix = ".$extension"
+        val safeName = "$safeStem$suffix"
         val destinationName = if (File(modelsDirectory, safeName).exists()) {
-            "${safeName.removeSuffix(".litertlm")}-${java.util.UUID.randomUUID().toString().take(8)}.litertlm"
+            "$safeStem-${java.util.UUID.randomUUID().toString().take(8)}$suffix"
         } else safeName
         val destination = File(modelsDirectory, destinationName)
         val temporary = File(modelsDirectory, "$destinationName.part")
         val free = StatFs(context.filesDir.absolutePath).availableBytes
-        require(free >= REQUIRED_FREE_STORAGE) { "Not enough free storage to import a local model." }
+        require(free > REQUIRED_STORAGE_MARGIN) { "Not enough free storage to import a local model." }
         try {
             var size = 0L
             val source = context.contentResolver.openInputStream(uri)
@@ -233,8 +249,12 @@ class AndroidLocalModelManager(private val context: Context) {
                     throw error
                 }
             }
-            require(size in MIN_MODEL_BYTES..MAX_MODEL_BYTES) {
+            require(size in modelFormat.minimumFileBytes..MAX_MODEL_BYTES) {
                 "The selected file is too small or too large to be a supported text model."
+            }
+            if (modelFormat == LocalModelFormat.GGUF) {
+                val validGguf = GgufMetadataReader.create().ensureSourceFileFormat(temporary)
+                require(validGguf) { "The selected file does not contain a valid GGUF header." }
             }
             check(temporary.renameTo(destination)) { "Could not finish importing the model." }
             if (isRecommendedForDevice(destination)) selectModel(destination)
@@ -293,13 +313,15 @@ class AndroidLocalModelManager(private val context: Context) {
             "c5f39b4191926786c3e6668b62af4d6eb15248dfc7a5348252a9b406f33f2108"
         private const val MIN_MODEL_BYTES = 100L * 1024L * 1024L
         private const val MAX_MODEL_BYTES = 6L * 1024L * 1024L * 1024L
+        private val SUPPORTED_IMPORT_FORMATS = setOf("litertlm", "gguf")
         private const val REQUIRED_FREE_STORAGE = 750L * 1024L * 1024L
         private const val REQUIRED_STORAGE_MARGIN = 64L * 1024L * 1024L
         private const val MIN_RECOMMENDED_RAM = 5L * 1024L * 1024L * 1024L
         private const val MIN_RECOMMENDED_AVAILABLE_RAM = 1_500L * 1024L * 1024L
-        private const val MIN_RECOMMENDED_STORAGE = 750L * 1024L * 1024L
-        private const val ESTIMATED_MODEL_RAM_MULTIPLIER = 1.7
-        private const val MIN_SYSTEM_RAM_RESERVE = 1L * 1024L * 1024L * 1024L
+        private const val MIN_RECOMMENDED_STORAGE = 256L * 1024L * 1024L
+        private const val LITERT_RAM_MULTIPLIER = 1.7
+        private const val GGUF_RAM_MULTIPLIER = 2.2
+        private const val MIN_SYSTEM_RAM_RESERVE = 1_250L * 1024L * 1024L
         private const val SYSTEM_RAM_RESERVE_FRACTION = 0.15
         private const val PROGRESS_UPDATE_BYTES = 1L * 1024L * 1024L
     }

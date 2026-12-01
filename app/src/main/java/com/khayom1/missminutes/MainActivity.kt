@@ -10,6 +10,8 @@ import com.khayom1.missminutes.ai.AndroidSpeechInputProvider
 import com.khayom1.missminutes.ai.AndroidTtsProvider
 import com.khayom1.missminutes.ai.ConfigurableAiProvider
 import com.khayom1.missminutes.ai.LiteRtLocalAiProvider
+import com.khayom1.missminutes.ai.LlamaCppLocalAiProvider
+import com.khayom1.missminutes.ai.LocalModelAiProviderRouter
 import com.khayom1.missminutes.ai.OkHttpAiHttpTransport
 import com.khayom1.missminutes.ai.SpeechInputProvider
 import com.khayom1.missminutes.ai.TtsProvider
@@ -22,7 +24,7 @@ class MainActivity : ComponentActivity() {
     private var ttsProvider: TtsProvider? = null
     private var speechInputProvider: SpeechInputProvider? = null
     private var conversationStore: LocalConversationStore? = null
-    private var localAiProvider: LiteRtLocalAiProvider? = null
+    private var localAiProvider: LocalModelAiProviderRouter? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -38,12 +40,22 @@ class MainActivity : ComponentActivity() {
             configSource = { runtimeConfigStore.load() },
             modelSuitabilitySource = { localModelManager.isRecommendedForDevice(it) }
         )
-        localAiProvider = onDeviceProvider
+        val ggufProvider = LlamaCppLocalAiProvider(
+            context = applicationContext,
+            modelSource = { localModelManager.activeModel() },
+            modelSuitabilitySource = { localModelManager.isRecommendedForDevice(it) }
+        )
+        val localProvider = LocalModelAiProviderRouter(
+            modelSource = { localModelManager.activeModel() },
+            liteRtProvider = onDeviceProvider,
+            ggufProvider = ggufProvider
+        )
+        localAiProvider = localProvider
         val aiProvider = ConfigurableAiProvider(
             configSource = { runtimeConfigStore.load() },
             apiKeySource = { apiKeyStore.load(runtimeConfigStore.load().providerName) },
             transport = transport,
-            localProvider = onDeviceProvider
+            localProvider = localProvider
         )
         val offlineTts = AndroidTtsProvider(applicationContext)
         val speechInput = AndroidSpeechInputProvider(applicationContext)
