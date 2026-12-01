@@ -272,9 +272,9 @@ class AndroidLocalModelManager(private val context: Context) {
             availableModels().firstOrNull { it.name == selectedName && isRecommendedForDevice(it) }?.let { return it }
         }
         return when (preferences.getString(KEY_ACTIVE_MODEL, null)) {
-            MODEL_IMPORTED -> importedModel() ?: installedModel()
-            MODEL_STARTER -> installedModel() ?: importedModels().firstOrNull()
-            else -> installedModel() ?: importedModels().firstOrNull()
+            MODEL_IMPORTED -> listOfNotNull(importedModel(), installedModel()).firstOrNull(::isRecommendedForDevice)
+            MODEL_STARTER -> listOfNotNull(installedModel(), *importedModels().toTypedArray()).firstOrNull(::isRecommendedForDevice)
+            else -> availableModels().firstOrNull(::isRecommendedForDevice)
         }
     }
 
@@ -298,8 +298,9 @@ class AndroidLocalModelManager(private val context: Context) {
         private const val MIN_RECOMMENDED_RAM = 5L * 1024L * 1024L * 1024L
         private const val MIN_RECOMMENDED_AVAILABLE_RAM = 1_500L * 1024L * 1024L
         private const val MIN_RECOMMENDED_STORAGE = 750L * 1024L * 1024L
-        private const val RECOMMENDED_MODEL_RAM_FRACTION = 0.15
-        private const val MIN_SYSTEM_HEADROOM_FRACTION = 0.25
+        private const val ESTIMATED_MODEL_RAM_MULTIPLIER = 1.7
+        private const val MIN_SYSTEM_RAM_RESERVE = 1L * 1024L * 1024L * 1024L
+        private const val SYSTEM_RAM_RESERVE_FRACTION = 0.15
         private const val PROGRESS_UPDATE_BYTES = 1L * 1024L * 1024L
     }
 }
