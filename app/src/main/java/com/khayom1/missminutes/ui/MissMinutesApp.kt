@@ -2115,7 +2115,7 @@ fun MissMinutesApp(
                             )
                         }
                     ) { innerPadding ->
-                    Column(                    Column(
+                    Column(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(innerPadding)
@@ -2696,7 +2696,7 @@ private fun MessageBubble(
 }
 
 @Composable
-private fun DashboardScreen(@Composable
+@Composable
 private fun DashboardScreen(
     copy: UiCopy,
     accountLabel: String,
@@ -2998,7 +2998,7 @@ private fun HistoryScreen(
 }
 
 @Composable
-private fun SettingsSectionHeader(@Composable
+@Composable
 private fun SettingsSectionHeader(
     title: String,
     description: String,
@@ -3107,6 +3107,38 @@ private fun SettingsScreen(
     onConfirmBackupRestore: () -> Unit,
     onDismissBackupPreview: () -> Unit
 ) {
+    val sectionDescriptions = when (language) {
+        AppLanguage.Tajik -> listOf(
+            "Забон ва намуди зоҳирии Miss Minutes-ро танзим кунед.",
+            "Провайдери AI ва калиди дастрасиро барои ҷавобҳо идора кунед.",
+            "Тарзи фаъолшавӣ, намоиш ва гӯшкунии ёварро танзим кунед.",
+            "GitHub, MCP ва агентҳои дурдасти A2A-ро пайваст кунед.",
+            "Плагинҳо ва иҷозатҳои абзорҳои телефониро назорат кунед.",
+            "Вазифаҳои AI ва хотираи маҳаллии ёварро идора кунед.",
+            "Нусхаи эҳтиётӣ созед ё маълумоти маҳаллиро барқарор кунед.",
+            "Версияи навро санҷед ва онро бе пок кардани маълумоти барнома насб кунед."
+        )
+        AppLanguage.Russian -> listOf(
+            "Настройте язык и внешний вид Miss Minutes.",
+            "Управляйте провайдером ИИ и ключом для ответов.",
+            "Настройте запуск, отображение и прослушивание помощника.",
+            "Подключайте GitHub, серверы MCP и удалённых агентов A2A.",
+            "Управляйте плагинами и разрешениями инструментов телефона.",
+            "Управляйте задачами ИИ и локальной памятью помощника.",
+            "Создавайте резервные копии и восстанавливайте локальные данные.",
+            "Проверяйте новые версии и устанавливайте их без удаления данных приложения."
+        )
+        AppLanguage.English -> listOf(
+            "Choose the app language and visual appearance.",
+            "Manage the AI provider and the key used for responses.",
+            "Configure how the assistant appears, starts and listens.",
+            "Connect GitHub, MCP servers and remote A2A agents.",
+            "Manage extensions and Android device-tool permissions.",
+            "Review AI tasks and manage the assistant's local memory.",
+            "Create backups and restore or manage local data.",
+            "Check for new versions and install them without removing app data."
+        )
+    }
     val settingsScrollState = rememberScrollState()
     Column(
         modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 10.dp),
