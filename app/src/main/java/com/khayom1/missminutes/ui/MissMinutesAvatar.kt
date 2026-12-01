@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,38 +46,38 @@ internal fun MissMinutesAvatar(modifier: Modifier = Modifier) {
         </html>
         """.trimIndent()
     }
-    val webView = remember(context, html) {
-        WebView(context).apply {
-            setBackgroundColor(AndroidColor.TRANSPARENT)
-            isVerticalScrollBarEnabled = false
-            isHorizontalScrollBarEnabled = false
-            overScrollMode = View.OVER_SCROLL_NEVER
-            isFocusable = false
-            isClickable = false
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            settings.javaScriptEnabled = false
-            settings.allowFileAccess = false
-            settings.allowContentAccess = false
-            settings.domStorageEnabled = false
-            settings.blockNetworkLoads = true
-            loadDataWithBaseURL("about:blank", html, "text/html", "UTF-8", null)
-        }
-    }
-    DisposableEffect(webView) {
-        onDispose {
-            webView.stopLoading()
-            webView.destroy()
-        }
-    }
+
     Box(
         modifier = modifier
             .clip(CircleShape)
             .semantics { contentDescription = "Miss Minutes animated SVG character" }
             .testTag("miss_minutes_avatar")
     ) {
+        // AndroidView invokes factory on the UI thread. Constructing WebView in
+        // remember() can run without a Looper during Compose test/recomposition.
         AndroidView(
-            factory = { webView },
-            modifier = Modifier.fillMaxSize()
+            factory = { viewContext ->
+                WebView(viewContext).apply {
+                    setBackgroundColor(AndroidColor.TRANSPARENT)
+                    isVerticalScrollBarEnabled = false
+                    isHorizontalScrollBarEnabled = false
+                    overScrollMode = View.OVER_SCROLL_NEVER
+                    isFocusable = false
+                    isClickable = false
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                    settings.javaScriptEnabled = false
+                    settings.allowFileAccess = false
+                    settings.allowContentAccess = false
+                    settings.domStorageEnabled = false
+                    settings.blockNetworkLoads = true
+                    loadDataWithBaseURL("about:blank", html, "text/html", "UTF-8", null)
+                }
+            },
+            modifier = Modifier.fillMaxSize(),
+            onRelease = { webView ->
+                webView.stopLoading()
+                webView.destroy()
+            }
         )
     }
 }
