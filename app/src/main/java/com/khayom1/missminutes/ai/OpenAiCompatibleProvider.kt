@@ -12,6 +12,8 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Configurable OpenAI Chat Completions-compatible endpoint.
@@ -65,7 +67,7 @@ class OpenAiCompatibleProvider(
     private val json: Json = Json { ignoreUnknownKeys = true }
 ) : AiProvider {
     override suspend fun complete(request: AiRequest): AiCompletion {
-        val key = config.apiKey ?: keySource.currentApiKey()
+        val key = config.apiKey ?: withContext(Dispatchers.IO) { keySource.currentApiKey() }
         if (config.apiKeyHeader.equals("Authorization", ignoreCase = true) && key.isNullOrBlank() && !isLoopbackAiEndpoint(config.endpoint)) {
             throw AiProviderException.MissingApiKey()
         }
