@@ -29,4 +29,31 @@ class DeepSeekApiKeyStoreTest {
         store.clear()
         assertNull(store.load())
     }
+    @Test
+    fun storesDifferentEncryptedCredentialsForDifferentProviders() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val store = AndroidDeepSeekApiKeyStore(context)
+        store.clear("OpenAI")
+        store.clear("OpenRouter")
+
+        store.save("OpenAI", "openai-user-key-123456")
+        store.save("OpenRouter", "openrouter-user-key-123456")
+
+        assertEquals("openai-user-key-123456", store.load("OpenAI"))
+        assertEquals("openrouter-user-key-123456", store.load("OpenRouter"))
+        assertNull(store.load("Anthropic"))
+
+        val preferences = context.getSharedPreferences(
+            "miss_minutes_deepseek_credentials",
+            android.content.Context.MODE_PRIVATE
+        )
+        assertFalse(preferences.getString("provider_api_key_v1_" + "openai", "").orEmpty()
+            .contains("openai-user-key-123456"))
+
+        store.clear("OpenAI")
+        assertNull(store.load("OpenAI"))
+        assertEquals("openrouter-user-key-123456", store.load("OpenRouter"))
+        store.clear("OpenRouter")
+    }
+
 }
