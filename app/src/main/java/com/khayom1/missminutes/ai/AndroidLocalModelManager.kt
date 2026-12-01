@@ -33,9 +33,9 @@ class AndroidLocalModelManager(private val context: Context) {
     private val importedModelFile = File(modelsDirectory, IMPORTED_FILE_NAME)
     private val preferences = context.applicationContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
 
-    fun installedModel(): File? = modelFile.takeIf { it.isFile && it.length() > MIN_MODEL_BYTES }
+    fun installedModel(): File? = modelFile.takeIf { it.isFile && it.length() >= MIN_MODEL_BYTES }
 
-    fun importedModel(): File? = importedModelFile.takeIf { it.isFile && it.length() > MIN_MODEL_BYTES }
+    fun importedModel(): File? = importedModelFile.takeIf { it.isFile && it.length() >= MIN_MODEL_BYTES }
 
     /** Imported LiteRT-LM and GGUF models are retained independently in app-private storage. */
     fun importedModels(): List<File> = modelsDirectory.listFiles()
@@ -129,12 +129,6 @@ class AndroidLocalModelManager(private val context: Context) {
     suspend fun downloadStarterModel(onProgress: suspend (downloaded: Long, total: Long) -> Unit): File =
         withContext(Dispatchers.IO) {
             val assessment = assessDevice()
-            require(assessment.suitableForStarterModel) {
-                "This phone does not currently meet the recommended RAM and storage baseline for the starter model. Use an API model or close other apps and try again."
-            }
-            require(assessment.freeStorageBytes >= REQUIRED_FREE_STORAGE) {
-                "Not enough free storage. At least 750 MB is required."
-            }
             if (!modelsDirectory.exists() && !modelsDirectory.mkdirs()) {
                 throw IllegalStateException("Could not create the private AI model directory.")
             }
@@ -479,7 +473,7 @@ class AndroidLocalModelManager(private val context: Context) {
             "https://huggingface.co/litert-community/Qwen3-0.6B/resolve/main/Qwen3-0.6B.litertlm"
         private const val STARTER_SHA256 =
             "c5f39b4191926786c3e6668b62af4d6eb15248dfc7a5348252a9b406f33f2108"
-        private const val MIN_MODEL_BYTES = 1L * 1024L * 1024L
+        private const val MIN_MODEL_BYTES = 1L
         private val SUPPORTED_IMPORT_FORMATS = setOf("litertlm", "gguf")
         private const val REQUIRED_FREE_STORAGE = 750L * 1024L * 1024L
         private const val REQUIRED_STORAGE_MARGIN = 128L * 1024L * 1024L

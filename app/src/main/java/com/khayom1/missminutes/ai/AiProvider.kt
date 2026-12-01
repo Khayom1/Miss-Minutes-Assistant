@@ -211,7 +211,7 @@ class OkHttpAiHttpTransport(
     }
 
     private companion object {
-        const val MAX_RESPONSE_BYTES = 64 * 1024
+        const val MAX_RESPONSE_BYTES = 1_048_576
     }
 }
 

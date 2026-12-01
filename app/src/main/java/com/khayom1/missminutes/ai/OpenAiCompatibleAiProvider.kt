@@ -170,8 +170,8 @@ class OpenAiCompatibleAiProvider(
     }
 
     private companion object {
-        const val MAX_RESPONSE_CHARS = 64_000
-        const val MAX_RESPONSE_BODY_CHARS = 64 * 1024
+        const val MAX_RESPONSE_CHARS = 128_000
+        const val MAX_RESPONSE_BODY_CHARS = 1_048_576
         const val MAX_TOOL_CALLS = 4
     }
 }

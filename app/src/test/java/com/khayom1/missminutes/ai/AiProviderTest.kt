@@ -10,15 +10,21 @@ class AiProviderTest {
     )
 
     @Test
-    fun requestRejectsNonUserFinalMessageAndExcessiveOutputLimit() {
+    fun requestRejectsNonUserFinalMessageAndAcceptsExtendedOutputLimit() {
         val wrongFinalRole = runCatching {
             AiRequest(listOf(AiMessage(AiRole.ASSISTANT, "This cannot be the final input")))
         }.exceptionOrNull()
         val excessiveTokens = runCatching {
-            AiRequest(listOf(AiMessage(AiRole.USER, "hello")), maxOutputTokens = 4_096)
+            AiRequest(listOf(AiMessage(AiRole.USER, "hello")), maxOutputTokens = 16_385)
         }.exceptionOrNull()
+        val maximumSupported = AiRequest(
+            listOf(AiMessage(AiRole.USER, "hello")),
+            maxOutputTokens = 16_384
+        )
+
         assertTrue(wrongFinalRole is IllegalArgumentException)
         assertTrue(excessiveTokens is IllegalArgumentException)
+        assertEquals(16_384, maximumSupported.maxOutputTokens)
     }
 
     @Test

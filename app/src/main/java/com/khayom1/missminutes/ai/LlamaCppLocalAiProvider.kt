@@ -205,6 +205,6 @@ class LlamaCppLocalAiProvider(
         const val MODEL_INIT_TIMEOUT_MS = 120_000L
         const val MAX_SYSTEM_PROMPT_CHARS = 4_000
         const val MAX_PROMPT_CHARS = 12_000
-        const val MAX_RESPONSE_CHARS = 64_000
+        const val MAX_RESPONSE_CHARS = 128_000
     }
 }

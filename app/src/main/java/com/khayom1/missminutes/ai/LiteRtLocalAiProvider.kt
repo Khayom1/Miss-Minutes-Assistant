@@ -190,7 +190,7 @@ class LiteRtLocalAiProvider(
     private companion object {
         const val MAX_SYSTEM_INSTRUCTION_CHARACTERS = 4_000
         const val MAX_PROMPT_CHARACTERS = 12_000
-        const val MAX_RESPONSE_CHARACTERS = 64_000
+        const val MAX_RESPONSE_CHARACTERS = 128_000
     }
 }
 

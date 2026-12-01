@@ -105,6 +105,25 @@ class OpenAiCompatibleAiProviderTest {
         assertFalse(transport.headers.containsKey("Authorization"))
     }
 
+
+    @Test
+    fun acceptsLargeTextResponsesWithinTheExpandedSafetyBudget() = runBlocking {
+        val answer = "x".repeat(70_000)
+        val transport = FakeTransport(
+            AiHttpResponse(
+                200,
+                """{"model":"large-response-model","choices":[{"message":{"content":"$answer"}}]}"""
+            )
+        )
+        val result = OpenAiCompatibleAiProvider(
+            configSource = { AiRuntimeConfig() },
+            apiKeySource = { "custom-token-123456789" },
+            transport = transport
+        ).complete(request)
+
+        assertEquals(70_000, result.content.length)
+    }
+
     @Test
     fun rejectsUnsafeApiAuthenticationHeaderNames() {
         val error = runCatching {
