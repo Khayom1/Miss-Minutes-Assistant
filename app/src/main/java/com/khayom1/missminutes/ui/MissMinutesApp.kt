@@ -2217,7 +2217,7 @@ fun MissMinutesApp(
                                         apiKeyMessage = null
                                     }
                                 },
-                                onApiKeyInputChange = { apiKeyInput = it.take(2_048) },
+                                onApiKeyInputChange = { apiKeyInput = it.take(4_096) },
                                 onSaveApiKey = saveApiKey,
                                 onClearApiKey = clearApiKey,
                                 wakeEnabled = wakeEnabled,
