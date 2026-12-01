@@ -102,7 +102,9 @@ sealed class AiProviderException(message: String, cause: Throwable? = null) :
     Exception(message, cause) {
     class MissingApiKey : AiProviderException("An API key must be added in AI settings.")
     class InvalidApiKey : AiProviderException("The configured API key was rejected.")
-    class InvalidConfiguration(message: String) : AiProviderException(message)\n    class LocalModelMissing : AiProviderException("Download or import a local LiteRT-LM model in AI settings first.")\n    class RateLimited : AiProviderException("The AI service rate limit was reached.")
+    class InvalidConfiguration(message: String) : AiProviderException(message)
+    class LocalModelMissing : AiProviderException("Download or import a local LiteRT-LM model in AI settings first.")
+    class RateLimited : AiProviderException("The AI service rate limit was reached.")
     class Timeout(cause: Throwable? = null) :
         AiProviderException("The AI service request timed out.", cause)
     class ProviderRejected(val statusCode: Int) :
