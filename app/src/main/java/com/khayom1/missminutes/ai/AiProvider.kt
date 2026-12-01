@@ -104,6 +104,8 @@ sealed class AiProviderException(message: String, cause: Throwable? = null) :
     class InvalidApiKey : AiProviderException("The configured API key was rejected.")
     class InvalidConfiguration(message: String) : AiProviderException(message)
     class LocalModelMissing : AiProviderException("Download or import a local LiteRT-LM model in AI settings first.")
+    class UnsupportedLocalModel(cause: Throwable? = null) :
+        AiProviderException("The selected file is not a compatible LiteRT-LM model. Import a supported .litertlm file or choose another backend.", cause)
     class RateLimited : AiProviderException("The AI service rate limit was reached.")
     class Timeout(cause: Throwable? = null) :
         AiProviderException("The AI service request timed out.", cause)
@@ -136,10 +138,7 @@ interface AiHttpTransport {
     ): AiHttpResponse
 }
 
-/**
- * No on-device model runtime is bundled or initialized by this application.
- * Keep this unavailable until a real, lifecycle-managed inference engine ships.
- */
+/** Reports that the LiteRT-LM runtime dependency is present; a compatible model is still required. */
 object LocalInferenceStatus {
     const val isAvailable: Boolean = true
     const val reason: String = "LiteRT-LM is available; install a compatible .litertlm model in AI settings."
