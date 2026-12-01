@@ -40,6 +40,7 @@ import com.khayom1.missminutes.ai.AiProvider
 import com.khayom1.missminutes.ai.AiProviderCatalog
 import com.khayom1.missminutes.ai.LocalModelAdvisor
 import com.khayom1.missminutes.ai.LocalModelStore
+import com.khayom1.missminutes.ai.isLoopbackAiEndpoint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -230,7 +231,7 @@ internal fun AiModelCenterPanel(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         enabled = !busy && endpoint.isNotBlank() && model.isNotBlank() &&
-                            (providerId == "deepseek" || apiKey.isNotBlank() || settingsStore.hasApiKey(providerId)),
+                            (providerId == "deepseek" || apiKey.isNotBlank() || settingsStore.hasApiKey(providerId) || providerId == "custom" && isLoopbackAiEndpoint(endpoint)),
                         onClick = {
                             busy = true
                             status = null
@@ -276,7 +277,7 @@ internal fun AiModelCenterPanel(
                     enabled = !busy && !testing &&
                         (providerId == "local" && localModelPath != null ||
                             providerId == "deepseek" ||
-                            providerId != "local" && providerId != "deepseek" && settingsStore.hasApiKey(providerId)),
+                            providerId != "local" && providerId != "deepseek" && (settingsStore.hasApiKey(providerId) || providerId == "custom" && isLoopbackAiEndpoint(endpoint))),
                     onClick = {
                         testing = true
                         status = null
