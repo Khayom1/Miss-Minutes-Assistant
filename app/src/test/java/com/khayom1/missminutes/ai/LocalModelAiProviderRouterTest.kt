@@ -7,9 +7,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LocalModelAiProviderRouterTest {
-    private class RecordingProvider(private val resultModel: String) : AiProvider, AutoCloseable {
+    private class RecordingProvider(private val resultModel: String) : ReleasableLocalAiProvider {
         var calls = 0
         var closed = false
+        var releases = 0
+        override suspend fun releaseForModelSwitch() { releases++ }
         override suspend fun complete(request: AiRequest): AiCompletion {
             calls++
             return AiCompletion(content = "ok", model = resultModel)
@@ -42,6 +44,36 @@ class LocalModelAiProviderRouterTest {
             assertEquals("GGUF", router.complete(request).model)
             assertEquals(1, liteRt.calls)
             assertEquals(1, gguf.calls)
+        } finally {
+            litertFile.delete()
+            ggufFile.delete()
+        }
+    }
+
+    @Test
+    fun releasesInactiveModelEngineBeforeSwitchingLocalFormats() = runBlocking {
+        val litertFile = temporaryModel("litertlm")
+        val ggufFile = temporaryModel("gguf")
+        try {
+            var selected: File? = litertFile
+            val liteRt = RecordingProvider("LiteRT")
+            val gguf = RecordingProvider("GGUF")
+            val router = LocalModelAiProviderRouter({ selected }, liteRt, gguf)
+
+            router.complete(request)
+            assertEquals(0, liteRt.releases)
+            selected = ggufFile
+            router.complete(request)
+            assertEquals(1, liteRt.releases)
+            assertEquals(0, gguf.releases)
+
+            router.complete(request)
+            assertEquals(1, liteRt.releases)
+            selected = litertFile
+            router.complete(request)
+            assertEquals(1, gguf.releases)
+            assertEquals(2, liteRt.calls)
+            assertEquals(2, gguf.calls)
         } finally {
             litertFile.delete()
             ggufFile.delete()

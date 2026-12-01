@@ -26,7 +26,7 @@ class LlamaCppLocalAiProvider(
     context: Context,
     private val modelSource: () -> File?,
     private val modelSuitabilitySource: (File) -> Boolean
-) : AiProvider, AutoCloseable {
+) : ReleasableLocalAiProvider {
     private val appContext = context.applicationContext
     private val mutex = Mutex()
     private val engineDelegate = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
@@ -161,6 +161,30 @@ class LlamaCppLocalAiProvider(
         throw AiProviderException.Timeout(error)
     } catch (error: UnsatisfiedLinkError) {
         throw AiProviderException.UnsupportedLocalModel(error)
+    }
+
+    /** Unloads GGUF weights so another local runtime can safely take the device RAM. */
+    override suspend fun releaseForModelSwitch() = mutex.withLock {
+        withContext(Dispatchers.IO) {
+            if (engineDelegate.isInitialized()) {
+                val state = try {
+                    withTimeout(MODEL_INIT_TIMEOUT_MS) {
+                        engine.state.first {
+                            it is InferenceEngine.State.Initialized ||
+                                it is InferenceEngine.State.ModelReady ||
+                                it is InferenceEngine.State.Error
+                        }
+                    }
+                } catch (error: TimeoutCancellationException) {
+                    throw AiProviderException.Timeout(error)
+                }
+                if (state is InferenceEngine.State.ModelReady || state is InferenceEngine.State.Error) {
+                    engine.cleanUp()
+                }
+            }
+            loadedModelPath = null
+            appliedHistory = emptyList()
+        }
     }
 
     override fun close() {

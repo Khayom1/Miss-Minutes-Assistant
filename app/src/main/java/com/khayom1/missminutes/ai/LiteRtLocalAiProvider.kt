@@ -24,7 +24,7 @@ class LiteRtLocalAiProvider(
     private val modelSource: () -> File?,
     private val configSource: () -> AiRuntimeConfig,
     private val modelSuitabilitySource: (File) -> Boolean = { true }
-) : AiProvider, AutoCloseable {
+) : ReleasableLocalAiProvider {
     private val appContext = context.applicationContext
     private val executor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "MissMinutes-LiteRT").apply { isDaemon = true }
@@ -147,6 +147,18 @@ class LiteRtLocalAiProvider(
         )
         candidate.initialize()
         return candidate
+    }
+
+    /** Releases resident weights but keeps this provider reusable after a model-format switch. */
+    override suspend fun releaseForModelSwitch() {
+        if (closed.get()) return
+        withContext(dispatcher) {
+            val previousEngine = engine
+            engine = null
+            loadedModelPath = null
+            loadedBackendPreference = null
+            previousEngine?.close()
+        }
     }
 
     override fun close() {
