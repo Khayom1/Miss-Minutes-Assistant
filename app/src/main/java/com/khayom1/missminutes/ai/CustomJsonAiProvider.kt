@@ -50,7 +50,23 @@ class CustomJsonAiProvider(
             request.messages.forEach { message ->
                 add(buildJsonObject {
                     put("role", message.role.wireValue)
-                    put("content", message.content)
+                    if (message.content.isNotBlank()) put("content", message.content)
+                    message.toolCallId?.let { put("tool_call_id", it) }
+                    message.name?.let { put("name", it) }
+                    if (message.toolCalls.isNotEmpty()) {
+                        putJsonArray("tool_calls") {
+                            message.toolCalls.forEach { call ->
+                                add(buildJsonObject {
+                                    put("id", call.id)
+                                    put("type", "function")
+                                    putJsonObject("function") {
+                                        put("name", call.name)
+                                        put("arguments", call.arguments)
+                                    }
+                                })
+                            }
+                        }
+                    }
                 })
             }
         }
@@ -58,7 +74,27 @@ class CustomJsonAiProvider(
             request.messages.filter { it.role != AiRole.SYSTEM }.forEach { message ->
                 add(buildJsonObject {
                     put("role", if (message.role == AiRole.ASSISTANT) "assistant" else "user")
-                    putJsonArray("content") { add(buildJsonObject { put("type", "text"); put("text", message.content) }) }
+                    putJsonArray("content") {
+                        if (message.content.isNotBlank()) {
+                            add(buildJsonObject { put("type", "text"); put("text", message.content) })
+                        }
+                        message.toolCalls.forEach { call ->
+                            add(buildJsonObject {
+                                put("type", "tool_use")
+                                put("id", call.id)
+                                put("name", call.name)
+                                put("input", json.parseToJsonElement(call.arguments))
+                            })
+                        }
+                        if (message.role == AiRole.TOOL) {
+                            removeAll { true }
+                            add(buildJsonObject {
+                                put("type", "tool_result")
+                                put("tool_use_id", message.toolCallId.orEmpty())
+                                put("content", message.content)
+                            })
+                        }
+                    }
                 })
             }
         }
@@ -66,7 +102,26 @@ class CustomJsonAiProvider(
             request.messages.filter { it.role != AiRole.SYSTEM }.forEach { message ->
                 add(buildJsonObject {
                     put("role", if (message.role == AiRole.ASSISTANT) "model" else "user")
-                    putJsonArray("parts") { add(buildJsonObject { put("text", message.content) }) }
+                    putJsonArray("parts") {
+                        if (message.role == AiRole.TOOL) {
+                            add(buildJsonObject {
+                                putJsonObject("functionResponse") {
+                                    put("name", message.name.orEmpty())
+                                    putJsonObject("response") { put("result", message.content) }
+                                }
+                            })
+                        } else {
+                            if (message.content.isNotBlank()) add(buildJsonObject { put("text", message.content) })
+                            message.toolCalls.forEach { call ->
+                                add(buildJsonObject {
+                                    putJsonObject("functionCall") {
+                                        put("name", call.name)
+                                        put("args", json.parseToJsonElement(call.arguments))
+                                    }
+                                })
+                            }
+                        }
+                    }
                 })
             }
         }
@@ -82,6 +137,30 @@ class CustomJsonAiProvider(
                 })
             }
         }
+        val anthropicTools = buildJsonArray {
+            request.tools.forEach { tool ->
+                add(buildJsonObject {
+                    put("name", tool.name)
+                    put("description", tool.description)
+                    put("input_schema", tool.parameters)
+                })
+            }
+        }
+        val geminiTools = buildJsonArray {
+            if (request.tools.isNotEmpty()) {
+                add(buildJsonObject {
+                    putJsonArray("functionDeclarations") {
+                        request.tools.forEach { tool ->
+                            add(buildJsonObject {
+                                put("name", tool.name)
+                                put("description", tool.description)
+                                put("parameters", tool.parameters)
+                            })
+                        }
+                    }
+                })
+            }
+        }
         val systemPrompt = request.messages.firstOrNull { it.role == AiRole.SYSTEM }?.content.orEmpty()
         val userPrompt = request.messages.lastOrNull { it.role == AiRole.USER }?.content.orEmpty()
         val replacements = mapOf(
@@ -93,6 +172,8 @@ class CustomJsonAiProvider(
             "{{anthropic_messages_json}}" to anthropicMessages.toString(),
             "{{gemini_contents_json}}" to geminiContents.toString(),
             "{{tools_json}}" to tools.toString(),
+            "{{anthropic_tools_json}}" to anthropicTools.toString(),
+            "{{gemini_tools_json}}" to geminiTools.toString(),
             "{{max_tokens}}" to request.maxOutputTokens.toString()
         )
         var body = config.customRequestTemplate
@@ -158,7 +239,7 @@ class CustomJsonAiProvider(
             ?: throw AiProviderException.InvalidResponse()
         val content = extractText(contentValue)
         val toolCalls = if (config.customToolCallsPath.isBlank()) emptyList() else {
-            resolvePath(root, config.customToolCallsPath)?.let(::decodeOpenAiToolCalls).orEmpty()
+            resolvePath(root, config.customToolCallsPath)?.let { decodeToolCalls(it, config.customToolCallFormat) }.orEmpty()
         }
         if (content.length > MAX_RESPONSE_CHARS || (content.isBlank() && toolCalls.isEmpty())) {
             throw AiProviderException.InvalidResponse()
@@ -190,24 +271,37 @@ class CustomJsonAiProvider(
         else -> ""
     }
 
-    private fun decodeOpenAiToolCalls(value: JsonElement): List<AiToolCall> {
+    private fun decodeToolCalls(value: JsonElement, format: AiCustomToolCallFormat): List<AiToolCall> {
         val entries = try { value.jsonArray } catch (error: Exception) {
             throw AiProviderException.InvalidResponse(error)
         }
-        if (entries.size > MAX_TOOL_CALLS) throw AiProviderException.InvalidResponse()
-        return entries.map { item ->
+        val calls = entries.mapIndexedNotNull { index, item ->
             try {
                 val call = item.jsonObject
-                val function = call["function"]!!.jsonObject
-                val id = call["id"]!!.jsonPrimitive.content
-                val name = function["name"]!!.jsonPrimitive.content
-                val arguments = function["arguments"]!!.jsonPrimitive.content
-                json.parseToJsonElement(arguments).jsonObject
-                AiToolCall(id, name, arguments)
+                when (format) {
+                    AiCustomToolCallFormat.OPENAI -> {
+                        val function = call["function"]!!.jsonObject
+                        val arguments = function["arguments"]!!.jsonPrimitive.content
+                        json.parseToJsonElement(arguments).jsonObject
+                        AiToolCall(call["id"]!!.jsonPrimitive.content, function["name"]!!.jsonPrimitive.content, arguments)
+                    }
+                    AiCustomToolCallFormat.ANTHROPIC -> {
+                        if (call["type"]?.jsonPrimitive?.content != "tool_use") return@mapIndexedNotNull null
+                        val input = call["input"]!!.jsonObject
+                        AiToolCall(call["id"]!!.jsonPrimitive.content, call["name"]!!.jsonPrimitive.content, input.toString())
+                    }
+                    AiCustomToolCallFormat.GEMINI -> {
+                        val function = call["functionCall"]?.jsonObject ?: return@mapIndexedNotNull null
+                        val args = function["args"]?.jsonObject ?: JsonObject(emptyMap())
+                        AiToolCall("gemini_tool_$index", function["name"]!!.jsonPrimitive.content, args.toString())
+                    }
+                }
             } catch (error: Exception) {
                 throw AiProviderException.InvalidResponse(error)
             }
         }
+        if (calls.size > MAX_TOOL_CALLS) throw AiProviderException.InvalidResponse()
+        return calls
     }
 
     private companion object {
