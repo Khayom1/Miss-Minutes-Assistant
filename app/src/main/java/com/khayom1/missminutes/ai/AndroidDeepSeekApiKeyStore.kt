@@ -11,7 +11,7 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** User-owned DeepSeek credential. Only AES-GCM ciphertext is stored in app preferences. */
+/** User-owned provider credential. Only AES-GCM ciphertext is stored in app preferences. */
 interface DeepSeekApiKeyStore {
     fun load(): String?
     fun save(apiKey: String)
@@ -43,7 +43,7 @@ class AndroidDeepSeekApiKeyStore(context: Context) : DeepSeekApiKeyStore {
     @Synchronized
     override fun save(apiKey: String) {
         val value = apiKey.trim()
-        require(value.startsWith("sk-") && value.length in 20..512) { "Enter a valid DeepSeek API key." }
+        require(value.length in 8..2_048 && value.none(Char::isWhitespace)) { "Enter a valid API key." }
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
         cipher.updateAAD(AAD)
@@ -85,14 +85,14 @@ class AndroidDeepSeekApiKeyStore(context: Context) : DeepSeekApiKeyStore {
     }
 
     private companion object {
-        const val PREFERENCES = "miss_minutes_deepseek_credentials"
-        const val KEY = "deepseek_api_key_v1"
-        const val ALIAS = "miss_minutes_deepseek_aes_v1"
+        const val PREFERENCES = "miss_minutes_ai_credentials"
+        const val KEY = "provider_api_key_v1"
+        const val ALIAS = "miss_minutes_ai_aes_v1"
         const val ANDROID_KEYSTORE = "AndroidKeyStore"
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val IV_BYTES = 12
         const val TAG_BITS = 128
         const val TAG_BYTES = TAG_BITS / 8
-        val AAD = "com.khayom1.missminutes.deepseek.v1".toByteArray(Charsets.UTF_8)
+        val AAD = "com.khayom1.missminutes.ai.credentials.v1".toByteArray(Charsets.UTF_8)
     }
 }
