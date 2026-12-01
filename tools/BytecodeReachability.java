@@ -16,11 +16,12 @@ public final class BytecodeReachability {
   record Method(String owner, String name, String desc) {
     String key() { return owner.replace('/','.') + "#" + name + desc; }
   }
+  record VirtualCall(String owner, String signature) {}
   static final Map<String, Set<Method>> methodsByOwner = new HashMap<>();
   static final Map<String, String> superNameByOwner = new HashMap<>();
   static final Map<String, Set<String>> interfacesByOwner = new HashMap<>();
   static final Map<Method, Set<Method>> edges = new HashMap<>();
-  static final Map<Method, Set<String>> virtualCalls = new HashMap<>();
+  static final Map<Method, Set<VirtualCall>> virtualCalls = new HashMap<>();
   static final Map<String, List<Method>> virtualTargets = new HashMap<>();
   static final Set<Method> methods = new TreeSet<>(Comparator.comparing(Method::key));
   static final Set<String> classes = new TreeSet<>();
@@ -44,7 +45,7 @@ public final class BytecodeReachability {
               public void visitMethodInsn(int opcode,String target,String mn,String md,boolean itf) {
                 edges.computeIfAbsent(from,k->new HashSet<>()).add(new Method(target,mn,md));
                 if(opcode==Opcodes.INVOKEVIRTUAL || opcode==Opcodes.INVOKEINTERFACE)
-                  virtualCalls.computeIfAbsent(from,k->new HashSet<>()).add(sig(mn,md));
+                  virtualCalls.computeIfAbsent(from,k->new HashSet<>()).add(new VirtualCall(target,sig(mn,md)));
               }
               public void visitInvokeDynamicInsn(String n,String d,Handle bsm,Object... args) {
                 if(bsm.getTag()>=Opcodes.H_INVOKEVIRTUAL && bsm.getTag()<=Opcodes.H_INVOKEINTERFACE)
@@ -117,14 +118,26 @@ public final class BytecodeReachability {
         if(m.name().equals("<init>") || m.name().equals("doWork")) roots.add(m);
     }
   }
+  static boolean isAssignableTo(String candidate, String declaredType, Set<String> seen) {
+    if(candidate==null || !seen.add(candidate)) return false;
+    if(candidate.equals(declaredType)) return true;
+    if(isAssignableTo(superNameByOwner.get(candidate),declaredType,seen)) return true;
+    for(String iface:interfacesByOwner.getOrDefault(candidate,Set.of()))
+      if(isAssignableTo(iface,declaredType,seen)) return true;
+    return false;
+  }
   static void walk(Set<Method> reachable) {
     ArrayDeque<Method> q=new ArrayDeque<>(roots);
     while(!q.isEmpty()) {
       Method m=q.removeFirst();
       if(!reachable.add(m))continue;
       Set<Method> nextMethods=new HashSet<>(edges.getOrDefault(m,Set.of()));
-      for(String signature:virtualCalls.getOrDefault(m,Set.of()))
-        nextMethods.addAll(virtualTargets.getOrDefault(signature,List.of()));
+      for(VirtualCall call:virtualCalls.getOrDefault(m,Set.of())) {
+        for(Method candidate:virtualTargets.getOrDefault(call.signature(),List.of())) {
+          if(isAssignableTo(candidate.owner(),call.owner(),new HashSet<>()))
+            nextMethods.add(candidate);
+        }
+      }
       for(Method next:nextMethods) {
         if(methods.contains(next) && !reachable.contains(next))q.addLast(next);
       }
