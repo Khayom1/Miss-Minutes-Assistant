@@ -11,8 +11,6 @@ import com.khayom1.missminutes.ai.AiModelCenterProvider
 import com.khayom1.missminutes.ai.LocalModelStore
 import com.khayom1.missminutes.ai.LiteRtLmInferenceRuntime
 import com.khayom1.missminutes.ai.OptionalLocalAiProvider
-import com.khayom1.missminutes.ai.DeepSeekApiKeySource
-import com.khayom1.missminutes.ai.DirectDeepSeekProvider
 import com.khayom1.missminutes.ai.OkHttpAiHttpTransport
 import com.khayom1.missminutes.ai.SpeechInputProvider
 import com.khayom1.missminutes.ai.TtsProvider
@@ -33,10 +31,6 @@ class MainActivity : ComponentActivity() {
 
         val transport = OkHttpAiHttpTransport()
         val apiKeyStore = AndroidDeepSeekApiKeyStore(applicationContext)
-        val deepSeekProvider = DirectDeepSeekProvider(
-            keySource = DeepSeekApiKeySource { apiKeyStore.load() },
-            transport = transport
-        )
         val aiModelSettingsStore = AiModelSettingsStore(applicationContext)
         val localModelStore = LocalModelStore(applicationContext)
         val localRuntime = LiteRtLmInferenceRuntime(
@@ -49,7 +43,7 @@ class MainActivity : ComponentActivity() {
             settings = aiModelSettingsStore,
             credentials = aiModelSettingsStore,
             transport = transport,
-            deepSeekProvider = deepSeekProvider,
+            deepSeekKeySource = com.khayom1.missminutes.ai.DeepSeekApiKeySource { apiKeyStore.load() },
             localProvider = localProvider
         )
         val offlineTts = AndroidTtsProvider(applicationContext)
