@@ -53,10 +53,12 @@ internal fun AiRuntimeSettingsPanel(
     apiKeyConfigured: Boolean,
     apiKeyInput: String,
     apiKeyMessage: String?,
+    providerName: String,
+    onProviderNameChange: (String) -> Unit,
     isBusy: Boolean,
     onApiKeyInputChange: (String) -> Unit,
-    onSaveApiKey: () -> Unit,
-    onClearApiKey: () -> Unit
+    onSaveApiKey: (String) -> Unit,
+    onClearApiKey: (String) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -179,6 +181,7 @@ internal fun AiRuntimeSettingsPanel(
                                     model = preset.model,
                                     mode = AiRuntimeMode.API
                                 )
+                                onProviderNameChange(preset.label)
                                 configMessage = null
                             },
                             label = { Text(preset.label) }
@@ -187,7 +190,10 @@ internal fun AiRuntimeSettingsPanel(
                 }
                 OutlinedTextField(
                     value = config.providerName,
-                    onValueChange = { config = config.copy(providerName = it.take(80)) },
+                    onValueChange = {
+                        config = config.copy(providerName = it.take(80))
+                        onProviderNameChange(it.take(80))
+                    },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     label = { Text(tr("Номи провайдер", "Название провайдера", "Provider name")) }
@@ -246,11 +252,11 @@ internal fun AiRuntimeSettingsPanel(
                     Text(apiKeyMessage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = onSaveApiKey, enabled = apiKeyInput.isNotBlank() && !isBusy) {
+                    Button(onClick = { onSaveApiKey(config.providerName) }, enabled = apiKeyInput.isNotBlank() && !isBusy && config.providerName.isNotBlank()) {
                         Text(tr("Нигоҳ доштани калид", "Сохранить ключ", "Save API key"))
                     }
                     if (apiKeyConfigured) {
-                        TextButton(onClick = onClearApiKey, enabled = !isBusy) {
+                        TextButton(onClick = { onClearApiKey(config.providerName) }, enabled = !isBusy && config.providerName.isNotBlank()) {
                             Text(tr("Пок кардан", "Удалить", "Remove"))
                         }
                     }
