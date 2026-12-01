@@ -33,6 +33,10 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.khayom1.missminutes.ai.AiDeviceCapabilities
 import com.khayom1.missminutes.ai.AiModelSettingsStore
+import com.khayom1.missminutes.ai.AiRequest
+import com.khayom1.missminutes.ai.AiMessage
+import com.khayom1.missminutes.ai.AiRole
+import com.khayom1.missminutes.ai.AiProvider
 import com.khayom1.missminutes.ai.AiProviderCatalog
 import com.khayom1.missminutes.ai.LocalModelAdvisor
 import com.khayom1.missminutes.ai.LocalModelStore
@@ -56,6 +60,7 @@ internal fun AiModelCenterPanel(
     var apiKey by remember { mutableStateOf("") }
     var status by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var testing by remember { mutableStateOf(false) }
     var localModelPath by remember { mutableStateOf(localModelStore.currentModelPath()) }
     val isTajik = language == AppLanguage.Tajik
     val isRussian = language == AppLanguage.Russian
@@ -221,33 +226,78 @@ internal fun AiModelCenterPanel(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Button(
-                    enabled = !busy && endpoint.isNotBlank() && model.isNotBlank() &&
-                        (providerId == "deepseek" || apiKey.isNotBlank() || settingsStore.hasApiKey(providerId)),
-                    onClick = {
-                        busy = true
-                        status = null
-                        scope.launch {
-                            val result = withContext(Dispatchers.IO) {
-                                runCatching {
-                                    settingsStore.save(providerId, endpoint, model)
-                                    if (providerId != "deepseek" && apiKey.isNotBlank()) settingsStore.saveApiKey(providerId, apiKey)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        enabled = !busy && endpoint.isNotBlank() && model.isNotBlank() &&
+                            (providerId == "deepseek" || apiKey.isNotBlank() || settingsStore.hasApiKey(providerId)),
+                        onClick = {
+                            busy = true
+                            status = null
+                            scope.launch {
+                                val result = withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        settingsStore.save(providerId, endpoint, model)
+                                        if (providerId != "deepseek" && apiKey.isNotBlank()) settingsStore.saveApiKey(providerId, apiKey)
+                                    }
+                                }
+                                busy = false
+                                result.onSuccess {
+                                    apiKey = ""
+                                    status = tr(
+                                        "Танзимот сабт шуд. Модели интихобшуда барои дархости навбатӣ фаъол аст.",
+                                        "Настройки сохранены. Выбранная модель будет использоваться со следующего запроса.",
+                                        "Settings saved. The selected model will handle the next request."
+                                    )
+                                }.onFailure {
+                                    status = tr("Хато: " + it.message, "Ошибка: " + it.message, "Error: " + it.message)
                                 }
                             }
-                            busy = false
-                            result.onSuccess {
-                                apiKey = ""
-                                status = tr(
-                                    "Танзимот сабт шуд. Модели интихобшуда барои дархости навбатӣ фаъол аст.",
-                                    "Настройки сохранены. Выбранная модель будет использоваться со следующего запроса.",
-                                    "Settings saved. The selected model will handle the next request."
-                                )
-                            }.onFailure {
-                                status = tr("Хато: " + it.message, "Ошибка: " + it.message, "Error: " + it.message)
+                        }
+                    ) { Text(tr("Сабт ва фаъол кардан", "Сохранить и включить", "Save and activate")) }
+                    if (providerId != "deepseek" && settingsStore.hasApiKey(providerId)) {
+                        TextButton(
+                            enabled = !busy,
+                            onClick = {
+                                scope.launch {
+                                    val result = withContext(Dispatchers.IO) {
+                                        runCatching { settingsStore.clearApiKey(providerId) }
+                                    }
+                                    status = result.fold(
+                                        onSuccess = { tr("API Key пок карда шуд.", "API-ключ удалён.", "API key removed.") },
+                                        onFailure = { tr("Хато: " + it.message, "Ошибка: " + it.message, "Error: " + it.message) }
+                                    )
+                                }
                             }
+                        ) { Text(tr("Пок кардан", "Удалить ключ", "Clear key")) }
+                    }
+                }
+                OutlinedButton(
+                    enabled = !busy && !testing &&
+                        (providerId == "local" && localModelPath != null ||
+                            providerId == "deepseek" ||
+                            providerId != "local" && providerId != "deepseek" && settingsStore.hasApiKey(providerId)),
+                    onClick = {
+                        testing = true
+                        status = null
+                        scope.launch {
+                            val result = runCatching {
+                                aiProvider.complete(
+                                    AiRequest(
+                                        messages = listOf(AiMessage(AiRole.USER, "Reply only with OK.")),
+                                        maxOutputTokens = 16
+                                    )
+                                )
+                            }
+                            testing = false
+                            status = result.fold(
+                                onSuccess = { tr("Пайвастшавӣ муваффақ шуд · модел: " + it.model, "Подключение успешно · модель: " + it.model, "Connection successful · model: " + it.model) },
+                                onFailure = { tr("Санҷиш ноком шуд: " + it.message, "Проверка не пройдена: " + it.message, "Connection test failed: " + it.message) }
+                            )
                         }
                     }
-                ) { Text(tr("Сабт ва фаъол кардан", "Сохранить и включить", "Save and activate")) }
+                ) { Text(tr("Санҷиши пайвастшавӣ", "Проверить подключение", "Test connection")) }
+            }
+            if (testing) Text(tr("Пайвастшавӣ санҷида мешавад…", "Проверяем подключение…", "Testing connection…"), style = MaterialTheme.typography.bodySmall)
             }
             if (status != null) Text(status!!, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
             if (busy) Text(tr("Лутфан интизор шавед…", "Пожалуйста, подождите…", "Please wait…"), style = MaterialTheme.typography.bodySmall)
