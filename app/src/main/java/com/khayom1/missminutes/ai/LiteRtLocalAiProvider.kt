@@ -1,7 +1,10 @@
 package com.khayom1.missminutes.ai
 
 import android.content.Context
-import com.google.ai.edge.litertlm.Backend\nimport com.google.ai.edge.litertlm.Contents\nimport com.google.ai.edge.litertlm.ConversationConfig\nimport com.google.ai.edge.litertlm.SamplerConfig
+import com.google.ai.edge.litertlm.Backend
+import com.google.ai.edge.litertlm.Contents
+import com.google.ai.edge.litertlm.ConversationConfig
+import com.google.ai.edge.litertlm.SamplerConfig
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
 import kotlinx.coroutines.Dispatchers
@@ -20,7 +23,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 class LiteRtLocalAiProvider(
     context: Context,
-    private val modelSource: () -> File?,\n    private val configSource: () -> AiRuntimeConfig
+    private val modelSource: () -> File?,
+    private val configSource: () -> AiRuntimeConfig
 ) : AiProvider, AutoCloseable {
     private val appContext = context.applicationContext
     private val executor = Executors.newSingleThreadExecutor { runnable ->
@@ -29,7 +33,8 @@ class LiteRtLocalAiProvider(
     private val dispatcher = executor.asCoroutineDispatcher()
     private val closed = AtomicBoolean(false)
     private var engine: Engine? = null
-    private var loadedModelPath: String? = null\n    private var loadedBackendPreference: AiLocalBackend? = null
+    private var loadedModelPath: String? = null
+    private var loadedBackendPreference: AiLocalBackend? = null
 
     override suspend fun complete(request: AiRequest): AiCompletion {
         if (closed.get()) throw AiProviderException.Unavailable()
@@ -54,7 +59,17 @@ class LiteRtLocalAiProvider(
                 "$role:\n${message.content}"
             }.takeLast(MAX_PROMPT_CHARACTERS)
 
-            val conversation = checkNotNull(engine).createConversation(\n                ConversationConfig(\n                    systemInstruction = Contents.of(systemInstruction),\n                    samplerConfig = SamplerConfig(\n                        topK = config.localTopK,\n                        topP = config.localTopP,\n                        temperature = config.localTemperature\n                    ),\n                    maxOutputToken = config.localMaxOutputTokens\n                )\n            )
+            val conversation = checkNotNull(engine).createConversation(
+                ConversationConfig(
+                    systemInstruction = Contents.of(systemInstruction),
+                    samplerConfig = SamplerConfig(
+                        topK = config.localTopK,
+                        topP = config.localTopP,
+                        temperature = config.localTemperature
+                    ),
+                    maxOutputToken = config.localMaxOutputTokens
+                )
+            )
             try {
                 val answer = StringBuilder()
                 conversation.sendMessageAsync(prompt).collect { chunk ->
@@ -116,7 +131,8 @@ class LiteRtLocalAiProvider(
     }
 
     private companion object {
-        const val MAX_SYSTEM_INSTRUCTION_CHARACTERS = 4_000\n        const val MAX_PROMPT_CHARACTERS = 12_000
+        const val MAX_SYSTEM_INSTRUCTION_CHARACTERS = 4_000
+        const val MAX_PROMPT_CHARACTERS = 12_000
         const val MAX_RESPONSE_CHARACTERS = 64_000
     }
 }
