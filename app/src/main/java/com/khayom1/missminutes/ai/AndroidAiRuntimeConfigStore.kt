@@ -18,17 +18,24 @@ data class AiRuntimeConfig(
     val localTopP: Double = 0.9
 ) {
     fun validate() {
-        require(providerName.isNotBlank() && providerName.length <= 80)
-        require(model.isNotBlank() && model.length <= 200)
-        require(baseUrl.length in 8..512)
-        val uri = URI(baseUrl.trim())
-        require(uri.userInfo == null && uri.fragment == null && uri.query == null)
-        val host = uri.host?.lowercase() ?: throw IllegalArgumentException("Provider URL must include a host.")
-        val localHost = isLoopbackHost(host)
-        require(uri.scheme == "https" || (uri.scheme == "http" && localHost)) {
-            "Use HTTPS. HTTP is allowed only for a loopback AI server such as Ollama on this phone."
+        if (mode == AiRuntimeMode.API) {
+            require(providerName.isNotBlank() && providerName.length <= 80)
+            require(model.isNotBlank() && model.length <= 200)
+            require(baseUrl.length in 8..512)
+            val uri = try {
+                URI(baseUrl.trim())
+            } catch (error: Exception) {
+                throw IllegalArgumentException("Provider URL is not a valid URI.", error)
+            }
+            require(uri.userInfo == null && uri.fragment == null && uri.query == null)
+            val host = uri.host?.lowercase()
+                ?: throw IllegalArgumentException("Provider URL must include a host.")
+            val localHost = isLoopbackHost(host)
+            require(uri.scheme == "https" || (uri.scheme == "http" && localHost)) {
+                "Use HTTPS. HTTP is allowed only for a loopback AI server such as Ollama on this phone."
+            }
+            require(uri.port == -1 || uri.port in 1..65535)
         }
-        require(uri.port == -1 || uri.port in 1..65535)
         require(localMaxOutputTokens in 64..768)
         require(localTemperature in 0.0..2.0)
         require(localTopK in 1..128)
