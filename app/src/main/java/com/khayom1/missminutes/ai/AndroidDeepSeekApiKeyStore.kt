@@ -85,14 +85,14 @@ class AndroidDeepSeekApiKeyStore(context: Context) : DeepSeekApiKeyStore {
     }
 
     private companion object {
-        const val PREFERENCES = "miss_minutes_ai_credentials"
-        const val KEY = "provider_api_key_v1"
-        const val ALIAS = "miss_minutes_ai_aes_v1"
+        const val PREFERENCES = "miss_minutes_deepseek_credentials"
+        const val KEY = "deepseek_api_key_v1"
+        const val ALIAS = "miss_minutes_deepseek_aes_v1"
         const val ANDROID_KEYSTORE = "AndroidKeyStore"
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val IV_BYTES = 12
         const val TAG_BITS = 128
         const val TAG_BYTES = TAG_BITS / 8
-        val AAD = "com.khayom1.missminutes.ai.credentials.v1".toByteArray(Charsets.UTF_8)
+        val AAD = "com.khayom1.missminutes.deepseek.v1".toByteArray(Charsets.UTF_8)
     }
 }
