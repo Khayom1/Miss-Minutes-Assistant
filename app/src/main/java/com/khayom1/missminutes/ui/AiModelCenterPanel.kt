@@ -51,6 +51,7 @@ internal fun AiModelCenterPanel(
     settingsStore: AiModelSettingsStore,
     localModelStore: LocalModelStore,
     aiProvider: AiProvider,
+    onSettingsChanged: () -> Unit,
     validateLocalModel: suspend (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -105,6 +106,7 @@ internal fun AiModelCenterPanel(
                     endpoint = ""
                     model = ""
                     runCatching { settingsStore.save("local", "", "") }
+                    onSettingsChanged()
                     status = tr("Модели маҳаллӣ ворид ва санҷида шуд.", "Локальная модель импортирована и проверена.", "Local model imported and validated.")
                 }.onFailure {
                     status = tr("Ворид кардани модел ноком шуд: " + it.message, "Не удалось импортировать модель: " + it.message, "Model import failed: " + it.message)
@@ -181,7 +183,7 @@ internal fun AiModelCenterPanel(
                         onClick = {
                             scope.launch {
                                 runCatching { settingsStore.save("local", "", "") }
-                                    .onSuccess { providerId = "local"; status = tr("Модели маҳаллӣ фаъол шуд.", "Локальная модель включена.", "Local model selected.") }
+                                    .onSuccess { providerId = "local"; onSettingsChanged(); status = tr("Модели маҳаллӣ фаъол шуд.", "Локальная модель включена.", "Local model selected.") }
                                     .onFailure { status = it.message }
                             }
                         }
@@ -244,6 +246,7 @@ internal fun AiModelCenterPanel(
                                 }
                                 busy = false
                                 result.onSuccess {
+                                    onSettingsChanged()
                                     apiKey = ""
                                     status = tr(
                                         "Танзимот сабт шуд. Модели интихобшуда барои дархости навбатӣ фаъол аст.",
