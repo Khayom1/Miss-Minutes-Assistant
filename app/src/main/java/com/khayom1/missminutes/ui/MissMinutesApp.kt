@@ -3194,64 +3194,23 @@ private fun SettingsScreen(
                 )
             }
         }
-        SettingsSectionHeader(if (language == AppLanguage.Tajik) "Зеҳни сунъӣ ва овоз" else if (language == AppLanguage.Russian) "ИИ и голос" else "AI & voice", sectionDescriptions[1], Modifier.testTag("settings_section_ai"))
-        val keyTitle = when (language) {
-            AppLanguage.English -> "DeepSeek API key"
-            AppLanguage.Russian -> "Ключ API DeepSeek"
-            AppLanguage.Tajik -> "Калиди API-и DeepSeek"
-        }
-        val keyHint = when (language) {
-            AppLanguage.English -> "Paste your personal API key. It is encrypted with Android Keystore and stays on this phone."
-            AppLanguage.Russian -> "Вставьте личный API-ключ. Он шифруется Android Keystore и остаётся на этом телефоне."
-            AppLanguage.Tajik -> "Калиди шахсии худро гузоред. Он бо Android Keystore рамзгузорӣ шуда, дар ҳамин телефон мемонад."
-        }
-        val keyPlaceholder = when (language) {
-            AppLanguage.English -> "DeepSeek API key"
-            AppLanguage.Russian -> "Ключ DeepSeek"
-            AppLanguage.Tajik -> "Калиди DeepSeek"
-        }
-        val keySaved = when (language) {
-            AppLanguage.English -> "Key is stored securely on this device."
-            AppLanguage.Russian -> "Ключ безопасно хранится на устройстве."
-            AppLanguage.Tajik -> "Калид дар телефон бехатар нигоҳ дошта мешавад."
-        }
-        val saveLabel = when (language) {
-            AppLanguage.English -> "Save API key"
-            AppLanguage.Russian -> "Сохранить ключ"
-            AppLanguage.Tajik -> "Нигоҳ доштани калид"
-        }
-        val removeLabel = when (language) {
-            AppLanguage.English -> "Remove key"
-            AppLanguage.Russian -> "Удалить ключ"
-            AppLanguage.Tajik -> "Пок кардани калид"
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(keyTitle, fontWeight = FontWeight.SemiBold)
-            Text(keyHint, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-            OutlinedTextField(
-                value = apiKeyInput,
-                onValueChange = onApiKeyInputChange,
-                modifier = Modifier.fillMaxWidth().testTag("deepseek_api_key"),
-                label = { Text(keyPlaceholder) },
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done)
-            )
-            if (apiKeyConfigured) {
-                Text(keySaved, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
-            }
-            if (apiKeyMessage != null) {
-                Text(apiKeyMessage, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onSaveApiKey, enabled = apiKeyInput.isNotBlank() && !isBusy) {
-                    Text(saveLabel)
-                }
-                if (apiKeyConfigured) {
-                    TextButton(onClick = onClearApiKey, enabled = !isBusy) { Text(removeLabel) }
-                }
-            }
-        }
+        SettingsSectionHeader(
+            if (language == AppLanguage.Tajik) "Зеҳни сунъӣ ва овоз"
+            else if (language == AppLanguage.Russian) "ИИ и голос"
+            else "AI & voice",
+            sectionDescriptions[1],
+            Modifier.testTag("settings_section_ai")
+        )
+        AiRuntimeSettingsPanel(
+            language = language,
+            apiKeyConfigured = apiKeyConfigured,
+            apiKeyInput = apiKeyInput,
+            apiKeyMessage = apiKeyMessage,
+            isBusy = isBusy,
+            onApiKeyInputChange = onApiKeyInputChange,
+            onSaveApiKey = onSaveApiKey,
+            onClearApiKey = onClearApiKey
+        )
         SettingsSectionHeader(if (language == AppLanguage.Tajik) "Идоракунии ёвар" else if (language == AppLanguage.Russian) "Управление помощником" else "Assistant controls", sectionDescriptions[2], Modifier.testTag("settings_section_assistant"))
         AssistantRoleSettingsPanel()
         val overlayContext = LocalContext.current
