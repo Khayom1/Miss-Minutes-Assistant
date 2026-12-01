@@ -1,0 +1,422 @@
+package com.khayom1.missminutes.ui
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.unit.dp
+import com.khayom1.missminutes.ai.AiRuntimeConfig
+import com.khayom1.missminutes.ai.AiRuntimeMode
+import com.khayom1.missminutes.ai.AndroidAiRuntimeConfigStore
+import com.khayom1.missminutes.ai.AndroidLocalModelManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.Locale
+
+private data class AiProviderPreset(
+    val label: String,
+    val baseUrl: String,
+    val model: String
+)
+
+@Composable
+internal fun AiRuntimeSettingsPanel(
+    language: AppLanguage,
+    apiKeyConfigured: Boolean,
+    apiKeyInput: String,
+    apiKeyMessage: String?,
+    isBusy: Boolean,
+    onApiKeyInputChange: (String) -> Unit,
+    onSaveApiKey: () -> Unit,
+    onClearApiKey: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val configStore = remember(context) { AndroidAiRuntimeConfigStore(context) }
+    val modelManager = remember(context) { AndroidLocalModelManager(context) }
+    var config by remember(context) { mutableStateOf(configStore.load()) }
+    var configMessage by remember { mutableStateOf<String?>(null) }
+    var modelMessage by remember { mutableStateOf<String?>(null) }
+    var modelReady by remember(context) { mutableStateOf(modelManager.activeModel() != null) }
+    var downloading by remember { mutableStateOf(false) }
+    var downloadPercent by remember { mutableIntStateOf(0) }
+    var refreshing by remember { mutableIntStateOf(0) }
+
+    val isTg = language == AppLanguage.Tajik
+    val isRu = language == AppLanguage.Russian
+    fun tr(tg: String, ru: String, en: String) = when {
+        isTg -> tg
+        isRu -> ru
+        else -> en
+    }
+
+    val presets = listOf(
+        AiProviderPreset("DeepSeek", "https://api.deepseek.com", "deepseek-chat"),
+        AiProviderPreset("OpenAI", "https://api.openai.com/v1", "gpt-4o-mini"),
+        AiProviderPreset("OpenRouter", "https://openrouter.ai/api/v1", "openrouter/auto"),
+        AiProviderPreset("Groq", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile"),
+        AiProviderPreset("Ollama", "http://127.0.0.1:11434/v1", "qwen2.5:0.5b"),
+        AiProviderPreset("Custom", "https://api.example.com/v1", "your-model")
+    )
+
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                modelMessage = tr("Модел ворид карда мешавад…", "Импорт модели…", "Importing model…")
+                val result = withContext(Dispatchers.IO) { runCatching { modelManager.importModel(uri) } }
+                result.onSuccess {
+                    modelReady = true
+                    refreshing++
+                    modelMessage = tr("Модели маҳаллӣ ворид шуд.", "Локальная модель импортирована.", "Local model imported.")
+                }.onFailure {
+                    modelMessage = it.message ?: tr("Модел ворид нашуд.", "Не удалось импортировать модель.", "Could not import the model.")
+                }
+            }
+        }
+    }
+
+    val assessment = remember(context, refreshing, modelReady) { modelManager.assessDevice() }
+    val activeModel = remember(context, refreshing, modelReady) { modelManager.activeModel() }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                tr("Манбаи зеҳни сунъӣ", "Источник ИИ", "AI runtime"),
+                style = MaterialTheme.typography.titleMedium
+            )
+            Text(
+                tr(
+                    "Модели абрӣ тавассути API ё модели маҳаллӣ дар худи телефонро интихоб кунед.",
+                    "Выберите облачную модель через API или локальную модель на телефоне.",
+                    "Choose a cloud model through an API or run a local model directly on this phone."
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = config.mode == AiRuntimeMode.API,
+                    onClick = { config = config.copy(mode = AiRuntimeMode.API); configMessage = null },
+                    label = { Text(tr("API / Онлайн", "API / Онлайн", "API / Online")) }
+                )
+                FilterChip(
+                    selected = config.mode == AiRuntimeMode.LOCAL,
+                    onClick = {
+                        if (modelReady) {
+                            config = config.copy(mode = AiRuntimeMode.LOCAL)
+                            configMessage = null
+                        } else {
+                            configMessage = tr(
+                                "Аввал моделро зеркашӣ ё ворид кунед.",
+                                "Сначала скачайте или импортируйте модель.",
+                                "Download or import a model first."
+                            )
+                        }
+                    },
+                    label = { Text(tr("Офлайн / Маҳаллӣ", "Офлайн / Локально", "Offline / Local")) }
+                )
+            }
+
+            if (config.mode == AiRuntimeMode.API) {
+                Text(
+                    tr(
+                        "Провайдерҳои маъмул ё сервери OpenAI-compatible-ро интихоб кунед. Барои провайдери дигар номи модел, URL ва калиди худро ворид кунед.",
+                        "Выберите популярного провайдера или OpenAI-совместимый сервер. Для другого провайдера укажите модель, URL и свой ключ.",
+                        "Choose a popular provider or any OpenAI-compatible endpoint. For another provider, enter its model, URL and API key."
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    presets.forEach { preset ->
+                        FilterChip(
+                            selected = config.providerName == preset.label,
+                            onClick = {
+                                config = config.copy(
+                                    providerName = preset.label,
+                                    baseUrl = preset.baseUrl,
+                                    model = preset.model,
+                                    mode = AiRuntimeMode.API
+                                )
+                                configMessage = null
+                            },
+                            label = { Text(preset.label) }
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = config.providerName,
+                    onValueChange = { config = config.copy(providerName = it.take(80)) },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text(tr("Номи провайдер", "Название провайдера", "Provider name")) }
+                )
+                OutlinedTextField(
+                    value = config.baseUrl,
+                    onValueChange = { config = config.copy(baseUrl = it.take(512)) },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("Base URL") },
+                    supportingText = {
+                        Text(tr(
+                            "HTTPS ҳатмӣ аст. HTTP танҳо барои localhost ё шабакаи маҳаллӣ иҷозат дода мешавад.",
+                            "HTTPS обязателен. HTTP разрешён только для localhost или локальной сети.",
+                            "HTTPS is required. HTTP is allowed only for localhost or a private LAN server."
+                        ))
+                    }
+                )
+                OutlinedTextField(
+                    value = config.model,
+                    onValueChange = { config = config.copy(model = it.take(200)) },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text(tr("ID / номи модели API", "ID / имя модели API", "API model ID")) }
+                )
+                Text(
+                    tr("Калиди API", "API-ключ", "API key"),
+                    style = MaterialTheme.typography.titleSmall
+                )
+                Text(
+                    tr(
+                        "Калид бо Android Keystore рамзгузорӣ мешавад. Барои Ollama-и маҳаллӣ калид одатан лозим нест.",
+                        "Ключ шифруется через Android Keystore. Для локального Ollama ключ обычно не нужен.",
+                        "The key is encrypted with Android Keystore. A local Ollama server usually does not need a key."
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall
+                )
+                OutlinedTextField(
+                    value = apiKeyInput,
+                    onValueChange = onApiKeyInputChange,
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text(tr("Калиди API (махфӣ)", "API-ключ (секретный)", "API key (secret)")) },
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
+                )
+                if (apiKeyConfigured) {
+                    Text(
+                        tr("Калид дар телефон нигоҳ дошта шудааст.", "Ключ сохранён на устройстве.", "A key is saved on this device."),
+                        color = MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                if (apiKeyMessage != null) {
+                    Text(apiKeyMessage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = onSaveApiKey, enabled = apiKeyInput.isNotBlank() && !isBusy) {
+                        Text(tr("Нигоҳ доштани калид", "Сохранить ключ", "Save key"))
+                    }
+                    if (apiKeyConfigured) {
+                        TextButton(onClick = onClearApiKey, enabled = !isBusy) {
+                            Text(tr("Пок кардан", "Удалить", "Remove"))
+                        }
+                    }
+                }
+            } else {
+                Text(
+                    tr(
+                        "Модели маҳаллӣ дар телефон кор мекунад. Барои ҳамин режим интернет ва API key лозим нест.",
+                        "Локальная модель запускается на телефоне. Для этого режима не нужны интернет и API-ключ.",
+                        "The local model runs on this phone. This mode does not require internet or an API key."
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Text(
+                    tr(
+                        "Арзёбии дастгоҳ",
+                        "Оценка устройства",
+                        "Device assessment"
+                    ),
+                    style = MaterialTheme.typography.titleSmall
+                )
+                val totalRam = assessment.totalRamBytes / (1024L * 1024L * 1024L)
+                val freeStorageMb = assessment.freeStorageBytes / (1024L * 1024L)
+                Text(
+                    tr(
+                        "RAM: ${totalRam} GB · хотираи холӣ: ${freeStorageMb} MB",
+                        "ОЗУ: ${totalRam} ГБ · свободное хранилище: ${freeStorageMb} МБ",
+                        "RAM: ${totalRam} GB · free storage: ${freeStorageMb} MB"
+                    ),
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Text(
+                    if (assessment.suitableForStarterModel) {
+                        tr(
+                            "Телефон ба талаботи ибтидоии модели 0.6B мувофиқ аст.",
+                            "Телефон соответствует базовым требованиям модели 0.6B.",
+                            "The phone meets the starter baseline for a 0.6B model."
+                        )
+                    } else assessment.recommendation,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (assessment.suitableForStarterModel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    tr(
+                        "Модели пешниҳодӣ: Qwen3 0.6B · LiteRT-LM · тақрибан 586 MB · CPU",
+                        "Рекомендуемая модель: Qwen3 0.6B · LiteRT-LM · около 586 МБ · CPU",
+                        "Suggested model: Qwen3 0.6B · LiteRT-LM · about 586 MB · CPU"
+                    ),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Text(
+                    activeModel?.let {
+                        tr(
+                            "Модели насбшуда: ${it.name} · ${it.length() / (1024L * 1024L)} MB",
+                            "Установленная модель: ${it.name} · ${it.length() / (1024L * 1024L)} МБ",
+                            "Installed model: ${it.name} · ${it.length() / (1024L * 1024L)} MB"
+                        )
+                    } ?: tr("Ҳоло модели маҳаллӣ насб нашудааст.", "Локальная модель ещё не установлена.", "No local model is installed yet."),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (downloading) {
+                    CircularProgressIndicator(progress = { downloadPercent / 100f })
+                    Text(
+                        tr("Зеркашӣ: $downloadPercent%", "Загрузка: $downloadPercent%", "Downloading: $downloadPercent%"),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = {
+                            if (!downloading) {
+                                downloading = true
+                                modelMessage = null
+                                downloadPercent = 0
+                                scope.launch {
+                                    val result = runCatching {
+                                        modelManager.downloadStarterModel { downloaded, total ->
+                                            withContext(Dispatchers.Main.immediate) {
+                                                downloadPercent = if (total > 0) ((downloaded * 100L) / total).toInt().coerceIn(0, 100) else 0
+                                            }
+                                        }
+                                    }
+                                    downloading = false
+                                    result.onSuccess {
+                                        modelReady = true
+                                        refreshing++
+                                        modelMessage = tr("Модел зеркашӣ ва SHA-256 санҷида шуд.", "Модель скачана и SHA-256 проверен.", "Model downloaded and SHA-256 verified.")
+                                    }.onFailure {
+                                        modelMessage = it.message ?: tr("Зеркашии модел ноком шуд.", "Ошибка загрузки модели.", "Model download failed.")
+                                    }
+                                }
+                            }
+                        },
+                        enabled = !downloading && !isBusy
+                    ) {
+                        Text(tr("Зеркашии модели пешниҳодӣ", "Скачать модель", "Download suggested model"))
+                    }
+                    OutlinedButton(
+                        onClick = { importLauncher.launch(arrayOf("*/*")) },
+                        enabled = !downloading && !isBusy
+                    ) {
+                        Text(tr("Ворид кардани .litertlm", "Импорт .litertlm", "Import .litertlm"))
+                    }
+                }
+                if (modelReady) {
+                    TextButton(
+                        onClick = {
+                            runCatching { modelManager.removeModel() }
+                                .onSuccess {
+                                    modelReady = false
+                                    refreshing++
+                                    if (config.mode == AiRuntimeMode.LOCAL) config = config.copy(mode = AiRuntimeMode.API)
+                                    modelMessage = tr("Модели маҳаллӣ нест карда шуд.", "Локальная модель удалена.", "Local model removed.")
+                                }
+                                .onFailure { modelMessage = it.message }
+                        },
+                        enabled = !downloading && !isBusy
+                    ) {
+                        Text(tr("Нест кардани модели маҳаллӣ", "Удалить локальную модель", "Remove local model"))
+                    }
+                }
+                Text(
+                    tr(
+                        "Эзоҳ: ин режим чатро офлайн иҷро мекунад. Идоракунии барномаҳои дигар, плагинҳо ва амалиёти агентӣ ҳоло бо модели маҳаллӣ фаъол нестанд.",
+                        "Важно: этот режим поддерживает офлайн-чат. Управление другими приложениями, плагины и действия агента пока недоступны с локальной моделью.",
+                        "Note: this mode provides offline chat. Cross-app automation, plugins and agent actions are not enabled with the local model yet."
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            if (modelMessage != null) {
+                Text(modelMessage.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (configMessage != null) {
+                Text(configMessage.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
+            Button(
+                onClick = {
+                    runCatching {
+                        if (config.mode == AiRuntimeMode.LOCAL && !modelReady) {
+                            throw IllegalStateException(tr("Аввал модели маҳаллиро насб кунед.", "Сначала установите локальную модель.", "Install a local model first."))
+                        }
+                        configStore.save(config)
+                        configMessage = tr(
+                            "Танзимоти AI нигоҳ дошта шуд.",
+                            "Настройки ИИ сохранены.",
+                            "AI settings saved."
+                        )
+                    }.onFailure {
+                        configMessage = it.message ?: tr("Танзимот нигоҳ дошта нашуд.", "Не удалось сохранить настройки.", "Could not save AI settings.")
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = !isBusy && !downloading
+            ) {
+                Text(tr("Истифода бурдани ин танзимот", "Применить эти настройки", "Apply these settings"))
+            }
+            Text(
+                tr(
+                    "API-и стандартӣ: OpenAI Chat Completions-compatible. API-ҳои хусусии дигар метавонанд адаптери алоҳида талаб кунанд.",
+                    "Протокол API: OpenAI Chat Completions-compatible. Для несовместимых API может потребоваться отдельный адаптер.",
+                    "API protocol: OpenAI Chat Completions-compatible. Providers with proprietary APIs may need a dedicated adapter."
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
