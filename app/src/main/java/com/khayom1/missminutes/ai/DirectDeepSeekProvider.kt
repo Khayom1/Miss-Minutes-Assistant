@@ -85,7 +85,7 @@ class DirectDeepSeekProvider(
     private val keySource: DeepSeekApiKeySource,
     private val transport: AiHttpTransport,
     private val json: Json = Json { ignoreUnknownKeys = true; explicitNulls = false },
-    private val model: String = "deepseek-chat",
+    private val model: String = "deepseek-flash",
     private val endpoint: String = "https://api.deepseek.com/chat/completions"
 ) : AiProvider {
     init {
