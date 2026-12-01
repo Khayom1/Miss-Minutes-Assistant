@@ -32,6 +32,7 @@ data class AiRuntimeConfig(
             require(providerName.isNotBlank() && providerName.length <= 80)
             require(model.isNotBlank() && model.length <= 200)
             require(apiPath.startsWith("/") && apiPath.length in 1..256 && !apiPath.contains(".."))
+            require(apiKeyHeader.isNotBlank() || apiProtocol == AiApiProtocol.CUSTOM_JSON)
             require(apiKeyHeader.isBlank() || apiKeyHeader.matches(Regex("^[A-Za-z0-9-]{1,64}$")))
             require(apiKeyQueryParameter.isBlank() || apiKeyQueryParameter.matches(Regex("^[A-Za-z0-9_.-]{1,64}$")))
             require(apiExtraHeadersJson.length <= 4_096)
