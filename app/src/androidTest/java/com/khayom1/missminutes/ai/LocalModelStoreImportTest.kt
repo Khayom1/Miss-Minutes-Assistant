@@ -85,6 +85,9 @@ class LocalModelStoreImportTest {
         }
     }
 
+    private companion object {
+        const val AUTHORITY = "miss-minutes-local-model-test"
+    }
 }
 
 class FileBackedProvider : ContentProvider() {
@@ -119,10 +122,5 @@ class FileBackedProvider : ContentProvider() {
     companion object {
         @Volatile
         var sourceFile: File? = null
-    }
-}
-
-    private companion object {
-        const val AUTHORITY = "miss-minutes-local-model-test"
     }
 }
