@@ -135,15 +135,6 @@ interface AiHttpTransport {
 }
 
 /**
- * No on-device model runtime is bundled or initialized by this application.
- * Keep this unavailable until a real, lifecycle-managed inference engine ships.
- */
-object LocalInferenceStatus {
-    const val isAvailable: Boolean = false
-    const val reason: String = "No on-device inference engine is installed."
-}
-
-/**
  * Production OkHttp transport with bounded timeouts. Requests use OkHttp's
  * asynchronous dispatcher and cancel the underlying call with the coroutine.
  */
