@@ -85,8 +85,12 @@ class DirectDeepSeekProvider(
     private val keySource: DeepSeekApiKeySource,
     private val transport: AiHttpTransport,
     private val json: Json = Json { ignoreUnknownKeys = true; explicitNulls = false },
-    private val model: String = "deepseek-flash"
+    private val model: String = "deepseek-flash",
+    private val endpoint: String = "https://api.deepseek.com/chat/completions"
 ) : AiProvider {
+    init {
+        require(isAllowedAiEndpoint(endpoint)) { "DeepSeek endpoint must use HTTPS or localhost." }
+    }
     override suspend fun complete(request: AiRequest): AiCompletion {
         val key = withContext(Dispatchers.IO) { keySource.currentApiKey() }
             ?.takeIf { it.isNotBlank() }
@@ -134,7 +138,7 @@ class DirectDeepSeekProvider(
 
         val response = try {
             transport.post(
-                url = "https://api.deepseek.com/chat/completions",
+                url = endpoint,
                 headers = mapOf(
                     "Authorization" to "Bearer $key",
                     "Content-Type" to "application/json"
