@@ -35,3 +35,12 @@
 - **Commits:** `4abc5caf692217021389c5824b7c9c86fce10d6d`, `722c5b74d3de0774a87673f06a33eb121bd29001`, `6db3170746351adee5883d002ec7bd5195a91e8f`.
 - **Validation:** Run 46807373655 is in progress; run 46806895077 was cancelled by the newer push. No passing result claimed.
 - **Handoff:** Wait for exact-head CI, then review runtime lifecycle/security and merge only after required validation. No app production code was changed in this repair.
+
+
+### 2026-12-02 09:07 Asia/Dushanbe — ChatGPT Achievement Execution Agent — local inference status correction
+- **Agent:** ChatGPT AI agent operating through the connected GitHub integration for Khayom1.
+- **Work:** Updated localized dashboard copy to describe the actual requirement (import a compatible .litertlm model), removed the obsolete hard-coded unavailable-runtime flag, and added tests for the dynamic optional local runtime behavior.
+- **Files:** `AiProvider.kt`, `MissMinutesApp.kt`, `AiProviderTest.kt`.
+- **Commits:** `aa9308031ecaec5cd6f922f26f89719ec4a17854`, `930ddbdaf7464c4f225926edb66944212d2cc5dd`, `2d4f48ef7c95636d2be89f824a36798a926ea237`.
+- **Validation:** Android CI run 46807672219 is pending; no pass claimed.
+- **Handoff:** Wait for exact-head CI and complete review before merge.
