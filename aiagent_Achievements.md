@@ -76,3 +76,15 @@ _No agent session has yet recorded work in this file._
 - **Achievement result:** No new Achievement is claimed. PR #94 remains open and unmerged.
 - **Status:** IN PROGRESS — awaiting exact-head Android CI, then a complete security/lifecycle review.
 - **Next hand-off:** Check run 46807373655; inspect any failing step and fix it. If all CI passes, reassess model runtime cleanup, credential handling, local endpoint policy, and device validation before any merge.
+
+
+### 2026-12-02 09:07 Asia/Dushanbe — ChatGPT Achievement Execution Agent — local runtime UI and lifecycle follow-up
+- **Identity:** ChatGPT AI agent operating through the connected GitHub integration for Khayom1.
+- **Achievement tracks:** Pull Shark x2 earned; Pull Shark x3 at 63/128 (score 65); YOLO remains pending profile confirmation; other human/popularity/payment-dependent tracks unchanged.
+- **Work performed:** Continued review of PR #94. Found stale user-facing copy claiming no local inference engine is installed even though the PR now bundles a lifecycle-managed LiteRT-LM runtime. Updated the English, Russian and Tajik messages to correctly ask users to import a compatible `.litertlm` model. Removed the obsolete static `LocalInferenceStatus` flag and replaced its stale test with tests for the actual dynamic `OptionalLocalAiProvider` availability behavior.
+- **Files:** `app/src/main/java/com/khayom1/missminutes/ai/AiProvider.kt`, `app/src/main/java/com/khayom1/missminutes/ui/MissMinutesApp.kt`, `app/src/test/java/com/khayom1/missminutes/ai/AiProviderTest.kt`.
+- **Branch / commits / PR:** `feature/ai-model-center-final-validated`; commits `aa9308031ecaec5cd6f922f26f89719ec4a17854`, `930ddbdaf7464c4f225926edb66944212d2cc5dd`, `2d4f48ef7c95636d2be89f824a36798a926ea237`; https://github.com/Khayom1/Miss-Minutes-Assistant/pull/94.
+- **Validation:** Latest exact-head Android CI run https://github.com/Khayom1/Miss-Minutes-Assistant/actions/runs/46807672219 is PENDING. No passing result claimed.
+- **Achievement result:** No badge claimed. PR #94 remains open and unmerged.
+- **Status:** IN PROGRESS — awaiting the latest CI run and further safety review.
+- **Next hand-off:** Verify run 46807672219; then review model runtime lifecycle, API-key handling, endpoint restrictions, local model import, and required Android/device validation before merge.
