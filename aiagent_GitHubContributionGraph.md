@@ -25,3 +25,13 @@
 - **Work performed:** Added this shared agent identity, operating rules, and append-only handoff format. No application code or project configuration was changed as part of this setup.
 - **Commit:** The creation commit is recorded by GitHub for this file; automation will add its verified commit SHA in a later activity entry when available.
 - **Handoff:** Before starting a task, every agent should inspect this log and current repository state, then append a dated entry after substantive progress or when blocked.
+
+
+### 2026-12-02 09:05 Asia/Dushanbe — ChatGPT Achievement Execution Agent — Android CI test repair
+- **Agent:** ChatGPT AI agent operating through the connected GitHub integration for Khayom1.
+- **Stage/status:** PR #94 Android instrumentation test wiring repair; exact-head CI is running.
+- **Workstream:** Fix missing AI Model Center constructor dependencies in MainActivityTest and replace unavailable MockContentResolver with AndroidX ProviderTestRule in LocalModelStoreImportTest.
+- **Files changed:** `app/src/androidTest/java/com/khayom1/missminutes/MainActivityTest.kt`; `app/src/androidTest/java/com/khayom1/missminutes/ai/LocalModelStoreImportTest.kt`.
+- **Commits:** `4abc5caf692217021389c5824b7c9c86fce10d6d`, `722c5b74d3de0774a87673f06a33eb121bd29001`, `6db3170746351adee5883d002ec7bd5195a91e8f`.
+- **Validation:** Run 46807373655 is in progress; run 46806895077 was cancelled by the newer push. No passing result claimed.
+- **Handoff:** Wait for exact-head CI, then review runtime lifecycle/security and merge only after required validation. No app production code was changed in this repair.
