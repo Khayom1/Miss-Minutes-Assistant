@@ -1,0 +1,140 @@
+# Miss Minutes Assistant
+
+A native Android assistant project built around a single application and a shared agent runtime. The project combines voice-assistant integration, a user-controlled floating overlay, AI/tool orchestration, and carefully bounded integrations for external agent protocols.
+
+> **Project status:** Active development. The repository contains implementation and security controls for several integrations, but not every capability described in the integration plan is enabled for end users. Check the current source, CI results, and release artifacts before treating a build as production-ready.
+
+## Overview
+
+Miss Minutes is designed as an Android-native personal assistant with a modular architecture:
+
+- **Android voice integration** — voice interaction, speech recognition, microphone-based wake-word service, and launcher entry point.
+- **Floating assistant overlay** — a foreground service for a user-started floating assistant shortcut.
+- **AI and agent runtime** — a shared execution path for assistant actions and tool integrations rather than separate competing runtimes.
+- **MCP integration** — bounded Streamable HTTP communication, schema validation, approval-gated remote tool calls, and Android Keystore-backed credential protection.
+- **A2A integration** — bounded Agent Card discovery and approval-gated agent messaging.
+- **Offline skill inspection** — static ZIP scanning with resource limits; scanned content is not extracted or executed.
+- **Android-first implementation** — Kotlin, Jetpack Compose, coroutines, and Android platform services.
+
+The application package identity is `com.khayom1.missminutes`.
+
+## Current technical baseline
+
+Values below are taken from the current Gradle configuration on the `main` branch.
+
+| Component | Configuration |
+|---|---|
+| Language | Kotlin |
+| UI | Jetpack Compose + Material 3 |
+| Android Gradle Plugin | 8.13.2 |
+| Kotlin plugins | 2.4.21 |
+| Java/JVM target | 17 |
+| Compile SDK | 36 |
+| Target SDK | 36 |
+| Minimum SDK | 34 (Android 14) |
+| Application ID | `com.khayom1.missminutes` |
+| Version code | 4 |
+| Version name | 0.4.0 |
+| Build system | Gradle Kotlin DSL |
+
+Dependency versions and locks are maintained in the Gradle build files. Consult those files rather than assuming versions from this overview are permanent.
+
+## Architecture
+
+The Android application is kept as one app with one package identity and a shared agent/tool execution loop. Protocol adapters and platform services integrate with that runtime.
+
+Important source areas include:
+
+- `app/src/main/java/com/khayom1/missminutes/ai/` — AI-related implementation.
+- `app/src/main/java/com/khayom1/missminutes/agent/` — agent orchestration.
+- `app/src/main/java/com/khayom1/missminutes/a2a/` — Agent-to-Agent protocol integration.
+- `app/src/main/java/com/khayom1/missminutes/assistant/` — Android voice-interaction and recognition services.
+- `app/src/main/java/com/khayom1/missminutes/accessibility/` — accessibility-related source; availability is deliberately restricted and must not be assumed enabled.
+- `app/src/main/java/com/khayom1/missminutes/overlay/` — floating overlay service.
+- `app/src/main/java/com/khayom1/missminutes/voice/` — wake-word and voice service code.
+- `app/src/main/java/com/khayom1/missminutes/update/` — in-app update components.
+- `docs/` — integration plans, operational notes, and technical documentation.
+
+Directory names are an orientation guide; the actual implementation and manifest declarations define what is active in a given revision.
+
+## Security and safety model
+
+The project uses explicit boundaries for operations that can affect a device or contact remote systems:
+
+- Remote MCP tool calls require explicit approval.
+- Ambiguous remote outcomes are not automatically replayed.
+- MCP credentials are protected with Android Keystore-backed AES-GCM and bound to the server identity.
+- Remote endpoints are restricted to HTTPS or permitted loopback HTTP.
+- Redirects and automatic retries are disabled for sensitive remote operations.
+- Accessibility observations and actions use bounded traversal, short-lived one-shot leases, and post-action verification.
+- The AccessibilityService is intentionally not registered in the current manifest; cross-app automation must therefore not be considered enabled.
+- Offline skill inspection is static only: archives are bounded, not extracted to disk, and never executed. Import and execution remain disabled unless a future reviewed implementation explicitly changes that policy.
+- Network and microphone capabilities are declared in the manifest and require appropriate Android permission/user controls.
+
+Review the implementation and current integration plan before changing these boundaries.
+
+## Build
+
+### Requirements
+
+- Android Studio or another Gradle-capable build environment.
+- JDK 17.
+- Android SDK platform 36 and the corresponding build tools.
+- Network access for resolving Gradle dependencies on the first build.
+
+### Debug APK
+
+From the repository root:
+
+```bash
+./gradlew :app:assembleDebug
+```
+
+Expected output:
+
+```text
+app/build/outputs/apk/debug/app-debug.apk
+```
+
+### Tests and quality checks
+
+Run the checks supported by the current Gradle project:
+
+```bash
+./gradlew test
+./gradlew lint
+./gradlew :app:assembleDebug
+./gradlew :app:assembleRelease
+```
+
+Release signing is configured through environment variables. Provide all four values to enable the release signing configuration:
+
+- `MM_RELEASE_KEYSTORE_PATH`
+- `MM_RELEASE_KEYSTORE_PASSWORD`
+- `MM_RELEASE_KEY_ALIAS`
+- `MM_RELEASE_KEY_PASSWORD`
+
+Do not commit keystores, passwords, API keys, signing credentials, or local secret files. A release build without signing variables is not proof of a distributable signed release.
+
+## Documentation
+
+- [Unified integration plan](docs/UNIFIED_INTEGRATION_PLAN.md) — architecture, implemented integration boundaries, validation evidence, and known gaps.
+- [In-app updates](docs/IN_APP_UPDATES.md) — update flow and related implementation notes.
+- [Monitoring documentation](docs/monitoring/) — project monitoring and operational records.
+
+The integration plan is the authoritative place to check which protocol and automation capabilities are implemented, dormant, incomplete, or awaiting validation.
+
+## Development guidelines
+
+1. Preserve the single application ID and shared runtime architecture.
+2. Keep Android permissions minimal and user-controlled.
+3. Bound network responses, archive processing, traversal, timeouts, and persistent state.
+4. Never retry an action when its remote outcome is uncertain unless the protocol operation is proven safe to replay.
+5. Treat accessibility state as time-sensitive; verify actions instead of trusting dispatch return values.
+6. Add regression tests for security boundaries and failure paths with each relevant change.
+7. Update the documentation when implementation status or user-visible behavior changes.
+8. Never describe planned functionality as shipped functionality.
+
+## License
+
+See the repository's license files and the licenses of bundled dependencies and third-party components. Do not assume that every upstream component has the same license as this project.
