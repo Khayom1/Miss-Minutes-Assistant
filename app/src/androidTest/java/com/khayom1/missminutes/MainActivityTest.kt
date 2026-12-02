@@ -171,7 +171,7 @@ class MainActivityTest {
         composeRule.onNodeWithTag("chat_send").performClick()
         composeRule.waitUntil(timeoutMillis = 5_000) {
             composeRule.onAllNodesWithText(
-                "Add your DeepSeek API key in Settings to use AI replies. Guest conversations remain on this device."
+                "Add the selected provider's API key in AI settings, or install a local model for offline chat. Guest conversations remain on this device."
             ).fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithTag("chat_input").assertIsDisplayed()
@@ -419,7 +419,7 @@ class MainActivityTest {
         composeRule.onNodeWithTag("chat_send").performClick()
         composeRule.waitUntil(timeoutMillis = 5_000) {
             composeRule.onAllNodesWithText(
-                "DeepSeek rejected this API key. Check it or replace it in Settings."
+                "The selected provider rejected this API key. Check it or replace it in AI settings."
             ).fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithTag("chat_input").assertIsDisplayed()
@@ -430,15 +430,15 @@ class MainActivityTest {
     fun settingsSavesAndRemovesUserOwnedDeepSeekKey() {
         assertChatReady()
         openSettings()
-        composeRule.onNodeWithTag("deepseek_api_key")
+        composeRule.onNodeWithTag("provider_api_key")
             .performScrollTo()
             .performTextInput("sk-user-owned-test-key-123456")
         composeRule.onNodeWithText("Save API key").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 2_000) {
             apiKeyStore.key == "sk-user-owned-test-key-123456"
         }
-        composeRule.onNodeWithText("Key is stored securely on this device.").assertIsDisplayed()
-        composeRule.onNodeWithText("Remove key").performScrollTo().performClick()
+        composeRule.onNodeWithText("A key for DeepSeek is stored securely on this device.").assertIsDisplayed()
+        composeRule.onNodeWithText("Remove API key").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 2_000) { apiKeyStore.key == null }
         assertEquals(null, apiKeyStore.key)
     }

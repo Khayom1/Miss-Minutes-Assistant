@@ -67,7 +67,7 @@ data class AiRequest(
         require(messages.last().role == AiRole.USER || messages.last().role == AiRole.TOOL) {
             "The final message must be from the user or a tool."
         }
-        require(maxOutputTokens in 1..768) { "maxOutputTokens must be between 1 and 768." }
+        require(maxOutputTokens in 1..16_384) { "maxOutputTokens must be between 1 and 16,384." }
         require(messages.all {
             (it.content.isNotBlank() || (it.role == AiRole.ASSISTANT && it.toolCalls.isNotEmpty())) &&
                 it.content.length <= 8_000
@@ -100,8 +100,13 @@ data class AiCompletion(
 
 sealed class AiProviderException(message: String, cause: Throwable? = null) :
     Exception(message, cause) {
-    class MissingApiKey : AiProviderException("A DeepSeek API key must be added in Settings.")
-    class InvalidApiKey : AiProviderException("The DeepSeek API key was rejected.")
+    class MissingApiKey : AiProviderException("An API key must be added in AI settings.")
+    class InvalidApiKey : AiProviderException("The configured API key was rejected.")
+    class InvalidConfiguration(message: String) : AiProviderException(message)
+    class LocalModelMissing : AiProviderException("Download or import a supported local model in AI settings first.")
+    class DeviceIncompatibleModel : AiProviderException("This model is too large for the phone’s currently available memory. Select a lighter model or use an API provider.")
+    class UnsupportedLocalModel(cause: Throwable? = null) :
+        AiProviderException("The selected file could not be loaded by its local runtime. Check that it is a valid .litertlm or .gguf model supported by this device.", cause)
     class RateLimited : AiProviderException("The AI service rate limit was reached.")
     class Timeout(cause: Throwable? = null) :
         AiProviderException("The AI service request timed out.", cause)
@@ -134,13 +139,10 @@ interface AiHttpTransport {
     ): AiHttpResponse
 }
 
-/**
- * No on-device model runtime is bundled or initialized by this application.
- * Keep this unavailable until a real, lifecycle-managed inference engine ships.
- */
+/** Reports that the LiteRT-LM runtime dependency is present; a compatible model is still required. */
 object LocalInferenceStatus {
-    const val isAvailable: Boolean = false
-    const val reason: String = "No on-device inference engine is installed."
+    const val isAvailable: Boolean = true
+    const val reason: String = "LiteRT-LM and llama.cpp local runtimes are available; install a compatible .litertlm or .gguf model in AI settings."
 }
 
 /**
@@ -209,7 +211,7 @@ class OkHttpAiHttpTransport(
     }
 
     private companion object {
-        const val MAX_RESPONSE_BYTES = 64 * 1024
+        const val MAX_RESPONSE_BYTES = 1_048_576
     }
 }
 

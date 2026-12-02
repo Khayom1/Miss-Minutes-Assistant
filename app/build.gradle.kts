@@ -16,9 +16,23 @@ val hasReleaseSigningConfig = listOf(
     releaseKeyPassword
 ).all { !it.isNullOrBlank() }
 
+val enableKleidiAi = providers.gradleProperty("missMinutesEnableKleidiAi").orNull == "true"
+
 android {
     namespace = "com.khayom1.missminutes"
     compileSdk = 36
+    ndkVersion = "29.0.13113456"
+
+    sourceSets.getByName("main") {
+        java.srcDir("../third_party/llama.cpp/examples/llama.android/lib/src/main/java")
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("../third_party/llama.cpp/examples/llama.android/lib/src/main/cpp/CMakeLists.txt")
+            version = "3.31.6"
+        }
+    }
 
     defaultConfig {
         applicationId = "com.khayom1.missminutes"
@@ -27,6 +41,24 @@ android {
         versionCode = 4
         versionName = "0.4.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        ndk {
+            abiFilters += listOf("arm64-v8a", "x86_64")
+        }
+        externalNativeBuild {
+            cmake {
+                arguments += "-DCMAKE_BUILD_TYPE=Release"
+                arguments += "-DBUILD_SHARED_LIBS=ON"
+                arguments += "-DLLAMA_BUILD_APP=OFF"
+                arguments += "-DLLAMA_BUILD_COMMON=ON"
+                arguments += "-DLLAMA_OPENSSL=OFF"
+                arguments += "-DGGML_NATIVE=OFF"
+                arguments += "-DGGML_BACKEND_DL=ON"
+                arguments += "-DGGML_CPU_ALL_VARIANTS=ON"
+                arguments += "-DGGML_LLAMAFILE=OFF"
+                arguments += "-DCMAKE_PROJECT_INCLUDE=${file("src/main/cpp/AndroidLlamaBuildOverrides.cmake").absolutePath}"
+                arguments += "-DMISS_MINUTES_ENABLE_KLEIDIAI=${if (enableKleidiAi) "ON" else "OFF"}"
+            }
+        }
     }
 
     buildFeatures {
@@ -109,6 +141,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.19.1")
 
 
 

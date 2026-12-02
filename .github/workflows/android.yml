@@ -20,10 +20,12 @@ jobs:
   build:
     name: Build, test and lint
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 55
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          submodules: recursive
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -36,8 +38,9 @@ jobs:
         with:
           packages: "platform-tools"
 
-      - name: Install Android platform
-        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - name: Install Android platform and native toolchain
+        run: |
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;29.0.13113456" "cmake;3.31.6"
 
       - name: Validate Gradle Wrapper
         uses: gradle/actions/wrapper-validation@v4
@@ -115,9 +118,12 @@ jobs:
       - name: Scan resolved dependencies for known vulnerabilities (OSV)
         uses: google/osv-scanner-action/osv-scanner-action@v2.7.1
         with:
+          # Audit shipped Android application dependencies only. The pinned llama.cpp
+          # submodule contains unrelated Python test and web-UI lockfiles; those tools
+          # are neither built nor packaged into this Android APK.
           scan-args: |-
             --recursive
-            .
+            app
 
       - name: Enable KVM
         run: |
