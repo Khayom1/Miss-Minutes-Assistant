@@ -3936,26 +3936,23 @@ private fun SettingsScreen(
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(copy.about, fontWeight = FontWeight.SemiBold)
             Text("${ProductIdentity.NAME} · ${copy.version} ${ProductIdentity.VERSION_NAME}")
-            Text(
-                when (language) {
+            val companyLinkContext = LocalContext.current
+            VeyrostAttribution(
+                developerLabel = when (language) {
                     AppLanguage.Tajik -> "Таҳиягар: ${ProductIdentity.COMPANY_NAME}"
                     AppLanguage.Russian -> "Разработчик: ${ProductIdentity.COMPANY_NAME}"
                     AppLanguage.English -> "Developed by ${ProductIdentity.COMPANY_NAME}"
                 },
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall
-            )
-            val companyLinkContext = LocalContext.current
-            Text(
-                ProductIdentity.COMPANY_URL,
-                color = MaterialTheme.colorScheme.primary,
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.clickable {
-                    runCatching {
-                        companyLinkContext.startActivity(
-                            Intent(Intent.ACTION_VIEW, android.net.Uri.parse(ProductIdentity.COMPANY_URL))
-                        )
-                    }
+                companyUrl = ProductIdentity.COMPANY_URL,
+                fallbackMessage = when (language) {
+                    AppLanguage.Tajik -> "Барои кушодани сомона дар ин дастгоҳ браузер дастрас нест."
+                    AppLanguage.Russian -> "На устройстве нет доступного браузера для открытия сайта."
+                    AppLanguage.English -> "No browser is available on this device to open the website."
+                },
+                onOpenWebsite = {
+                    companyLinkContext.startActivity(
+                        Intent(Intent.ACTION_VIEW, android.net.Uri.parse(ProductIdentity.COMPANY_URL))
+                    )
                 }
             )
         }
