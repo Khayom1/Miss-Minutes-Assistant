@@ -7,7 +7,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.LinkAnnotation
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -17,7 +17,7 @@ class VeyrostAttributionTest {
     val composeRule = createComposeRule()
 
     @Test
-    fun websiteLinkInvokesTheProvidedHandler() {
+    fun websiteIsExposedAsARealAccessibleUrlLinkAndInvokesHandler() {
         var opened = 0
         composeRule.setContent {
             VeyrostAttribution(
@@ -30,7 +30,15 @@ class VeyrostAttributionTest {
 
         composeRule.onNodeWithTag("veyrost_company_link")
             .assertIsDisplayed()
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Link))
+            .assert(
+                SemanticsMatcher("contains the canonical URL LinkAnnotation") { node ->
+                    node.config.getOrNull(SemanticsProperties.Text)?.any { annotated ->
+                        annotated.getLinkAnnotations(0, annotated.length).any { range ->
+                            (range.item as? LinkAnnotation.Url)?.url == "https://veyrost.com"
+                        }
+                    } == true
+                }
+            )
             .performClick()
 
         composeRule.runOnIdle { assertEquals(1, opened) }
