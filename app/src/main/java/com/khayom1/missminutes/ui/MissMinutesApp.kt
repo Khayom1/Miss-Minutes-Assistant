@@ -2686,11 +2686,7 @@ private fun MessageBubble(
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.primary
             )
-            Text(
-                text = message.text,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface
-            )
+            AssistantChatText(message.text)
             TextButton(
                 onClick = onSpeak,
                 modifier = Modifier.testTag("tts_message")
