@@ -145,7 +145,7 @@ internal fun AppUpdateSettingsPanel(language: AppLanguage) {
             "Санҷиши навсозиҳо",
             "Зеркашӣ ва насб",
             "Нусхаи нав дастрас аст",
-            "Ҳамаи гуфтугӯҳо, танзимот ва хотира дар дохили ҳамон барнома мемонанд. Android пеш аз иваз кардани APK тасдиқи шуморо мепурсад.",
+            "Пеш аз тасдиқи Android, Miss Minutes номи баста, versionCode, SHA-256 ва сертификати имзоро месанҷад. Нигоҳдории маълумот ҳанӯз бо насби версияи асосии бо калиди доимии релиз имзошуда санҷида нашудааст.",
             "Барнома нав аст. Навсозии навтар ёфт нашуд.",
             "Ҳоло ягон версияи расмӣ нашр нашудааст.",
             "Санҷиши навсозиҳо…",
@@ -163,7 +163,7 @@ internal fun AppUpdateSettingsPanel(language: AppLanguage) {
             "Проверить обновления",
             "Скачать и установить",
             "Доступна новая версия",
-            "Все диалоги, настройки и память остаются в этом же приложении. Android попросит подтвердить замену APK.",
+            "До подтверждения установки Android приложение проверяет имя пакета, versionCode, SHA-256 и сертификат подписи. Сохранение данных ещё не проверено на базовой установке, подписанной постоянным ключом релиза.",
             "Приложение обновлено. Более новой версии нет.",
             "Официальные версии пока не опубликованы.",
             "Проверка обновлений…",
@@ -181,7 +181,7 @@ internal fun AppUpdateSettingsPanel(language: AppLanguage) {
             "Check for updates",
             "Download and install",
             "A new version is available",
-            "Your conversations, settings and memory stay in this same app. Android will ask you to confirm the APK replacement.",
+            "Before Android asks you to confirm, Miss Minutes checks the package identity, version code, SHA-256 checksum, and signing certificate. Data preservation has not yet been validated with a permanent-key release installed as the baseline.",
             "The app is up to date. No newer version was found.",
             "No official release has been published yet.",
             "Checking for updates…",
@@ -226,7 +226,6 @@ internal fun AppUpdateSettingsPanel(language: AppLanguage) {
                     if (!update?.releaseNotes.isNullOrBlank()) {
                         Text(update!!.releaseNotes, style = MaterialTheme.typography.bodyMedium)
                     }
-                    Text(strings[6], style = MaterialTheme.typography.bodySmall)
                 }
                 UpdatePanelState.Downloading -> Row(verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator()
@@ -239,6 +238,12 @@ internal fun AppUpdateSettingsPanel(language: AppLanguage) {
                     color = MaterialTheme.colorScheme.error
                 )
             }
+
+            Text(
+                strings[6],
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(

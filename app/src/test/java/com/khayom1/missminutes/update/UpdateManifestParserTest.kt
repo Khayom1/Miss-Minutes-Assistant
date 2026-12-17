@@ -1,7 +1,9 @@
 package com.khayom1.missminutes.update
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UpdateManifestParserTest {
@@ -51,6 +53,15 @@ class UpdateManifestParserTest {
                 "com.khayom1.missminutes"
             )
         }
+    }
+
+    @Test
+    fun updateNotificationDoesNotPromiseDataPreservationBeforePermanentKeyBaseline() {
+        val details = updateAvailableNotificationDetails("0.4.0")
+
+        assertTrue(details.contains("Data preservation has not yet been validated"))
+        assertTrue(details.contains("Android will ask you to confirm installation"))
+        assertFalse(details.contains("stay in place"))
     }
 
     @Test

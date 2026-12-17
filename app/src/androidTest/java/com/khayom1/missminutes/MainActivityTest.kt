@@ -226,6 +226,14 @@ class MainActivityTest {
         openSettings()
         composeRule.onNodeWithTag("settings_section_updates").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("update_check_now").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(
+            "Before Android asks you to confirm, Miss Minutes checks the package identity, version code, SHA-256 checksum, and signing certificate. Data preservation has not yet been validated with a permanent-key release installed as the baseline."
+        ).performScrollTo().assertIsDisplayed()
+        assertTrue(
+            composeRule.onAllNodesWithText(
+                "Your conversations, settings and memory stay in this same app. Android will ask you to confirm the APK replacement."
+            ).fetchSemanticsNodes().isEmpty()
+        )
     }
 
     @Test
