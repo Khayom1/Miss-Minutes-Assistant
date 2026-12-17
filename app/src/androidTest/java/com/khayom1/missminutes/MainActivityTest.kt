@@ -24,6 +24,8 @@ import com.khayom1.missminutes.ai.AiMessage
 import com.khayom1.missminutes.ai.AiProvider
 import com.khayom1.missminutes.ai.AiProviderException
 import com.khayom1.missminutes.ai.DeepSeekApiKeyStore
+import com.khayom1.missminutes.ai.AiModelSettingsStore
+import com.khayom1.missminutes.ai.LocalModelStore
 import kotlinx.coroutines.CompletableDeferred
 import com.khayom1.missminutes.ai.AiRequest
 import com.khayom1.missminutes.ai.TtsProvider
@@ -40,6 +42,7 @@ import org.junit.Rule
 import org.junit.rules.RuleChain
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
 import java.util.UUID
 
 @RunWith(AndroidJUnit4::class)
@@ -53,6 +56,8 @@ class MainActivityTest {
     private lateinit var aiProvider: FakeAiProvider
     private lateinit var apiKeyStore: MemoryApiKeyStore
     private lateinit var conversationStore: LocalConversationStore
+    private lateinit var aiModelSettingsStore: AiModelSettingsStore
+    private lateinit var localModelStore: LocalModelStore
     private lateinit var conversationDatabaseName: String
 
     private class MemoryApiKeyStore : DeepSeekApiKeyStore {
@@ -84,6 +89,11 @@ class MainActivityTest {
         apiKeyStore = MemoryApiKeyStore()
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         context.getSharedPreferences("app_preferences", 0).edit().clear().commit()
+        context.getSharedPreferences("ai_model_center", 0).edit().clear().commit()
+        context.getSharedPreferences("local_model_preferences", 0).edit().clear().commit()
+        File(context.noBackupFilesDir, "local-models").deleteRecursively()
+        aiModelSettingsStore = AiModelSettingsStore(context)
+        localModelStore = LocalModelStore(context)
         context.getSharedPreferences("plugin_manifest_store", 0).edit().clear().commit()
         context.getSharedPreferences("plugin_user_consent", 0).edit().clear().commit()
         context.getSharedPreferences("device_tool_permissions", 0).edit().clear().commit()
@@ -111,7 +121,10 @@ class MainActivityTest {
                     override fun stop() = Unit
                     override fun close() = Unit
                 },
-                conversationStore = conversationStore
+                conversationStore = conversationStore,
+                aiModelSettingsStore = aiModelSettingsStore,
+                localModelStore = localModelStore,
+                validateLocalModel = { _ -> Unit }
             )
         }
         waitForChatScreen()
@@ -120,7 +133,11 @@ class MainActivityTest {
     @After
     fun tearDown() {
         conversationStore.close()
-        InstrumentationRegistry.getInstrumentation().targetContext.deleteDatabase(conversationDatabaseName)
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        context.deleteDatabase(conversationDatabaseName)
+        context.getSharedPreferences("ai_model_center", 0).edit().clear().commit()
+        context.getSharedPreferences("local_model_preferences", 0).edit().clear().commit()
+        File(context.noBackupFilesDir, "local-models").deleteRecursively()
     }
 
     private fun waitForChatScreen() {

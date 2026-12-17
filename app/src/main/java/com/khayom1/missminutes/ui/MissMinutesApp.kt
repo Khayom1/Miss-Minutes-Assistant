@@ -144,6 +144,8 @@ import com.khayom1.missminutes.ai.AiProviderException
 import com.khayom1.missminutes.ai.AiRequest
 import com.khayom1.missminutes.ai.AiRole
 import com.khayom1.missminutes.ai.DeepSeekApiKeyStore
+import com.khayom1.missminutes.ai.AiModelSettingsStore
+import com.khayom1.missminutes.ai.LocalModelStore
 import com.khayom1.missminutes.ai.buildAiContextMessages
 import com.khayom1.missminutes.ai.TtsProvider
 import com.khayom1.missminutes.ai.TtsBackgroundPlaybackGuard
@@ -274,7 +276,7 @@ private fun copyFor(language: AppLanguage): UiCopy = when (language) {
         composerHint = "Message Miss Minutes",
         send = "Send",
         cancel = "Cancel",
-        gatewayNotice = "Chat, history and memory stay on this device. AI replies require your optional DeepSeek API key and go directly to DeepSeek over HTTPS. On-device AI inference is not available in this build.",
+        gatewayNotice = "Chat, history and memory stay on this device. AI requests use the backend selected in AI Model Center. Cloud providers use your own API key over HTTPS; a compatible imported local model can run without internet.",
         you = "You",
         dashboardTitle = "Your workspace",
         dashboardBody = "A clear view of assistant capabilities and their connection status.",
@@ -286,7 +288,7 @@ private fun copyFor(language: AppLanguage): UiCopy = when (language) {
         providerConfigured = "DeepSeek configured · internet required",
         providerNeedsKey = "DeepSeek API key required",
         localAi = "On-device AI",
-        localAiUnavailable = "Unavailable — no on-device inference engine is installed.",
+        localAiUnavailable = "Unavailable — import a compatible .litertlm model to use on-device AI.",
         historyTitle = "Conversation history",
         historyEmpty = "No saved conversations yet.",
         settingsTitle = "App settings",
@@ -297,7 +299,7 @@ private fun copyFor(language: AppLanguage): UiCopy = when (language) {
         about = "About",
         version = "Version",
         guestAccount = "Guest (local only)",
-        apiKeyRequired = "Add your DeepSeek API key in Settings to use AI replies. Guest conversations remain on this device.",
+        apiKeyRequired = "Add the API key for your selected cloud provider in AI Model Center. Guest conversations remain on this device.",
         account = "Account",
         sending = "Thinking…",
         sendFailed = "No response received. Check your connection and server configuration.",
@@ -324,7 +326,7 @@ private fun copyFor(language: AppLanguage): UiCopy = when (language) {
         composerHint = "Сообщение Miss Minutes",
         send = "Отправить",
         cancel = "Отмена",
-        gatewayNotice = "Чаты, история и память хранятся на устройстве. Ответы ИИ требуют API-ключ DeepSeek и отправляются напрямую в DeepSeek по HTTPS. Локальный запуск модели ИИ в этой сборке недоступен.",
+        gatewayNotice = "Чаты, история и память хранятся на устройстве. Запросы ИИ используют движок, выбранный в Центре моделей ИИ. Облачные провайдеры работают по HTTPS с вашим API-ключом; совместимая импортированная локальная модель может работать без интернета.",
         you = "Вы",
         dashboardTitle = "Ваше пространство",
         dashboardBody = "Состояние возможностей помощника и подключённых сервисов.",
@@ -336,7 +338,7 @@ private fun copyFor(language: AppLanguage): UiCopy = when (language) {
         providerConfigured = "DeepSeek настроен · нужен интернет",
         providerNeedsKey = "Требуется API-ключ DeepSeek",
         localAi = "Локальный ИИ",
-        localAiUnavailable = "Недоступно — локальный движок ИИ не установлен.",
+        localAiUnavailable = "Недоступно — импортируйте совместимую модель .litertlm для локального ИИ.",
         historyTitle = "История диалогов",
         historyEmpty = "Сохранённых диалогов пока нет.",
         settingsTitle = "Настройки приложения",
@@ -386,7 +388,7 @@ private fun copyFor(language: AppLanguage): UiCopy = when (language) {
         providerConfigured = "DeepSeek танзим шудааст · интернет лозим",
         providerNeedsKey = "Калиди API-и DeepSeek лозим аст",
         localAi = "AI-и маҳаллӣ",
-        localAiUnavailable = "Дастнорас — муҳаррики маҳаллии AI насб нашудааст.",
+        localAiUnavailable = "Дастнорас — барои истифодаи AI-и маҳаллӣ модели мувофиқи .litertlm-ро ворид кунед.",
         historyTitle = "Таърихи гуфтугӯҳо",
         historyEmpty = "Ҳоло гуфтугӯи сабтшуда нест.",
         settingsTitle = "Танзимоти барнома",
@@ -423,7 +425,10 @@ fun MissMinutesApp(
     ttsProvider: TtsProvider,
     apiKeyStore: DeepSeekApiKeyStore,
     speechInputProvider: SpeechInputProvider,
-    conversationStore: LocalConversationStore
+    conversationStore: LocalConversationStore,
+    aiModelSettingsStore: AiModelSettingsStore,
+    localModelStore: LocalModelStore,
+    validateLocalModel: suspend (String) -> Unit
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -685,6 +690,8 @@ fun MissMinutesApp(
     var apiKeySaving by remember { mutableStateOf(false) }
     var apiKeyInput by remember { mutableStateOf("") }
     var apiKeyMessage by remember { mutableStateOf<String?>(null) }
+    var aiModelSettingsRevision by remember { mutableStateOf(0) }
+    val activeAiSettings = remember(aiModelSettingsRevision) { aiModelSettingsStore.load() }
     var messages by remember { mutableStateOf<List<ChatMessage>>(emptyList()) }
     var currentOwnerId by remember { mutableStateOf<String?>(null) }
     var activeConversationId by remember { mutableStateOf<String?>(null) }
@@ -2155,12 +2162,34 @@ fun MissMinutesApp(
                             AppScreen.Dashboard -> DashboardScreen(
                                 copy = copy,
                                 accountLabel = userEmail,
-                                aiStatus = if (apiKeyConfigured) {
-                                    copy.providerConfigured
-                                } else {
-                                    copy.providerNeedsKey
+                                aiStatus = when (activeAiSettings.providerId) {
+                                    "deepseek" -> if (apiKeyConfigured) copy.providerConfigured else copy.providerNeedsKey
+                                    "local" -> if (localModelStore.currentModelPath() != null) {
+                                        when (language) {
+                                            AppLanguage.Tajik -> "Модели маҳаллӣ фаъол · бе интернет"
+                                            AppLanguage.Russian -> "Локальная модель активна · без интернета"
+                                            AppLanguage.English -> "Local model active · offline"
+                                        }
+                                    } else {
+                                        when (language) {
+                                            AppLanguage.Tajik -> "Модели маҳаллиро ворид кунед"
+                                            AppLanguage.Russian -> "Импортируйте локальную модель"
+                                            AppLanguage.English -> "Import a local model"
+                                        }
+                                    }
+                                    else -> if (aiModelSettingsStore.hasApiKey(activeAiSettings.providerId)) {
+                                        (com.khayom1.missminutes.ai.AiProviderCatalog.find(activeAiSettings.providerId)?.title ?: "AI") + " configured"
+                                    } else {
+                                        (com.khayom1.missminutes.ai.AiProviderCatalog.find(activeAiSettings.providerId)?.title ?: "AI") + " API key required"
+                                    }
                                 },
-                                localAiStatus = copy.localAiUnavailable,
+                                localAiStatus = if (localModelStore.currentModelPath() != null) {
+                                    when (language) {
+                                        AppLanguage.Tajik -> "Модели маҳаллӣ омода аст"
+                                        AppLanguage.Russian -> "Локальная модель готова"
+                                        AppLanguage.English -> "Local model ready"
+                                    }
+                                } else copy.localAiUnavailable,
                                 voiceStatus = copy.voiceNeedsSetup
                             )
                             AppScreen.History -> HistoryScreen(
@@ -2194,6 +2223,11 @@ fun MissMinutesApp(
                                 onApiKeyInputChange = { apiKeyInput = it.take(512) },
                                 onSaveApiKey = saveApiKey,
                                 onClearApiKey = clearApiKey,
+                                aiModelSettingsStore = aiModelSettingsStore,
+                                localModelStore = localModelStore,
+                                aiProvider = aiProvider,
+                                onAiModelSettingsChanged = { aiModelSettingsRevision += 1 },
+                                validateLocalModel = validateLocalModel,
                                 wakeEnabled = wakeEnabled,
                                 wakeMessage = wakeMessage,
                                 onEnableWakeListening = enableWakeListening,
@@ -3051,6 +3085,11 @@ private fun SettingsScreen(
     onApiKeyInputChange: (String) -> Unit,
     onSaveApiKey: () -> Unit,
     onClearApiKey: () -> Unit,
+    aiModelSettingsStore: AiModelSettingsStore,
+    localModelStore: LocalModelStore,
+    aiProvider: AiProvider,
+    onAiModelSettingsChanged: () -> Unit,
+    validateLocalModel: suspend (String) -> Unit,
     wakeEnabled: Boolean,
     wakeMessage: String?,
     onEnableWakeListening: () -> Unit,
@@ -3252,6 +3291,14 @@ private fun SettingsScreen(
                 }
             }
         }
+        AiModelCenterPanel(
+            language = language,
+            settingsStore = aiModelSettingsStore,
+            localModelStore = localModelStore,
+            aiProvider = aiProvider,
+            onSettingsChanged = onAiModelSettingsChanged,
+            validateLocalModel = validateLocalModel
+        )
         SettingsSectionHeader(if (language == AppLanguage.Tajik) "Идоракунии ёвар" else if (language == AppLanguage.Russian) "Управление помощником" else "Assistant controls", sectionDescriptions[2], Modifier.testTag("settings_section_assistant"))
         AssistantRoleSettingsPanel()
         val overlayContext = LocalContext.current
