@@ -70,7 +70,7 @@ class AndroidAiRuntimeConfigStoreTest {
             assertEquals("My Private Gateway", store.load().providerName)
 
             val profilePreferences = preferences.all
-                .filterKeys { it.startsWith("provider_profile_") }
+                .filterKeys { it.startsWith("provider_profile") }
                 .values.filterIsInstance<String>()
             assertTrue(profilePreferences.any { it.contains("my-private-model") })
             assertTrue(profilePreferences.none { it.contains("sk-") })
