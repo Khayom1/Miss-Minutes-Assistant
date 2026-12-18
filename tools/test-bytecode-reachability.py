@@ -17,11 +17,23 @@ with tempfile.TemporaryDirectory(prefix="bytecode-reachability-test-") as tmp:
     src.mkdir(parents=True)
     worker_src.mkdir(parents=True)
     out.mkdir()
+    (src / "Action.java").write_text("""
+package com.khayom1.missminutes;
+public interface Action { void run(); }
+""", encoding="utf-8")
+    (src / "Impl.java").write_text("""
+package com.khayom1.missminutes;
+public class Impl implements Action { public void run() {} }
+""", encoding="utf-8")
+    (src / "Unrelated.java").write_text("""
+package com.khayom1.missminutes;
+public class Unrelated { public void run() {} }
+""", encoding="utf-8")
     (src / "Entry.java").write_text("""
 package com.khayom1.missminutes;
 public class Entry {
   public Entry() {}
-  public void onCreate() { new Helper().used(); }
+  public void onCreate() { new Helper().used(); Action action = new Impl(); action.run(); }
   public void unused() {}
 }
 """, encoding="utf-8")
@@ -61,7 +73,9 @@ public class WorkerEntry extends androidx.work.CoroutineWorker {
     assert "com.khayom1.missminutes.Entry#unused()V" in unreachable, unreachable
     assert "com.khayom1.missminutes.Helper#dead()V" in unreachable, unreachable
     assert "com.khayom1.missminutes.Helper#used()V" not in unreachable, unreachable
+    assert "com.khayom1.missminutes.Impl#run()V" not in unreachable, unreachable
+    assert "com.khayom1.missminutes.Unrelated#run()V" in unreachable, unreachable
     assert "com.khayom1.missminutes.WorkerEntry#doWork()Ljava/lang/Object;" not in unreachable, unreachable
     assert "com.khayom1.missminutes.WorkerEntry#<init>()V" not in unreachable, unreachable
     assert "com.khayom1.missminutes.WorkerEntry#unusedWorkerMethod()V" in unreachable, unreachable
-    print("PASS: Android lifecycle roots, WorkManager worker roots, direct calls, and dead-method candidate detection")
+    print("PASS: lifecycle and worker roots, direct calls, interface dispatch, subtype filtering, and dead-method candidates")
