@@ -4,16 +4,11 @@ import java.io.IOException
 import java.io.InterruptedIOException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AiProviderTest {
-    private val validRequest = AiRequest(
-        messages = listOf(AiMessage(AiRole.USER, "Hello Miss Minutes"))
-    )
-
     @Test
     fun requestRejectsNonUserFinalMessageAndExcessiveOutputLimit() {
         val wrongFinalRole = runCatching {
@@ -38,10 +33,12 @@ class AiProviderTest {
         val interruptedTimeout = mapAiTransportIOException(InterruptedIOException("timeout"))
         val dnsFailure = mapAiTransportIOException(UnknownHostException("provider.example"))
         val genericIoFailure = mapAiTransportIOException(IOException("connection reset"))
+        val nonTimeoutInterruptedIo = mapAiTransportIOException(InterruptedIOException("stream closed"))
 
         assertTrue(socketTimeout is AiProviderException.Timeout)
         assertTrue(interruptedTimeout is AiProviderException.Timeout)
         assertTrue(dnsFailure is AiProviderException.Unavailable)
         assertTrue(genericIoFailure is AiProviderException.Unavailable)
+        assertTrue(nonTimeoutInterruptedIo is AiProviderException.Unavailable)
     }
 }
