@@ -93,6 +93,8 @@ class AiToolExecutionLoop(
             completion = provider.complete(request.copy(messages = messages.toList()))
             rounds++
         }
+        // Empty content is allowed in intermediate tool-call responses only.
+        if (completion.content.isBlank()) throw AiProviderException.InvalidResponse()
         return completion
     }
 

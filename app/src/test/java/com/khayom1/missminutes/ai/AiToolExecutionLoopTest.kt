@@ -24,6 +24,41 @@ class AiToolExecutionLoopTest {
     }
 
     @Test
+    fun blankFinalCompletionIsRejectedWithoutRetryOrToolCalls() = runBlocking {
+        for (text in listOf("", " \t\n")) {
+            val provider = ScriptedProvider(AiCompletion(text, "test-mock"))
+            var executions = 0
+            val result = runCatching {
+                AiToolExecutionLoop(provider, AiToolExecutor {
+                    executions++
+                    AiToolExecutionResult("unexpected")
+                }).complete(AiRequest(messages = listOf(AiMessage(AiRole.USER, "Check reply"))))
+            }
+            assertTrue(result.exceptionOrNull() is AiProviderException.InvalidResponse)
+            assertEquals(1, provider.requests.size)
+            assertEquals(0, executions)
+        }
+    }
+
+    @Test
+    fun blankFinalCompletionAfterOneFakeToolDoesNotReplay() = runBlocking {
+        val provider = ScriptedProvider(
+            AiCompletion("", "test-mock", listOf(AiToolCall("call_1", "plugin_status", "{}"))),
+            AiCompletion(" ", "test-mock")
+        )
+        var executions = 0
+        val result = runCatching {
+            AiToolExecutionLoop(provider, AiToolExecutor {
+                executions++
+                AiToolExecutionResult("synthetic result")
+            }).complete(AiRequest(messages = listOf(AiMessage(AiRole.USER, "Check reply")), tools = listOf(tool)))
+        }
+        assertTrue(result.exceptionOrNull() is AiProviderException.InvalidResponse)
+        assertEquals(2, provider.requests.size)
+        assertEquals(1, executions)
+    }
+
+    @Test
     fun executesOnlyAdvertisedToolAndReturnsResultToModel() = runBlocking {
         val provider = ScriptedProvider(
             AiCompletion("", "deepseek-flash", listOf(AiToolCall("call_1", "plugin_status", "{}"))),
