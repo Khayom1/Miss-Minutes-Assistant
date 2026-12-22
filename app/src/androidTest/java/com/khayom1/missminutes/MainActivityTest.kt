@@ -623,6 +623,42 @@ class MainActivityTest {
     }
 
     @Test
+    fun tajikChatDistinguishesPendingStatusFromCancelAndSend() {
+        assertChatReady()
+        openSettings()
+        composeRule.onNodeWithTag("settings_section_appearance").performScrollTo()
+        composeRule.onNodeWithText("Тоҷикӣ").performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText("Танзимоти барнома").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("new_chat_action").performClick()
+        waitForChatScreen()
+        composeRule.onNodeWithText("Чӣ кӯмак лозим аст?").assertIsDisplayed()
+
+        val pending = CompletableDeferred<AiCompletion>()
+        aiProvider.pendingCompletion = pending
+        composeRule.onNodeWithTag("chat_input").performTextInput("Салом")
+        composeRule.onNodeWithContentDescription("Фиристодан").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_send").performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            aiProvider.firstRequestEntered.isCompleted &&
+                composeRule.onAllNodesWithTag("chat_cancel").fetchSemanticsNodes().isNotEmpty()
+        }
+        val status = composeRule.onNodeWithTag("chat_pending_status")
+        status.assertIsDisplayed().assertTextContains("Интизори ҷавоб…")
+        assertEquals(LiveRegionMode.Polite, status.fetchSemanticsNode().config[SemanticsProperties.LiveRegion])
+        assertEquals(1, composeRule.onAllNodesWithText("Интизори ҷавоб…").fetchSemanticsNodes().size)
+        assertTrue(composeRule.onAllNodesWithText("Waiting for a reply…").fetchSemanticsNodes().isEmpty())
+        composeRule.onNodeWithContentDescription("Бекор кардан").assertIsDisplayed().performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag("chat_pending_status").fetchSemanticsNodes().isEmpty() &&
+                composeRule.onAllNodesWithTag("chat_send").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithContentDescription("Фиристодан").assertIsDisplayed()
+        assertEquals(1, aiProvider.requestCount.get())
+    }
+
+    @Test
     fun connectedPluginToolsAreAutomaticallyInjectedIntoModelRequests() {
         assertChatReady()
         openSettings()
