@@ -7,7 +7,9 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertTextContains
 import android.Manifest
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.lifecycle.Lifecycle
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -43,11 +45,12 @@ import org.junit.rules.RuleChain
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(AndroidJUnit4::class)
 class MainActivityTest {
     private val microphonePermissionRule = GrantPermissionRule.grant(Manifest.permission.RECORD_AUDIO)
-    private val composeRule = createComposeRule()
+    private val composeRule = createAndroidComposeRule<ComponentActivity>()
 
     @get:Rule
     val testRule = RuleChain.outerRule(microphonePermissionRule).around(composeRule)
@@ -68,9 +71,13 @@ class MainActivityTest {
         var lastRequest: AiRequest? = null
         var nextError: AiProviderException? = null
         var pendingCompletion: CompletableDeferred<AiCompletion>? = null
+        val firstRequestEntered = CompletableDeferred<AiRequest>()
+        val requestCount = AtomicInteger()
 
         override suspend fun complete(request: AiRequest): AiCompletion {
             lastRequest = request
+            requestCount.incrementAndGet()
+            firstRequestEntered.complete(request)
             nextError?.let { throw it }
             pendingCompletion?.let { return it.await() }
             return AiCompletion(
@@ -342,8 +349,10 @@ class MainActivityTest {
         composeRule.onNodeWithTag("chat_input").performTextInput("Cancel this request")
         composeRule.onNodeWithTag("chat_send").performClick()
         composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodesWithTag("chat_cancel").fetchSemanticsNodes().isNotEmpty()
+            aiProvider.firstRequestEntered.isCompleted &&
+                composeRule.onAllNodesWithTag("chat_cancel").fetchSemanticsNodes().isNotEmpty()
         }
+        assertEquals(1, aiProvider.requestCount.get())
 
         composeRule.onNodeWithContentDescription("Cancel").assertIsDisplayed()
         assertSinglePolitePendingStatus()
@@ -352,21 +361,32 @@ class MainActivityTest {
             composeRule.onAllNodesWithTag("chat_send").fetchSemanticsNodes().isNotEmpty()
         }
 
-        composeRule.runOnIdle {
-            pending.complete(AiCompletion(content = "Cancelled late response", model = "test-mock"))
-        }
+        val scenario = composeRule.activityRule.scenario
+        scenario.moveToState(Lifecycle.State.STARTED)
+        pending.complete(AiCompletion(content = "Cancelled late response", model = "test-mock"))
+        scenario.moveToState(Lifecycle.State.RESUMED)
         composeRule.waitForIdle()
+        assertEquals(1, aiProvider.requestCount.get())
         assertTrue(composeRule.onAllNodesWithTag("chat_pending_status").fetchSemanticsNodes().isEmpty())
         assertTrue(composeRule.onAllNodesWithText("Cancelled late response").fetchSemanticsNodes().isEmpty())
 
         val conversation = conversationStore.listConversations("guest-local").single()
         val savedMessages = conversationStore.getMessages("guest-local", conversation.id)
-        assertTrue(savedMessages.any {
+        assertEquals(1, savedMessages.count {
             it.role == LocalConversationStore.ROLE_USER && it.content == "Cancel this request"
         })
         assertFalse(savedMessages.any {
             it.role == LocalConversationStore.ROLE_ASSISTANT && it.content == "Cancelled late response"
         })
+
+        composeRule.runOnIdle { aiProvider.pendingCompletion = null }
+        composeRule.onNodeWithTag("chat_input").performTextInput("Explicit new request")
+        composeRule.onNodeWithTag("chat_send").performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText("Mock AI response").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals(2, aiProvider.requestCount.get())
+        assertTrue(composeRule.onAllNodesWithText("Cancelled late response").fetchSemanticsNodes().isEmpty())
     }
 
     private fun assertSinglePolitePendingStatus() {
