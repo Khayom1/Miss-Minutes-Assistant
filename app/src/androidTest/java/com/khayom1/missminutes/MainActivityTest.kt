@@ -1,6 +1,8 @@
 package com.khayom1.missminutes
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertTextContains
@@ -311,7 +313,7 @@ class MainActivityTest {
         composeRule.onNodeWithTag("chat_input").performTextInput("Original conversation prompt")
         composeRule.onNodeWithTag("chat_send").performClick()
         composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodesWithText("Thinking…").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithTag("chat_pending_status").fetchSemanticsNodes().isNotEmpty()
         }
 
         openHistory()
@@ -344,6 +346,7 @@ class MainActivityTest {
         }
 
         composeRule.onNodeWithContentDescription("Cancel").assertIsDisplayed()
+        assertSinglePolitePendingStatus()
         composeRule.onNodeWithTag("chat_cancel").performClick()
         composeRule.waitUntil(timeoutMillis = 5_000) {
             composeRule.onAllNodesWithTag("chat_send").fetchSemanticsNodes().isNotEmpty()
@@ -353,6 +356,7 @@ class MainActivityTest {
             pending.complete(AiCompletion(content = "Cancelled late response", model = "test-mock"))
         }
         composeRule.waitForIdle()
+        assertTrue(composeRule.onAllNodesWithTag("chat_pending_status").fetchSemanticsNodes().isEmpty())
         assertTrue(composeRule.onAllNodesWithText("Cancelled late response").fetchSemanticsNodes().isEmpty())
 
         val conversation = conversationStore.listConversations("guest-local").single()
@@ -363,6 +367,46 @@ class MainActivityTest {
         assertFalse(savedMessages.any {
             it.role == LocalConversationStore.ROLE_ASSISTANT && it.content == "Cancelled late response"
         })
+    }
+
+    private fun assertSinglePolitePendingStatus() {
+        val pending = composeRule.onNodeWithTag("chat_pending_status")
+        pending.assertIsDisplayed().assertTextContains("Waiting for a reply…")
+        assertEquals(
+            LiveRegionMode.Polite,
+            pending.fetchSemanticsNode().config[SemanticsProperties.LiveRegion]
+        )
+        assertEquals(1, composeRule.onAllNodesWithText("Waiting for a reply…").fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun politePendingStatusClearsWhenAFakeRequestSucceedsOrFails() {
+        assertChatReady()
+        for (succeeds in listOf(true, false)) {
+            val request = CompletableDeferred<AiCompletion>()
+            aiProvider.pendingCompletion = request
+            composeRule.onNodeWithTag("chat_input").performTextInput("Check pending status: " + succeeds)
+            composeRule.onNodeWithTag("chat_send").performClick()
+            composeRule.waitUntil(timeoutMillis = 5_000) {
+                composeRule.onAllNodesWithTag("chat_pending_status").fetchSemanticsNodes().isNotEmpty()
+            }
+            assertSinglePolitePendingStatus()
+            composeRule.runOnIdle {
+                if (succeeds) {
+                    request.complete(AiCompletion(content = "Pending status resolved", model = "test-mock"))
+                } else {
+                    request.completeExceptionally(IllegalStateException("Synthetic completion failure"))
+                }
+            }
+            composeRule.waitUntil(timeoutMillis = 5_000) {
+                composeRule.onAllNodesWithTag("chat_pending_status").fetchSemanticsNodes().isEmpty() &&
+                    if (succeeds) {
+                        composeRule.onAllNodesWithText("Pending status resolved").fetchSemanticsNodes().isNotEmpty()
+                    } else {
+                        composeRule.onAllNodesWithTag("chat_error").fetchSemanticsNodes().isNotEmpty()
+                    }
+            }
+        }
     }
 
     @Test

@@ -95,6 +95,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -300,7 +303,7 @@ private fun copyFor(language: AppLanguage): UiCopy = when (language) {
         guestAccount = "Guest (local only)",
         apiKeyRequired = "Add your DeepSeek API key in Settings to use AI replies. Guest conversations remain on this device.",
         account = "Account",
-        sending = "Thinking…",
+        sending = "Waiting for a reply…",
         sendFailed = "No response received. Check your connection and server configuration.",
         conversationTooLong = "This conversation is too long to send. Start a new conversation.",
         aiRateLimited = "The AI request limit was reached. Try again shortly.",
@@ -350,7 +353,7 @@ private fun copyFor(language: AppLanguage): UiCopy = when (language) {
         guestAccount = "Гость (только локально)",
         apiKeyRequired = "Добавьте свой API-ключ DeepSeek в настройках. Гостевые диалоги остаются на устройстве.",
         account = "Аккаунт",
-        sending = "Думаю…",
+        sending = "Ожидаем ответ…",
         sendFailed = "Ответ не получен. Проверьте подключение и ключ DeepSeek.",
         conversationTooLong = "Диалог слишком длинный. Начните новый диалог.",
         aiRateLimited = "Достигнут лимит запросов ИИ. Попробуйте немного позже.",
@@ -400,7 +403,7 @@ private fun copyFor(language: AppLanguage): UiCopy = when (language) {
         guestAccount = "Меҳмон (танҳо маҳаллӣ)",
         apiKeyRequired = "Барои ҷавоби AI калиди шахсии DeepSeek-ро дар Танзимот илова кунед. Гуфтугӯҳои меҳмонӣ танҳо дар телефон мемонанд.",
         account = "Ҳисоб",
-        sending = "Фикр карда истодаам…",
+        sending = "Интизори ҷавоб…",
         sendFailed = "Ҷавоб гирифта нашуд. Пайвастшавӣ ва калиди DeepSeek-ро санҷед.",
         conversationTooLong = "Гуфтугӯ хеле дароз аст. Гуфтугӯи нав оғоз кунед.",
         aiRateLimited = "Маҳдудияти дархостҳои AI расид. Каме баъд кӯшиш кунед.",
@@ -2411,11 +2414,9 @@ private fun ChatScreen(
         )
     }
 
-    LaunchedEffect(messages.lastOrNull()?.id, isSending) {
+    LaunchedEffect(messages.lastOrNull()?.id) {
         if (messages.isNotEmpty()) {
-            messageListState.animateScrollToItem(
-                if (isSending) messages.size else messages.lastIndex
-            )
+            messageListState.animateScrollToItem(messages.lastIndex)
         }
     }
 
@@ -2510,26 +2511,6 @@ private fun ChatScreen(
                         onSpeak = { onSpeak(message) }
                     )
                 }
-                if (isSending) {
-                    item(key = "assistant-thinking") {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.Start
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerLow
-                            ) {
-                                Text(
-                                    copy.sending,
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                            }
-                        }
-                    }
-                }
             }
         }
 
@@ -2567,6 +2548,18 @@ private fun ChatScreen(
                 },
                 color = MaterialTheme.colorScheme.primary,
                 style = MaterialTheme.typography.labelMedium
+            )
+        }
+
+        if (isSending) {
+            Text(
+                text = copy.sending,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("chat_pending_status")
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
             )
         }
 
