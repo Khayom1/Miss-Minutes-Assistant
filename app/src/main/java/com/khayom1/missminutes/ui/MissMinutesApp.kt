@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.Surface
@@ -2629,7 +2630,11 @@ private fun ChatScreen(
                             .testTag(if (isSending) "chat_cancel" else "chat_send")
                     ) {
                         if (isSending) {
-                            Text("■", color = MaterialTheme.colorScheme.onPrimary)
+                            Icon(
+                                Icons.Filled.Stop,
+                                contentDescription = copy.cancel,
+                                tint = MaterialTheme.colorScheme.onPrimary
+                            )
                         } else {
                             Icon(
                                 Icons.Filled.ArrowUpward,

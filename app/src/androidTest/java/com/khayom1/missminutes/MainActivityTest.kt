@@ -343,6 +343,7 @@ class MainActivityTest {
             composeRule.onAllNodesWithTag("chat_cancel").fetchSemanticsNodes().isNotEmpty()
         }
 
+        composeRule.onNodeWithContentDescription("Cancel").assertIsDisplayed()
         composeRule.onNodeWithTag("chat_cancel").performClick()
         composeRule.waitUntil(timeoutMillis = 5_000) {
             composeRule.onAllNodesWithTag("chat_send").fetchSemanticsNodes().isNotEmpty()
