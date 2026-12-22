@@ -645,6 +645,10 @@ fun MissMinutesApp(
         mutableStateOf(appSettingsStore.loadAppearance().darkMode)
     }
     var draft by rememberSaveable { mutableStateOf("") }
+    var draftOwnerId by rememberSaveable { mutableStateOf<String?>(null) }
+    var draftConversationId by rememberSaveable { mutableStateOf<String?>(null) }
+    // Only the active draft is saved across recreation, as before.
+    val otherDrafts = remember { mutableMapOf<String, String>() }
     var isRestoring by remember { mutableStateOf(true) }
     var conversationGeneration by remember { mutableStateOf(0L) }
     LaunchedEffect(conversationGeneration) { toolApprovalGate.rejectPending() }
@@ -879,6 +883,20 @@ fun MissMinutesApp(
 
     val copy = copyFor(language)
 
+    fun selectComposerDraft(ownerId: String, conversationId: String?) {
+        if (draftOwnerId != ownerId) {
+            otherDrafts.clear()
+            draft = ""
+        } else if (draftConversationId != conversationId) {
+            draftConversationId?.let { previousId ->
+                if (draft.isEmpty()) otherDrafts.remove(previousId) else otherDrafts[previousId] = draft
+            }
+            draft = conversationId?.let(otherDrafts::remove).orEmpty()
+        }
+        draftOwnerId = ownerId
+        draftConversationId = conversationId
+    }
+
     suspend fun loadConversation(ownerId: String, preferredConversationId: String? = null) {
         cancelAiRequest()
         val snapshot = withContext(Dispatchers.IO) {
@@ -894,6 +912,9 @@ fun MissMinutesApp(
             val useMemoryContext = conversationStore.isMemoryContextEnabled(ownerId)
             Triple(selectedId, latest, Triple(storedMessages, storedMemory, Pair(days, useMemoryContext)))
         }
+        selectComposerDraft(ownerId, snapshot.first)
+        val retainedConversationIds = snapshot.second.map { it.id }.toSet()
+        otherDrafts.keys.retainAll(retainedConversationIds)
         currentOwnerId = ownerId
         activeConversationId = snapshot.first
         conversationSummaries = snapshot.second
@@ -1315,7 +1336,8 @@ fun MissMinutesApp(
 
     LaunchedEffect(conversationStore) {
         try {
-            loadConversation(GUEST_OWNER_ID)
+            val restoredChat = draftConversationId.takeIf { draftOwnerId == GUEST_OWNER_ID }
+            loadConversation(GUEST_OWNER_ID, restoredChat)
             userEmail = copy.guestAccount
         } catch (error: CancellationException) {
             throw error
@@ -1463,7 +1485,10 @@ fun MissMinutesApp(
                         val conversationId = activeConversationId ?: withContext(Dispatchers.IO) {
                             conversationStore.createConversation(ownerId)
                         }
-                        if (activeConversationId == null) activeConversationId = conversationId
+                        if (activeConversationId == null) {
+                            selectComposerDraft(ownerId, conversationId)
+                            activeConversationId = conversationId
+                        }
                         requestConversationId = conversationId
                         val userMessageId = withContext(Dispatchers.IO) {
                             conversationStore.appendMessage(
@@ -1776,6 +1801,8 @@ fun MissMinutesApp(
         currentOwnerId?.let { owner ->
             scope.launch {
                 withContext(Dispatchers.IO) { conversationStore.deleteConversation(owner, id) }
+                otherDrafts.remove(id)
+                if (draftOwnerId == owner && draftConversationId == id) draft = ""
                 pendingDeleteConversationId = null
                 if (activeConversationId == id) loadConversation(owner)
                 else conversationSummaries = withContext(Dispatchers.IO) {
@@ -1809,6 +1836,9 @@ fun MissMinutesApp(
             scope.launch {
                 withContext(Dispatchers.IO) { conversationStore.deleteAll(owner) }
                 confirmDeleteAll = false
+                otherDrafts.clear()
+                draft = ""
+                draftConversationId = null
                 activeConversationId = null
                 messages = emptyList()
                 conversationSummaries = emptyList()

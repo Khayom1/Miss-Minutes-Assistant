@@ -312,6 +312,36 @@ class MainActivityTest {
     }
 
     @Test
+    fun unsentDraftsStayWithTheirOwnConversations() {
+        assertChatReady()
+        val originalId = conversationStore.listConversations("guest-local").single().id
+        composeRule.onNodeWithTag("chat_input").performTextInput("First unsent draft")
+        openHistory()
+        composeRule.onNodeWithTag("new_chat_action").performClick()
+        waitForChatScreen()
+        assertTrue(composeRule.onAllNodesWithText("First unsent draft").fetchSemanticsNodes().isEmpty())
+        val secondId = conversationStore.listConversations("guest-local").single { it.id != originalId }.id
+        composeRule.onNodeWithTag("chat_input").performTextInput("Second unsent draft")
+
+        fun openDraft(id: String) {
+            openHistory()
+            composeRule.onNodeWithTag("history_more_" + id).performClick()
+            composeRule.onNodeWithText("Open").performClick()
+            waitForChatScreen()
+        }
+
+        openDraft(originalId)
+        composeRule.onNodeWithTag("chat_input").assertTextContains("First unsent draft")
+        assertTrue(composeRule.onAllNodesWithText("Second unsent draft").fetchSemanticsNodes().isEmpty())
+        openDraft(secondId)
+        composeRule.onNodeWithTag("chat_input").assertTextContains("Second unsent draft")
+        assertTrue(composeRule.onAllNodesWithText("First unsent draft").fetchSemanticsNodes().isEmpty())
+        assertEquals(0, aiProvider.requestCount.get())
+        assertTrue(conversationStore.getMessages("guest-local", originalId).isEmpty())
+        assertTrue(conversationStore.getMessages("guest-local", secondId).isEmpty())
+    }
+
+    @Test
     fun lateResponseFromPreviousConversationDoesNotAppearInNewConversation() {
         assertChatReady()
         val lateCompletion = CompletableDeferred<AiCompletion>()
