@@ -37,16 +37,66 @@ fun buildAiContextMessages(
         )
         result += AiMessage(AiRole.USER, memoryText)
     }
-    val prefixCount = if (memoryText != null) 2 else 0
+
+    val prefixCount = result.size
     val historyLimit = if (memoryText != null) 17 else 19
-    result += history.filter { it.role != AiRole.SYSTEM }.takeLast(historyLimit)
+    val historyGroups = completeHistoryGroups(history)
+    val selectedGroups = mutableListOf<List<AiMessage>>()
+    var selectedMessageCount = 0
+    for (group in historyGroups.asReversed()) {
+        if (selectedMessageCount + group.size > historyLimit) break
+        selectedGroups.add(0, group)
+        selectedMessageCount += group.size
+    }
+    result += selectedGroups.flatten()
     result += AiMessage(AiRole.USER, currentUserMessage)
 
     while (
         result.size > prefixCount + 1 &&
         result.sumOf { it.content.length } > 16_000
     ) {
-        result.removeAt(prefixCount)
+        val historyGroup = selectedGroups.removeAt(0)
+        repeat(historyGroup.size) { result.removeAt(prefixCount) }
     }
     return result
+}
+
+/**
+ * Tool replies are meaningful only alongside the assistant message that
+ * requested them. Treat each assistant tool-call message and all of its
+ * contiguous results as one history unit so count/size trimming cannot leave
+ * an orphan tool result or an incomplete tool-call round.
+ */
+private fun completeHistoryGroups(history: List<AiMessage>): List<List<AiMessage>> {
+    val groups = mutableListOf<List<AiMessage>>()
+    var index = 0
+    while (index < history.size) {
+        val message = history[index]
+        when {
+            message.role == AiRole.SYSTEM || message.role == AiRole.TOOL -> index++
+            message.role == AiRole.ASSISTANT && message.toolCalls.isNotEmpty() -> {
+                val expectedIds = message.toolCalls.map { it.id }.toSet()
+                val replies = mutableListOf<AiMessage>()
+                var next = index + 1
+                while (
+                    next < history.size &&
+                    history[next].role == AiRole.TOOL &&
+                    history[next].toolCallId in expectedIds &&
+                    replies.none { it.toolCallId == history[next].toolCallId }
+                ) {
+                    replies += history[next]
+                    next++
+                }
+                if (replies.mapNotNull { it.toolCallId }.toSet() == expectedIds) {
+                    groups += listOf(message) + replies
+                }
+                index = next
+            }
+            else -> {
+                groups += listOf(message)
+                index++
+            }
+        }
+    }
+    return groups
 }
