@@ -23,9 +23,7 @@ fun buildAiContextMessages(
             }
             append("End of saved notes.")
         }.take(4_000).takeIf { it.isNotBlank() }
-    } else {
-        null
-    }
+    } else null
 
     val result = mutableListOf<AiMessage>()
     if (memoryText != null) {
@@ -40,10 +38,9 @@ fun buildAiContextMessages(
 
     val prefixCount = result.size
     val historyLimit = if (memoryText != null) 17 else 19
-    val historyGroups = completeHistoryGroups(history)
     val selectedGroups = mutableListOf<List<AiMessage>>()
     var selectedMessageCount = 0
-    for (group in historyGroups.asReversed()) {
+    for (group in completeHistoryGroups(history).asReversed()) {
         if (selectedMessageCount + group.size > historyLimit) break
         selectedGroups.add(0, group)
         selectedMessageCount += group.size
@@ -51,21 +48,17 @@ fun buildAiContextMessages(
     result += selectedGroups.flatten()
     result += AiMessage(AiRole.USER, currentUserMessage)
 
-    while (
-        result.size > prefixCount + 1 &&
-        result.sumOf { it.content.length } > 16_000
-    ) {
-        val historyGroup = selectedGroups.removeAt(0)
-        repeat(historyGroup.size) { result.removeAt(prefixCount) }
+    while (result.size > prefixCount + 1 && result.sumOf { it.content.length } > 16_000) {
+        val oldestGroup = selectedGroups.removeAt(0)
+        repeat(oldestGroup.size) { result.removeAt(prefixCount) }
     }
     return result
 }
 
 /**
- * Tool replies are meaningful only alongside the assistant message that
- * requested them. Treat each assistant tool-call message and all of its
- * contiguous results as one history unit so count/size trimming cannot leave
- * an orphan tool result or an incomplete tool-call round.
+ * A tool reply is meaningful only alongside the assistant message that
+ * requested it. Keep a complete tool-call round as one history unit so
+ * count/size trimming cannot leave orphan replies or incomplete rounds.
  */
 private fun completeHistoryGroups(history: List<AiMessage>): List<List<AiMessage>> {
     val groups = mutableListOf<List<AiMessage>>()
@@ -81,7 +74,7 @@ private fun completeHistoryGroups(history: List<AiMessage>): List<List<AiMessage
                 while (
                     next < history.size &&
                     history[next].role == AiRole.TOOL &&
-                    history[next].toolCallId in expectedIds &&
+                    history[next].toolCallId?.let { it in expectedIds } == true &&
                     replies.none { it.toolCallId == history[next].toolCallId }
                 ) {
                     replies += history[next]
