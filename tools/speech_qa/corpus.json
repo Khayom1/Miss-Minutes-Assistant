@@ -1,0 +1,542 @@
+[
+  {
+    "id": "tg-TJ-01",
+    "locale": "tg-TJ",
+    "group": "conversation",
+    "reference": "Салом, имрӯз чӣ хабар?"
+  },
+  {
+    "id": "ru-RU-01",
+    "locale": "ru-RU",
+    "group": "conversation",
+    "reference": "Привет, как сегодня дела?"
+  },
+  {
+    "id": "en-US-01",
+    "locale": "en-US",
+    "group": "conversation",
+    "reference": "Hello, how are things today?"
+  },
+  {
+    "id": "tg-TJ-02",
+    "locale": "tg-TJ",
+    "group": "conversation",
+    "reference": "Имрӯз рӯзи хеле хуб аст."
+  },
+  {
+    "id": "ru-RU-02",
+    "locale": "ru-RU",
+    "group": "conversation",
+    "reference": "Сегодня очень хороший день."
+  },
+  {
+    "id": "en-US-02",
+    "locale": "en-US",
+    "group": "conversation",
+    "reference": "Today is a very good day."
+  },
+  {
+    "id": "tg-TJ-03",
+    "locale": "tg-TJ",
+    "group": "conversation",
+    "reference": "Ман мехоҳам каме суҳбат кунем."
+  },
+  {
+    "id": "ru-RU-03",
+    "locale": "ru-RU",
+    "group": "conversation",
+    "reference": "Я хочу немного поговорить."
+  },
+  {
+    "id": "en-US-03",
+    "locale": "en-US",
+    "group": "conversation",
+    "reference": "I would like to chat for a bit."
+  },
+  {
+    "id": "tg-TJ-04",
+    "locale": "tg-TJ",
+    "group": "conversation",
+    "reference": "Ташаккур барои кӯмакат."
+  },
+  {
+    "id": "ru-RU-04",
+    "locale": "ru-RU",
+    "group": "conversation",
+    "reference": "Спасибо за помощь."
+  },
+  {
+    "id": "en-US-04",
+    "locale": "en-US",
+    "group": "conversation",
+    "reference": "Thank you for your help."
+  },
+  {
+    "id": "tg-TJ-05",
+    "locale": "tg-TJ",
+    "group": "conversation",
+    "reference": "Лутфан инро бо суханони сода фаҳмон."
+  },
+  {
+    "id": "ru-RU-05",
+    "locale": "ru-RU",
+    "group": "conversation",
+    "reference": "Объясни это простыми словами, пожалуйста."
+  },
+  {
+    "id": "en-US-05",
+    "locale": "en-US",
+    "group": "conversation",
+    "reference": "Please explain it in simple words."
+  },
+  {
+    "id": "tg-TJ-06",
+    "locale": "tg-TJ",
+    "group": "daily_question",
+    "reference": "Ҳоло соат чанд аст?"
+  },
+  {
+    "id": "ru-RU-06",
+    "locale": "ru-RU",
+    "group": "daily_question",
+    "reference": "Который сейчас час?"
+  },
+  {
+    "id": "en-US-06",
+    "locale": "en-US",
+    "group": "daily_question",
+    "reference": "What time is it now?"
+  },
+  {
+    "id": "tg-TJ-07",
+    "locale": "tg-TJ",
+    "group": "daily_question",
+    "reference": "Имрӯз кадом рӯзи ҳафта аст?"
+  },
+  {
+    "id": "ru-RU-07",
+    "locale": "ru-RU",
+    "group": "daily_question",
+    "reference": "Какой сегодня день недели?"
+  },
+  {
+    "id": "en-US-07",
+    "locale": "en-US",
+    "group": "daily_question",
+    "reference": "What day of the week is today?"
+  },
+  {
+    "id": "tg-TJ-08",
+    "locale": "tg-TJ",
+    "group": "daily_question",
+    "reference": "Пагоҳ ҳаво чӣ гуна мешавад?"
+  },
+  {
+    "id": "ru-RU-08",
+    "locale": "ru-RU",
+    "group": "daily_question",
+    "reference": "Какая завтра будет погода?"
+  },
+  {
+    "id": "en-US-08",
+    "locale": "en-US",
+    "group": "daily_question",
+    "reference": "What will the weather be like tomorrow?"
+  },
+  {
+    "id": "tg-TJ-09",
+    "locale": "tg-TJ",
+    "group": "daily_question",
+    "reference": "Дар як ҳафта чанд рӯз ҳаст?"
+  },
+  {
+    "id": "ru-RU-09",
+    "locale": "ru-RU",
+    "group": "daily_question",
+    "reference": "Сколько дней в одной неделе?"
+  },
+  {
+    "id": "en-US-09",
+    "locale": "en-US",
+    "group": "daily_question",
+    "reference": "How many days are in a week?"
+  },
+  {
+    "id": "tg-TJ-10",
+    "locale": "tg-TJ",
+    "group": "daily_question",
+    "reference": "Фарқи субҳ ва шом чист?"
+  },
+  {
+    "id": "ru-RU-10",
+    "locale": "ru-RU",
+    "group": "daily_question",
+    "reference": "Чем отличается утро от вечера?"
+  },
+  {
+    "id": "en-US-10",
+    "locale": "en-US",
+    "group": "daily_question",
+    "reference": "What is the difference between morning and evening?"
+  },
+  {
+    "id": "tg-TJ-11",
+    "locale": "tg-TJ",
+    "group": "numbers",
+    "reference": "Даҳ ҷамъ панҷ чанд мешавад?"
+  },
+  {
+    "id": "ru-RU-11",
+    "locale": "ru-RU",
+    "group": "numbers",
+    "reference": "Сколько будет десять плюс пять?"
+  },
+  {
+    "id": "en-US-11",
+    "locale": "en-US",
+    "group": "numbers",
+    "reference": "What is ten plus five?"
+  },
+  {
+    "id": "tg-TJ-12",
+    "locale": "tg-TJ",
+    "group": "numbers",
+    "reference": "Сад тақсими чор чанд мешавад?"
+  },
+  {
+    "id": "ru-RU-12",
+    "locale": "ru-RU",
+    "group": "numbers",
+    "reference": "Сколько будет сто разделить на четыре?"
+  },
+  {
+    "id": "en-US-12",
+    "locale": "en-US",
+    "group": "numbers",
+    "reference": "What is one hundred divided by four?"
+  },
+  {
+    "id": "tg-TJ-13",
+    "locale": "tg-TJ",
+    "group": "numbers",
+    "reference": "Сию ҳафт, ҳаштоду ду ва наваду нӯҳ."
+  },
+  {
+    "id": "ru-RU-13",
+    "locale": "ru-RU",
+    "group": "numbers",
+    "reference": "Тридцать семь, восемьдесят два и девяносто девять."
+  },
+  {
+    "id": "en-US-13",
+    "locale": "en-US",
+    "group": "numbers",
+    "reference": "Thirty-seven, eighty-two, and ninety-nine."
+  },
+  {
+    "id": "tg-TJ-14",
+    "locale": "tg-TJ",
+    "group": "numbers",
+    "reference": "Ду соату понздаҳ дақиқа."
+  },
+  {
+    "id": "ru-RU-14",
+    "locale": "ru-RU",
+    "group": "numbers",
+    "reference": "Два часа и пятнадцать минут."
+  },
+  {
+    "id": "en-US-14",
+    "locale": "en-US",
+    "group": "numbers",
+    "reference": "Two hours and fifteen minutes."
+  },
+  {
+    "id": "tg-TJ-15",
+    "locale": "tg-TJ",
+    "group": "numbers",
+    "reference": "Сею ним километр."
+  },
+  {
+    "id": "ru-RU-15",
+    "locale": "ru-RU",
+    "group": "numbers",
+    "reference": "Три с половиной километра."
+  },
+  {
+    "id": "en-US-15",
+    "locale": "en-US",
+    "group": "numbers",
+    "reference": "Three and a half kilometers."
+  },
+  {
+    "id": "tg-TJ-16",
+    "locale": "tg-TJ",
+    "group": "clear_sounds",
+    "reference": "Ғизои солим барои бадан муфид аст."
+  },
+  {
+    "id": "ru-RU-16",
+    "locale": "ru-RU",
+    "group": "clear_sounds",
+    "reference": "Щавель растёт в тени."
+  },
+  {
+    "id": "en-US-16",
+    "locale": "en-US",
+    "group": "clear_sounds",
+    "reference": "A fresh peach grows on a tree."
+  },
+  {
+    "id": "tg-TJ-17",
+    "locale": "tg-TJ",
+    "group": "clear_sounds",
+    "reference": "Қалам ва коғаз дар рӯи миз ҳастанд."
+  },
+  {
+    "id": "ru-RU-17",
+    "locale": "ru-RU",
+    "group": "clear_sounds",
+    "reference": "Мягкий знак меняет звучание слова."
+  },
+  {
+    "id": "en-US-17",
+    "locale": "en-US",
+    "group": "clear_sounds",
+    "reference": "A thin sheet of paper lies on the table."
+  },
+  {
+    "id": "tg-TJ-18",
+    "locale": "tg-TJ",
+    "group": "clear_sounds",
+    "reference": "Ҷаҳон пур аз ҳикояҳои ҷолиб аст."
+  },
+  {
+    "id": "ru-RU-18",
+    "locale": "ru-RU",
+    "group": "clear_sounds",
+    "reference": "Жёлтый ёж идёт по тропинке."
+  },
+  {
+    "id": "en-US-18",
+    "locale": "en-US",
+    "group": "clear_sounds",
+    "reference": "The curious child watches a bright yellow bird."
+  },
+  {
+    "id": "tg-TJ-19",
+    "locale": "tg-TJ",
+    "group": "clear_sounds",
+    "reference": "Рӯзи душанбе борон меборад."
+  },
+  {
+    "id": "ru-RU-19",
+    "locale": "ru-RU",
+    "group": "clear_sounds",
+    "reference": "В четверг будет прохладная погода."
+  },
+  {
+    "id": "en-US-19",
+    "locale": "en-US",
+    "group": "clear_sounds",
+    "reference": "Thursday might bring chilly weather."
+  },
+  {
+    "id": "tg-TJ-20",
+    "locale": "tg-TJ",
+    "group": "clear_sounds",
+    "reference": "Дӯстӣ ва меҳрубонӣ муҳиманд."
+  },
+  {
+    "id": "ru-RU-20",
+    "locale": "ru-RU",
+    "group": "clear_sounds",
+    "reference": "Семья и дружба очень важны."
+  },
+  {
+    "id": "en-US-20",
+    "locale": "en-US",
+    "group": "clear_sounds",
+    "reference": "Friendship and kindness are important."
+  },
+  {
+    "id": "tg-TJ-21",
+    "locale": "tg-TJ",
+    "group": "assistant_context",
+    "reference": "Танзимоти забон дар куҷост?"
+  },
+  {
+    "id": "ru-RU-21",
+    "locale": "ru-RU",
+    "group": "assistant_context",
+    "reference": "Где находятся языковые настройки?"
+  },
+  {
+    "id": "en-US-21",
+    "locale": "en-US",
+    "group": "assistant_context",
+    "reference": "Where are the language settings?"
+  },
+  {
+    "id": "tg-TJ-22",
+    "locale": "tg-TJ",
+    "group": "assistant_context",
+    "reference": "Микрофони телефон чӣ гуна кор мекунад?"
+  },
+  {
+    "id": "ru-RU-22",
+    "locale": "ru-RU",
+    "group": "assistant_context",
+    "reference": "Как работает микрофон телефона?"
+  },
+  {
+    "id": "en-US-22",
+    "locale": "en-US",
+    "group": "assistant_context",
+    "reference": "How does the phone microphone work?"
+  },
+  {
+    "id": "tg-TJ-23",
+    "locale": "tg-TJ",
+    "group": "assistant_context",
+    "reference": "Фарқи матн ва овозро шарҳ деҳ."
+  },
+  {
+    "id": "ru-RU-23",
+    "locale": "ru-RU",
+    "group": "assistant_context",
+    "reference": "Объясни разницу между текстом и речью."
+  },
+  {
+    "id": "en-US-23",
+    "locale": "en-US",
+    "group": "assistant_context",
+    "reference": "Explain the difference between text and speech."
+  },
+  {
+    "id": "tg-TJ-24",
+    "locale": "tg-TJ",
+    "group": "assistant_context",
+    "reference": "Матни кӯтоҳро чӣ тавр нигоҳ медоранд?"
+  },
+  {
+    "id": "ru-RU-24",
+    "locale": "ru-RU",
+    "group": "assistant_context",
+    "reference": "Как сохраняется короткий текст?"
+  },
+  {
+    "id": "en-US-24",
+    "locale": "en-US",
+    "group": "assistant_context",
+    "reference": "How is a short piece of text saved?"
+  },
+  {
+    "id": "tg-TJ-25",
+    "locale": "tg-TJ",
+    "group": "assistant_context",
+    "reference": "Чаро ҷавоби барнома дер омад?"
+  },
+  {
+    "id": "ru-RU-25",
+    "locale": "ru-RU",
+    "group": "assistant_context",
+    "reference": "Почему ответ приложения пришёл поздно?"
+  },
+  {
+    "id": "en-US-25",
+    "locale": "en-US",
+    "group": "assistant_context",
+    "reference": "Why did the app response arrive late?"
+  },
+  {
+    "id": "tg-TJ-26",
+    "locale": "tg-TJ",
+    "group": "long_form",
+    "reference": "Ман мехоҳам дар бораи китобҳои илмӣ маълумоти бештар гирам."
+  },
+  {
+    "id": "ru-RU-26",
+    "locale": "ru-RU",
+    "group": "long_form",
+    "reference": "Я хочу узнать больше о научных книгах."
+  },
+  {
+    "id": "en-US-26",
+    "locale": "en-US",
+    "group": "long_form",
+    "reference": "I would like to learn more about science books."
+  },
+  {
+    "id": "tg-TJ-27",
+    "locale": "tg-TJ",
+    "group": "long_form",
+    "reference": "Агар ҳаво хуб бошад, мо баъди нисфирӯзӣ ба боғ меравем."
+  },
+  {
+    "id": "ru-RU-27",
+    "locale": "ru-RU",
+    "group": "long_form",
+    "reference": "Если погода будет хорошей, после обеда мы пойдём в парк."
+  },
+  {
+    "id": "en-US-27",
+    "locale": "en-US",
+    "group": "long_form",
+    "reference": "If the weather is nice, we will go to the park after lunch."
+  },
+  {
+    "id": "tg-TJ-28",
+    "locale": "tg-TJ",
+    "group": "long_form",
+    "reference": "Роҳи осони омӯзиши забони навро бо як мисол фаҳмон."
+  },
+  {
+    "id": "ru-RU-28",
+    "locale": "ru-RU",
+    "group": "long_form",
+    "reference": "Объясни простой способ изучения нового языка на одном примере."
+  },
+  {
+    "id": "en-US-28",
+    "locale": "en-US",
+    "group": "long_form",
+    "reference": "Explain a simple way to learn a new language with one example."
+  },
+  {
+    "id": "tg-TJ-29",
+    "locale": "tg-TJ",
+    "group": "long_form",
+    "reference": "Дар кӯҳистон ҳаво метавонад дар муддати кӯтоҳ тағйир ёбад."
+  },
+  {
+    "id": "ru-RU-29",
+    "locale": "ru-RU",
+    "group": "long_form",
+    "reference": "В горах погода может измениться за короткое время."
+  },
+  {
+    "id": "en-US-29",
+    "locale": "en-US",
+    "group": "long_form",
+    "reference": "The weather in the mountains can change within a short time."
+  },
+  {
+    "id": "tg-TJ-30",
+    "locale": "tg-TJ",
+    "group": "long_form",
+    "reference": "Барои ман муҳим аст, ки матн дуруст ва пурра навишта шавад."
+  },
+  {
+    "id": "ru-RU-30",
+    "locale": "ru-RU",
+    "group": "long_form",
+    "reference": "Мне важно, чтобы текст был записан правильно и полностью."
+  },
+  {
+    "id": "en-US-30",
+    "locale": "en-US",
+    "group": "long_form",
+    "reference": "It is important that the text is written correctly and completely."
+  }
+]
