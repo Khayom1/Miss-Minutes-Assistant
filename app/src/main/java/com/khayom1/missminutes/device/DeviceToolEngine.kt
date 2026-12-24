@@ -64,8 +64,11 @@ fun interface DeviceToolAuthorization {
     fun isGranted(capability: DeviceToolCapability): Boolean
 }
 
+data class DeviceToolHostOutcome(val success: Boolean, val message: String)
+
 fun interface DeviceToolHost {
     fun execute(command: DeviceToolCommand): String
+    fun executeOutcome(command: DeviceToolCommand): DeviceToolHostOutcome = DeviceToolHostOutcome(true, execute(command))
 }
 
 fun interface DeviceToolAuditLog {
@@ -155,14 +158,14 @@ class DeviceToolEngine(
 
         val started = System.nanoTime()
         return try {
-            val message = host.execute(request.command)
+            val outcome = host.executeOutcome(request.command)
             val elapsedMillis = (System.nanoTime() - started) / 1_000_000L
             if (elapsedMillis > executionBudgetMillis) {
                 record(DeviceToolAuditEntry(now, capability, "timeout"))
                 DeviceToolResult(false, "Android action exceeded its execution budget.", capability)
             } else {
-                record(DeviceToolAuditEntry(now, capability, "success"))
-                DeviceToolResult(true, message, capability)
+                record(DeviceToolAuditEntry(now, capability, if (outcome.success) "success" else "failed"))
+                DeviceToolResult(outcome.success, outcome.message, capability)
             }
         } catch (_: SecurityException) {
             record(DeviceToolAuditEntry(now, capability, "permission_denied"))
