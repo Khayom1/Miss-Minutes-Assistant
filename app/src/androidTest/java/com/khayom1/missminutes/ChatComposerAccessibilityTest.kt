@@ -153,7 +153,9 @@ class ChatComposerAccessibilityTest {
 
     private fun waitForChatScreen() {
         composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodesWithTag("chat_input").fetchSemanticsNodes().isNotEmpty()
+            // During Activity startup the root may not be registered yet.
+            // Wait for an actual input node; no-root is not success.
+            composeRule.onAllNodesWithTag("chat_input").fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
         }
     }
 
@@ -283,7 +285,7 @@ class ChatComposerAccessibilityTest {
         try {
             composeRule.waitUntil(timeoutMillis = 5_000) {
                 cipher.blockStarted.isCompleted &&
-                    composeRule.onAllNodesWithTag("chat_cancel").fetchSemanticsNodes().isNotEmpty()
+                    composeRule.onAllNodesWithTag("chat_cancel").fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
             }
             composeRule.onNodeWithTag("chat_cancel").performClick()
             input.performTextReplacement(newer)
@@ -292,7 +294,9 @@ class ChatComposerAccessibilityTest {
             cipher.blockRelease.countDown()
         }
         composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodesWithTag("chat_pending_status").fetchSemanticsNodes().isEmpty() &&
+            // A missing root cannot establish that pending has disappeared.
+            composeRule.onAllNodesWithTag("chat_send").fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty() &&
+                composeRule.onAllNodesWithTag("chat_pending_status").fetchSemanticsNodes(atLeastOneRootRequired = false).isEmpty() &&
                 conversationStore.getMessages("guest-local", id).size == 1
         }
         assertEquals(first, conversationStore.getMessages("guest-local", id).single().content)
