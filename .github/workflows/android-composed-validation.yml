@@ -1,0 +1,114 @@
+name: Android isolated composition validation
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/android-composed-validation.yml"
+      - "app/src/**"
+      - "tools/model_qa/**"
+      - "tools/speech_qa/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-composed-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  composed:
+    name: Pinned chat and speech integration (API 34)
+    if: ${{ github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'jarvis/m3-reject-blank-final-reply' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Compose exact drafts only in this disposable checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          git log -1 --format='%H %P %T'
+          test "$(git rev-parse HEAD^1)" = '2d964f3253b9af240c7ca98c4f3f5f1e3adb9acd'
+          git config user.name "Android integration fixture"
+          git config user.email "fixture@example.invalid"
+          for commit in ff5d1d4760eca2b8ea1a18346b3876c18c1216cd 5f5e469872cdc9658bdb6aa44bf21959f19fac11; do
+            git cat-file -e "$commit^{commit}" || git fetch --no-tags origin "$commit"
+            git merge --no-ff --no-edit "$commit"
+            git merge-base --is-ancestor "$commit" HEAD
+            git log -1 --format='%H %P %T'
+          done
+          printf 'Composition tree: %s\n' "$(git rev-parse HEAD^{tree})"
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+        with:
+          packages: "platform-tools"
+      - run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - uses: gradle/actions/wrapper-validation@ed408507eac070d1f99cc633dbcf757c94c7933a
+      - name: Verify committed locks and synthetic JVM suite
+        run: |
+          ./gradlew --no-daemon -p app dependencies --write-locks > /tmp/composed-resolved-dependencies.txt
+          git diff --exit-code -- app/gradle.lockfile
+          ./gradlew --no-daemon clean testDebugUnitTest assembleDebug lintDebug assembleRelease lintRelease
+      - name: Offline speech and model measurement fixtures
+        run: |
+          python3 -m unittest discover -s tools/speech_qa -p 'test_*.py' -v
+          python3 -m unittest discover -s tools/model_qa -p 'test_*.py' -v
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install matching API 34 emulator packages
+        run: sdkmanager --install "platforms;android-34" "system-images;android-34;google_apis;x86_64" "emulator" "platform-tools"
+      - name: Run full composed Android instrumentation suite
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          disable-linux-hw-accel: false
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: ./gradlew --no-daemon connectedDebugAndroidTest
+      - name: Require complete instrumentation evidence
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          import xml.etree.ElementTree as ET
+          cases = [
+              case for report in pathlib.Path("app/build/outputs/androidTest-results").rglob("TEST-*.xml")
+              for case in ET.parse(report).getroot().iter("testcase")
+          ]
+          expected = {
+              "tajikChatDistinguishesPendingStatusFromCancelAndSend",
+              "failedUserSaveKeepsOriginalDraftAndExplicitRetrySavesOnce",
+              "providerFailureAfterConfirmedSaveDoesNotRestoreDuplicateDraft",
+              "cancellationDuringLocalSaveDoesNotSendOrClearNewerDraft",
+          }
+          names = {(case.get("classname"), case.get("name")) for case in cases}
+          failed = [(case.get("classname"), case.get("name"), tag)
+                    for case in cases for tag in ("failure", "error", "skipped")
+                    if case.find(tag) is not None]
+          print(f"Executed {len(cases)} instrumentation tests; failures/skips: {failed}")
+          for name in sorted(expected):
+              assert ("com.khayom1.missminutes.ChatComposerAccessibilityTest", name) in names, name
+          assert len(cases) == 124 and len(names) == 124, "Incomplete or duplicate instrumentation evidence"
+          assert not failed, failed
+          PY
+      - name: Preserve composed synthetic instrumentation results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: composed-api34-result
+          path: app/build/outputs/androidTest-results/**/TEST-*.xml
+          if-no-files-found: ignore
+          retention-days: 7

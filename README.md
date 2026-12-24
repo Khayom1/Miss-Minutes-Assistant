@@ -4,6 +4,20 @@ A native Android assistant project built around a single application and a share
 
 > **Project status:** Active development. The repository contains implementation and security controls for several integrations, but not every capability described in the integration plan is enabled for end users. Check the current source, CI results, and release artifacts before treating a build as production-ready.
 
+## What works today
+
+| Capability | Current scope |
+|---|---|
+| Typed assistant chat | API-backed replies using a configured DeepSeek API key and a network connection |
+| Interface languages | English, Russian and Tajik |
+| Speech input | Requests the selected Android recognition locale: `en-US`, `ru-RU` or `tg-TJ`; availability and accuracy depend on the device recognizer |
+| Android entry points | App launcher, user-selected assistant role, user-started floating shortcut and optional wake-word listening |
+| Local data | Guest conversations are stored locally; local storage is not offline AI inference |
+| Local model inference | Not bundled or enabled in this revision |
+| Cross-app automation | Not enabled in this revision |
+
+When you deliberately request an AI reply, the selected conversation context and any selected memory context, when enabled, are sent to the configured API. Check permission and memory settings before use. Tajik recognition quality and performance on a physical Galaxy A35 have not been verified.
+
 ## Overview
 
 Miss Minutes is designed as an Android-native personal assistant with a modular architecture:
@@ -38,6 +52,12 @@ Values below are taken from the current Gradle configuration on the `main` branc
 | Build system | Gradle Kotlin DSL |
 
 Dependency versions and locks are maintained in the Gradle build files. Consult those files rather than assuming versions from this overview are permanent.
+
+## Response and speech reliability
+
+- The shared AI loop reserves result capacity before executing tool calls and rejects blank or oversized final replies. Oversized tool results are shortened without splitting UTF-16 surrogate pairs. These checks do not grant additional tool permissions or retry a failed action.
+- The assistant-role panel refreshes its status when returning from Android settings. The internal speech-capability query adapter remains query-only and is not a user-facing automatic capture, download or cloud fallback feature.
+- [AI response reliability](docs/AI_RESPONSE_RELIABILITY.md) and [speech capability validation](docs/SPEECH_CAPABILITY.md) explain the bounded fixtures and remaining device-validation limits.
 
 ## Architecture
 
@@ -101,11 +121,10 @@ app/build/outputs/apk/debug/app-debug.apk
 Run the checks supported by the current Gradle project:
 
 ```bash
-./gradlew test
-./gradlew lint
-./gradlew :app:assembleDebug
-./gradlew :app:assembleRelease
+./gradlew --no-daemon testDebugUnitTest assembleDebug lintDebug assembleRelease lintRelease
 ```
+
+Android instrumentation tests require an authorized device or emulator: `./gradlew --no-daemon connectedDebugAndroidTest`. Emulator results are not physical-device or screen-reader validation. Ordinary main-branch validation builds a debug APK and an unsigned release APK; signed release publication is a separately configured tag workflow.
 
 Release signing is configured through environment variables. Provide all four values to enable the release signing configuration:
 
@@ -137,4 +156,4 @@ The integration plan is the authoritative place to check which protocol and auto
 
 ## License
 
-See the repository's license files and the licenses of bundled dependencies and third-party components. Do not assume that every upstream component has the same license as this project.
+This revision does not declare an explicit repository-wide license. See dependency notices and the applicable licenses of third-party components. A public repository does not by itself grant permission to reuse or redistribute the source code.

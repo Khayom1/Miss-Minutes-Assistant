@@ -13,6 +13,16 @@ import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import java.util.Locale
 
+/** Use the exact same requested locale/options for support and deliberate capture. */
+internal fun onDeviceSpeechIntent(locale: Locale): Intent =
+    Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+        putExtra(RecognizerIntent.EXTRA_LANGUAGE, locale.toLanguageTag())
+        putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+        putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+        putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+    }
+
 /** One-shot, user-initiated on-device speech recognition. No network fallback. */
 interface SpeechInputProvider {
     fun start(locale: Locale, onResult: (String) -> Unit, onError: () -> Unit)
@@ -101,14 +111,7 @@ class AndroidSpeechInputProvider(
                     onError()
                 }
             })
-            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, locale.toLanguageTag())
-                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
-                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
-                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-            }
-            instance.startListening(intent)
+            instance.startListening(onDeviceSpeechIntent(locale))
         } catch (_: SecurityException) {
             if (session.finish(sessionId)) {
                 created?.let(::releaseRecognizer)
