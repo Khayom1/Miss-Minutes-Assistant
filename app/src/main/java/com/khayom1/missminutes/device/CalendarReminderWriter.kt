@@ -1,5 +1,9 @@
 package com.khayom1.missminutes.device
 
+import android.content.ContentUris
+import android.content.ContentValues
+import android.content.Context
+import android.net.Uri
 import android.provider.CalendarContract
 import java.util.TimeZone
 
@@ -90,3 +94,94 @@ internal class CalendarReminderWriter(
     }
 }
 
+internal class AndroidCalendarReminderGateway(
+    private val context: Context
+) : CalendarReminderGateway {
+    private val resolver = context.contentResolver
+
+    override fun writableCalendars(): List<WritableCalendar> {
+        val projection = arrayOf(
+            CalendarContract.Calendars._ID,
+            CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL,
+            CalendarContract.Calendars.VISIBLE,
+            CalendarContract.Calendars.IS_PRIMARY,
+            CalendarContract.Calendars.MAX_REMINDERS,
+            CalendarContract.Calendars.ALLOWED_REMINDERS
+        )
+        val selection = CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL + " >= ? AND " +
+            CalendarContract.Calendars.VISIBLE + " = 1"
+        val args = arrayOf(CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR.toString())
+        val cursor = resolver.query(
+            CalendarContract.Calendars.CONTENT_URI,
+            projection,
+            selection,
+            args,
+            null
+        ) ?: return emptyList()
+
+        return cursor.use { rows ->
+            val idIndex = rows.getColumnIndexOrThrow(CalendarContract.Calendars._ID)
+            val accessIndex = rows.getColumnIndexOrThrow(CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL)
+            val visibleIndex = rows.getColumnIndexOrThrow(CalendarContract.Calendars.VISIBLE)
+            val primaryIndex = rows.getColumnIndexOrThrow(CalendarContract.Calendars.IS_PRIMARY)
+            val maxIndex = rows.getColumnIndexOrThrow(CalendarContract.Calendars.MAX_REMINDERS)
+            val allowedIndex = rows.getColumnIndexOrThrow(CalendarContract.Calendars.ALLOWED_REMINDERS)
+            buildList {
+                while (rows.moveToNext()) {
+                    val methods = rows.getString(allowedIndex).orEmpty()
+                        .split(',')
+                        .mapNotNull { it.trim().toIntOrNull() }
+                        .toSet()
+                    add(
+                        WritableCalendar(
+                            id = rows.getLong(idIndex),
+                            accessLevel = rows.getInt(accessIndex),
+                            isVisible = rows.getInt(visibleIndex) == 1,
+                            isPrimary = rows.getInt(primaryIndex) == 1,
+                            maxReminders = rows.getInt(maxIndex),
+                            allowedReminderMethods = methods
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    override fun insertEvent(
+        calendarId: Long,
+        title: String,
+        description: String,
+        startEpochMillis: Long,
+        endEpochMillis: Long,
+        timeZoneId: String
+    ): Long? {
+        val values = ContentValues().apply {
+            put(CalendarContract.Events.TITLE, title)
+            put(CalendarContract.Events.DESCRIPTION, description)
+            put(CalendarContract.Events.DTSTART, startEpochMillis)
+            put(CalendarContract.Events.DTEND, endEpochMillis)
+            put(CalendarContract.Events.CALENDAR_ID, calendarId)
+            put(CalendarContract.Events.EVENT_TIMEZONE, timeZoneId)
+            put(CalendarContract.Events.HAS_ALARM, 1)
+        }
+        val uri = resolver.insert(CalendarContract.Events.CONTENT_URI, values) ?: return null
+        return runCatching { ContentUris.parseId(uri) }.getOrElse {
+            runCatching { resolver.delete(uri, null, null) }
+            null
+        }
+    }
+
+    override fun insertReminder(eventId: Long, minutesBefore: Int, method: Int): Boolean {
+        val values = ContentValues().apply {
+            put(CalendarContract.Reminders.EVENT_ID, eventId)
+            put(CalendarContract.Reminders.MINUTES, minutesBefore)
+            put(CalendarContract.Reminders.METHOD, method)
+        }
+        return resolver.insert(CalendarContract.Reminders.CONTENT_URI, values) != null
+    }
+
+    override fun deleteEvent(eventId: Long): Boolean {
+        val uri: Uri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, eventId)
+        return resolver.delete(uri, null, null) > 0
+    }
+}
