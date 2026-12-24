@@ -1,0 +1,173 @@
+package com.khayom1.missminutes
+
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.khayom1.missminutes.ai.AiCompletion
+import com.khayom1.missminutes.ai.AiProvider
+import com.khayom1.missminutes.ai.AiRequest
+import com.khayom1.missminutes.ai.DeepSeekApiKeyStore
+import com.khayom1.missminutes.ai.SpeechInputProvider
+import com.khayom1.missminutes.ai.TtsProvider
+import com.khayom1.missminutes.memory.AndroidKeystoreConversationCipher
+import com.khayom1.missminutes.memory.LocalConversationStore
+import kotlinx.coroutines.CompletableDeferred
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.ExternalResource
+import org.junit.rules.RuleChain
+import org.junit.runner.RunWith
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
+
+@RunWith(AndroidJUnit4::class)
+class ChatComposerAccessibilityTest {
+    private val composeRule = createAndroidComposeRule<ComponentActivity>()
+    private lateinit var conversationStore: LocalConversationStore
+    private lateinit var databaseName: String
+    private val aiProvider = FakeAiProvider()
+    private val apiKeyStore = MemoryApiKeyStore()
+
+    // Outer rule owns the disposable DB until the Compose host and composition
+    // have been torn down. This test does not grant or request microphone access.
+    private val storeRule = object : ExternalResource() {
+        override fun before() {
+            val context = InstrumentationRegistry.getInstrumentation().targetContext
+            context.getSharedPreferences("app_preferences", 0).edit().clear().commit()
+            context.getSharedPreferences("plugin_manifest_store", 0).edit().clear().commit()
+            context.getSharedPreferences("plugin_user_consent", 0).edit().clear().commit()
+            context.getSharedPreferences("device_tool_permissions", 0).edit().clear().commit()
+            databaseName = "ui-chat-a11y-test-${UUID.randomUUID()}.db"
+            conversationStore = LocalConversationStore(
+                context,
+                AndroidKeystoreConversationCipher("miss_minutes_test_chat_a11y_aes_v1"),
+                databaseName
+            )
+        }
+
+        override fun after() {
+            try {
+                conversationStore.close()
+            } finally {
+                InstrumentationRegistry.getInstrumentation().targetContext.deleteDatabase(databaseName)
+            }
+        }
+    }
+
+    @get:Rule
+    val testRule: RuleChain = RuleChain.outerRule(storeRule).around(composeRule)
+
+    private class MemoryApiKeyStore : DeepSeekApiKeyStore {
+        var key: String? = null
+        override fun load(): String? = key
+        override fun save(apiKey: String) { key = apiKey }
+        override fun clear() { key = null }
+    }
+
+    private class FakeAiProvider : AiProvider {
+        var pendingCompletion: CompletableDeferred<AiCompletion>? = null
+        val firstRequestEntered = CompletableDeferred<AiRequest>()
+        val requestCount = AtomicInteger()
+
+        override suspend fun complete(request: AiRequest): AiCompletion {
+            requestCount.incrementAndGet()
+            firstRequestEntered.complete(request)
+            return pendingCompletion?.await() ?: AiCompletion(content = "Mock AI response", model = "test-mock")
+        }
+    }
+
+    @Before
+    fun setUp() {
+        composeRule.setContent {
+            com.khayom1.missminutes.ui.MissMinutesApp(
+                aiProvider = aiProvider,
+                apiKeyStore = apiKeyStore,
+                ttsProvider = object : TtsProvider {
+                    override fun speak(text: String, onDone: () -> Unit, onError: () -> Unit) = onDone()
+                    override fun stop() = Unit
+                    override fun close() = Unit
+                },
+                speechInputProvider = object : SpeechInputProvider {
+                    override fun start(
+                        locale: java.util.Locale,
+                        onResult: (String) -> Unit,
+                        onError: () -> Unit
+                    ) = error("Speech input must not start in a typed chat test")
+                    override fun stop() = Unit
+                    override fun close() = Unit
+                },
+                conversationStore = conversationStore
+            )
+        }
+        waitForChatScreen()
+    }
+
+    private fun waitForChatScreen() {
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag("chat_input").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    private fun assertChatReady() {
+        waitForChatScreen()
+        composeRule.onNodeWithText("How can I help?").assertIsDisplayed()
+    }
+
+    private fun openSettings() {
+        composeRule.onNodeWithTag("app_menu").performClick()
+        composeRule.onNodeWithTag("main_nav_settings").performClick()
+    }
+
+    @Test
+    fun tajikChatDistinguishesPendingStatusFromCancelAndSend() {
+        assertChatReady()
+        openSettings()
+        composeRule.onNodeWithTag("settings_section_appearance").performScrollTo()
+        composeRule.onNodeWithText("Тоҷикӣ").performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText("Танзимоти барнома").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("new_chat_action").performClick()
+        waitForChatScreen()
+        composeRule.onNodeWithText("Чӣ кӯмак лозим аст?").assertIsDisplayed()
+
+        val pending = CompletableDeferred<AiCompletion>()
+        aiProvider.pendingCompletion = pending
+        composeRule.onNodeWithTag("chat_input").performTextInput("Салом")
+        composeRule.onNodeWithContentDescription("Фиристодан").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_send").performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            aiProvider.firstRequestEntered.isCompleted &&
+                composeRule.onAllNodesWithTag("chat_cancel").fetchSemanticsNodes().isNotEmpty()
+        }
+        val status = composeRule.onNodeWithTag("chat_pending_status")
+        status.assertIsDisplayed().assertTextContains("Интизори ҷавоб…")
+        assertEquals(LiveRegionMode.Polite, status.fetchSemanticsNode().config[SemanticsProperties.LiveRegion])
+        assertEquals(1, composeRule.onAllNodesWithText("Интизори ҷавоб…").fetchSemanticsNodes().size)
+        assertTrue(composeRule.onAllNodesWithText("Waiting for a reply…").fetchSemanticsNodes().isEmpty())
+        composeRule.onNodeWithContentDescription("Бекор кардан").assertIsDisplayed().performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag("chat_pending_status").fetchSemanticsNodes().isEmpty() &&
+                composeRule.onAllNodesWithTag("chat_send").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithContentDescription("Фиристодан").assertIsDisplayed()
+        assertEquals(1, aiProvider.requestCount.get())
+    }
+
+}
