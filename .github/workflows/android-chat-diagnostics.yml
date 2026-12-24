@@ -5,6 +5,7 @@ on:
     paths:
       - app/src/androidTest/java/com/khayom1/missminutes/ChatComposerAccessibilityTest.kt
       - .github/workflows/android-chat-diagnostics.yml
+      - app/src/main/java/com/khayom1/missminutes/ui/MissMinutesApp.kt
 
 permissions:
   contents: read
@@ -50,7 +51,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
           script: ./gradlew --no-daemon connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.khayom1.missminutes.ChatComposerAccessibilityTest
-      - name: Require both named typed-chat tests
+      - name: Require all named typed-chat tests
         if: always()
         run: |
           python3 - <<'PY'
@@ -66,6 +67,8 @@ jobs:
           expected = {
               "tajikChatDistinguishesPendingStatusFromCancelAndSend",
               "failedUserSaveKeepsOriginalDraftAndExplicitRetrySavesOnce",
+              "providerFailureAfterConfirmedSaveDoesNotRestoreDuplicateDraft",
+              "cancellationDuringLocalSaveDoesNotSendOrClearNewerDraft",
           }
           assert len(cases) == len(expected), f"Expected {len(expected)} executed testcases; found {len(cases)}"
           assert {case.get("name") for case in cases} == expected

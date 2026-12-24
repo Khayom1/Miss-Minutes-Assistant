@@ -14,10 +14,12 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.khayom1.missminutes.ai.AiCompletion
 import com.khayom1.missminutes.ai.AiProvider
+import com.khayom1.missminutes.ai.AiProviderException
 import com.khayom1.missminutes.ai.AiRequest
 import com.khayom1.missminutes.ai.DeepSeekApiKeyStore
 import com.khayom1.missminutes.ai.SpeechInputProvider
@@ -35,6 +37,8 @@ import org.junit.rules.ExternalResource
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
@@ -79,12 +83,20 @@ class ChatComposerAccessibilityTest {
     private class FailingOnceCipher(private val delegate: ConversationCipher) : ConversationCipher {
         val failPlaintext = AtomicReference<String?>(null)
         val failures = AtomicInteger()
+        val blockPlaintext = AtomicReference<String?>(null)
+        val blockStarted = CompletableDeferred<Unit>()
+        val blockRelease = CountDownLatch(1)
 
         override fun encrypt(ownerId: String, plaintext: String): String {
             val expected = failPlaintext.get()
             if (expected != null && plaintext == expected && failPlaintext.compareAndSet(expected, null)) {
                 failures.incrementAndGet()
                 throw IllegalStateException("Synthetic transaction write failure")
+            }
+            val blocked = blockPlaintext.get()
+            if (blocked != null && plaintext == blocked && blockPlaintext.compareAndSet(blocked, null)) {
+                blockStarted.complete(Unit)
+                check(blockRelease.await(15, TimeUnit.SECONDS)) { "Synthetic save barrier timed out" }
             }
             return delegate.encrypt(ownerId, plaintext)
         }
@@ -101,12 +113,14 @@ class ChatComposerAccessibilityTest {
 
     private class FakeAiProvider : AiProvider {
         var pendingCompletion: CompletableDeferred<AiCompletion>? = null
+        var nextError: AiProviderException? = null
         val firstRequestEntered = CompletableDeferred<AiRequest>()
         val requestCount = AtomicInteger()
 
         override suspend fun complete(request: AiRequest): AiCompletion {
             requestCount.incrementAndGet()
             firstRequestEntered.complete(request)
+            nextError?.let { throw it }
             return pendingCompletion?.await() ?: AiCompletion(content = "Mock AI response", model = "test-mock")
         }
     }
@@ -234,6 +248,56 @@ class ChatComposerAccessibilityTest {
         assertEquals(1, cipher.failures.get())
         assertEquals(2, aiProvider.requestCount.get())
         assertEquals("", input.fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
+    }
+
+    @Test
+    fun providerFailureAfterConfirmedSaveDoesNotRestoreDuplicateDraft() {
+        assertChatReady()
+        aiProvider.nextError = AiProviderException.Unavailable()
+        val input = composeRule.onNodeWithTag("chat_input")
+        input.performTextInput("Confirmed local message")
+        composeRule.onNodeWithTag("chat_send").performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            aiProvider.requestCount.get() == 1 &&
+                composeRule.onAllNodesWithTag("chat_error").fetchSemanticsNodes().isNotEmpty() &&
+                composeRule.onAllNodesWithTag("chat_pending_status").fetchSemanticsNodes().isEmpty()
+        }
+        val id = conversationStore.listConversations("guest-local").single().id
+        val rows = conversationStore.getMessages("guest-local", id)
+        assertEquals(1, rows.size)
+        assertEquals("Confirmed local message", rows.single().content)
+        assertEquals("", input.fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
+        assertEquals(1, aiProvider.requestCount.get())
+    }
+
+    @Test
+    fun cancellationDuringLocalSaveDoesNotSendOrClearNewerDraft() {
+        assertChatReady()
+        val input = composeRule.onNodeWithTag("chat_input")
+        val first = "Commit while cancelling"
+        val newer = "Newer unsent text"
+        val id = conversationStore.listConversations("guest-local").single().id
+        cipher.blockPlaintext.set(first)
+        input.performTextInput(first)
+        composeRule.onNodeWithTag("chat_send").performClick()
+        try {
+            composeRule.waitUntil(timeoutMillis = 5_000) {
+                cipher.blockStarted.isCompleted &&
+                    composeRule.onAllNodesWithTag("chat_cancel").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithTag("chat_cancel").performClick()
+            input.performTextReplacement(newer)
+            assertEquals(0, aiProvider.requestCount.get())
+        } finally {
+            cipher.blockRelease.countDown()
+        }
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag("chat_pending_status").fetchSemanticsNodes().isEmpty() &&
+                conversationStore.getMessages("guest-local", id).size == 1
+        }
+        assertEquals(first, conversationStore.getMessages("guest-local", id).single().content)
+        assertEquals(newer, input.fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
+        assertEquals(0, aiProvider.requestCount.get())
     }
 
 }

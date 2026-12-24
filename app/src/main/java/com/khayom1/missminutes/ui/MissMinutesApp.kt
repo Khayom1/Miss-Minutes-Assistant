@@ -188,6 +188,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.coroutineContext
 import com.khayom1.missminutes.ai.SpeechInputProvider
@@ -215,6 +216,8 @@ private data class ChatMessage(
     val text: String,
     val isUser: Boolean
 )
+
+private data class ComposerDraftSnapshot(val text: String, val revision: Long)
 
 private data class UiCopy(
     val chat: String,
@@ -647,20 +650,30 @@ fun MissMinutesApp(
     var draft by rememberSaveable { mutableStateOf("") }
     var draftOwnerId by rememberSaveable { mutableStateOf<String?>(null) }
     var draftConversationId by rememberSaveable { mutableStateOf<String?>(null) }
+    var draftRevision by rememberSaveable { mutableStateOf(0L) }
+    var draftRevisionClock by rememberSaveable { mutableStateOf(0L) }
+    fun replaceComposerDraft(value: String) {
+        draftRevisionClock += 1L
+        draftRevision = draftRevisionClock
+        draft = value
+    }
     // Only the active draft is saved across recreation, as before.
-    val otherDrafts = remember { mutableMapOf<String, String>() }
+    val otherDrafts = remember { mutableMapOf<String, ComposerDraftSnapshot>() }
     var isRestoring by remember { mutableStateOf(true) }
     var conversationGeneration by remember { mutableStateOf(0L) }
     LaunchedEffect(conversationGeneration) { toolApprovalGate.rejectPending() }
     var userEmail by remember { mutableStateOf("") }
     var isSending by remember { mutableStateOf(false) }
+    // A submitted local transaction must resolve before permitting another send,
+    // even when the user cancels the provider request or changes conversation.
+    var localSaveInFlight by remember { mutableStateOf(false) }
     var chatError by remember { mutableStateOf<String?>(null) }
     var aiRequestJob by remember { mutableStateOf<Job?>(null) }
     val cancelAiRequest: () -> Unit = {
         aiRequestJob?.cancel()
         aiRequestJob = null
         conversationGeneration += 1L
-        isSending = false
+        isSending = localSaveInFlight
         chatError = null
     }
     var speakingMessageId by remember { mutableStateOf<Long?>(null) }
@@ -886,15 +899,30 @@ fun MissMinutesApp(
     fun selectComposerDraft(ownerId: String, conversationId: String?) {
         if (draftOwnerId != ownerId) {
             otherDrafts.clear()
-            draft = ""
+            replaceComposerDraft("")
         } else if (draftConversationId != conversationId) {
             draftConversationId?.let { previousId ->
-                if (draft.isEmpty()) otherDrafts.remove(previousId) else otherDrafts[previousId] = draft
+                if (draft.isEmpty()) otherDrafts.remove(previousId)
+                else otherDrafts[previousId] = ComposerDraftSnapshot(draft, draftRevision)
             }
-            draft = conversationId?.let(otherDrafts::remove).orEmpty()
+            val restored = conversationId?.let(otherDrafts::remove)
+            if (restored == null) replaceComposerDraft("")
+            else {
+                draft = restored.text
+                draftRevision = restored.revision
+            }
         }
         draftOwnerId = ownerId
         draftConversationId = conversationId
+    }
+
+    fun clearCommittedComposerDraft(ownerId: String, conversationId: String, submitted: ComposerDraftSnapshot?) {
+        if (submitted == null || draftOwnerId != ownerId) return
+        if (draftConversationId == conversationId) {
+            if (draftRevision == submitted.revision && draft == submitted.text) replaceComposerDraft("")
+        } else if (otherDrafts[conversationId] == submitted) {
+            otherDrafts.remove(conversationId)
+        }
     }
 
     suspend fun loadConversation(ownerId: String, preferredConversationId: String? = null) {
@@ -1302,7 +1330,7 @@ fun MissMinutesApp(
             onResult = { transcript ->
                 speechListening = false
                 val separator = if (draft.isBlank()) "" else " "
-                draft = (draft + separator + transcript).take(8_000)
+                replaceComposerDraft((draft + separator + transcript).take(8_000))
             },
             onError = {
                 speechListening = false
@@ -1414,7 +1442,7 @@ fun MissMinutesApp(
 
     val submitMessage: (String?) -> Unit = { voiceCommand ->
         val value = (voiceCommand ?: draft).trim()
-        if (value.isNotEmpty() && value.length <= 8_000 && !isSending) {
+        if (value.isNotEmpty() && value.length <= 8_000 && !isSending && !localSaveInFlight && !isRestoring && currentOwnerId != null) {
             val requestMessages = buildAiContextMessages(
                 history = messages.map { message ->
                     AiMessage(
@@ -1474,34 +1502,61 @@ fun MissMinutesApp(
 
             if (request != null) {
                 isSending = true
-                draft = ""
                 chatError = null
                 val requestGeneration = conversationGeneration
+                val requestOwnerId = currentOwnerId ?: GUEST_OWNER_ID
+                val initialConversationId = activeConversationId
+                // A voice command does not consume an unrelated typed draft.
+                val submittedDraft = if (voiceCommand == null) ComposerDraftSnapshot(draft, draftRevision) else null
 
                 val requestJob = scope.launch(start = CoroutineStart.LAZY) {
-                    var requestConversationId: String? = null
+                    var requestConversationId: String? = initialConversationId
+                    var userMessageCommitted = false
+                    var ownsLocalSave = false
                     try {
-                        val ownerId = currentOwnerId ?: GUEST_OWNER_ID
-                        val conversationId = activeConversationId ?: withContext(Dispatchers.IO) {
+                        if (requestGeneration != conversationGeneration) return@launch
+                        localSaveInFlight = true
+                        ownsLocalSave = true
+                        val ownerId = requestOwnerId
+                        val conversationId = initialConversationId ?: withContext(Dispatchers.IO) {
                             conversationStore.createConversation(ownerId)
                         }
+                        if (requestGeneration != conversationGeneration || currentOwnerId != ownerId) return@launch
                         if (activeConversationId == null) {
-                            selectComposerDraft(ownerId, conversationId)
+                            // Bind the draft to the new conversation without clearing its text.
                             activeConversationId = conversationId
+                            draftOwnerId = ownerId
+                            draftConversationId = conversationId
                         }
                         requestConversationId = conversationId
-                        val userMessageId = withContext(Dispatchers.IO) {
-                            conversationStore.appendMessage(
-                                ownerId,
-                                conversationId,
-                                LocalConversationStore.ROLE_USER,
-                                value
-                            )
+                        coroutineContext.ensureActive()
+                        // Once the transaction begins, observe its outcome before
+                        // allowing cancellation to discard the completion. This
+                        // block never invokes the AI provider.
+                        withContext(NonCancellable) {
+                            val userMessageId = withContext(Dispatchers.IO) {
+                                conversationStore.appendMessage(
+                                    ownerId,
+                                    conversationId,
+                                    LocalConversationStore.ROLE_USER,
+                                    value
+                                )
+                            }
+                            userMessageCommitted = true
+                            clearCommittedComposerDraft(ownerId, conversationId, submittedDraft)
+                            if (currentOwnerId == ownerId && activeConversationId == conversationId &&
+                                messages.none { it.id == userMessageId }
+                            ) {
+                                messages = messages + ChatMessage(userMessageId, value, true)
+                            }
                         }
-                        if (requestGeneration != conversationGeneration) return@launch
-                        if (activeConversationId == conversationId) {
-                            messages = messages + ChatMessage(userMessageId, value, true)
+                        localSaveInFlight = false
+                        ownsLocalSave = false
+                        if (requestGeneration != conversationGeneration) {
+                            isSending = false
+                            return@launch
                         }
+                        coroutineContext.ensureActive()
                         conversationSummaries = withContext(Dispatchers.IO) {
                             conversationStore.listConversations(ownerId)
                         }
@@ -1749,10 +1804,17 @@ fun MissMinutesApp(
                         if (requestGeneration == conversationGeneration &&
                             activeConversationId == requestConversationId
                         ) {
-                            chatError = copy.sendFailed
+                            chatError = if (userMessageCommitted) copy.sendFailed else when (language) {
+                                AppLanguage.English -> "Could not confirm the local message save. Check history before retrying. No AI request was sent."
+                                AppLanguage.Russian -> "Не удалось подтвердить локальное сохранение сообщения. Перед повтором проверьте историю. Запрос к ИИ не отправлен."
+                                AppLanguage.Tajik -> "Сабти маҳаллии паём тасдиқ нашуд. Пеш аз кӯшиши нав таърихро санҷед. Ба AI дархост фиристода нашуд."
+                            }
                         }
                     } finally {
-                        if (requestGeneration == conversationGeneration) {
+                        if (ownsLocalSave) {
+                            localSaveInFlight = false
+                            isSending = false
+                        } else if (requestGeneration == conversationGeneration) {
                             isSending = false
                         }
                         if (aiRequestJob === coroutineContext[Job]) {
@@ -1802,7 +1864,7 @@ fun MissMinutesApp(
             scope.launch {
                 withContext(Dispatchers.IO) { conversationStore.deleteConversation(owner, id) }
                 otherDrafts.remove(id)
-                if (draftOwnerId == owner && draftConversationId == id) draft = ""
+                if (draftOwnerId == owner && draftConversationId == id) replaceComposerDraft("")
                 pendingDeleteConversationId = null
                 if (activeConversationId == id) loadConversation(owner)
                 else conversationSummaries = withContext(Dispatchers.IO) {
@@ -1837,7 +1899,7 @@ fun MissMinutesApp(
                 withContext(Dispatchers.IO) { conversationStore.deleteAll(owner) }
                 confirmDeleteAll = false
                 otherDrafts.clear()
-                draft = ""
+                replaceComposerDraft("")
                 draftConversationId = null
                 activeConversationId = null
                 messages = emptyList()
@@ -2176,7 +2238,7 @@ fun MissMinutesApp(
                                 draft = draft,
                                 isSending = isSending,
                                 error = chatError,
-                                onDraftChange = { draft = it },
+                                onDraftChange = { replaceComposerDraft(it) },
                                 onSend = { submitMessage(null) },
                                 onCancel = cancelAiRequest,
                                 speakingMessageId = speakingMessageId,
