@@ -5,7 +5,7 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertTextContains
 import android.Manifest
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -31,7 +31,7 @@ import com.khayom1.missminutes.ai.SpeechInputProvider
 import com.khayom1.missminutes.voice.WakeWordServiceState
 import com.khayom1.missminutes.memory.AndroidKeystoreConversationCipher
 import com.khayom1.missminutes.memory.LocalConversationStore
-import org.junit.After
+import org.junit.rules.ExternalResource
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -44,11 +44,24 @@ import java.util.UUID
 
 @RunWith(AndroidJUnit4::class)
 class MainActivityTest {
+    // Dispose the Compose host before closing resources observed by its composition.
+    // RuleChain teardown runs in reverse order: composeRule -> permission -> cleanupRule.
+    private val cleanupRule = object : ExternalResource() {
+        override fun after() {
+            if (::conversationStore.isInitialized) conversationStore.close()
+            if (::conversationDatabaseName.isInitialized) {
+                InstrumentationRegistry.getInstrumentation().targetContext
+                    .deleteDatabase(conversationDatabaseName)
+            }
+        }
+    }
     private val microphonePermissionRule = GrantPermissionRule.grant(Manifest.permission.RECORD_AUDIO)
     private val composeRule = createComposeRule()
 
     @get:Rule
-    val testRule = RuleChain.outerRule(microphonePermissionRule).around(composeRule)
+    val testRule = RuleChain.outerRule(cleanupRule)
+        .around(microphonePermissionRule)
+        .around(composeRule)
 
     private lateinit var aiProvider: FakeAiProvider
     private lateinit var apiKeyStore: MemoryApiKeyStore
@@ -115,12 +128,6 @@ class MainActivityTest {
             )
         }
         waitForChatScreen()
-    }
-
-    @After
-    fun tearDown() {
-        conversationStore.close()
-        InstrumentationRegistry.getInstrumentation().targetContext.deleteDatabase(conversationDatabaseName)
     }
 
     private fun waitForChatScreen() {
