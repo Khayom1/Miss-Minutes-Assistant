@@ -1,4 +1,4 @@
-name: Typed chat accessibility diagnostic
+name: Typed chat accessibility and durability diagnostic
 
 on:
   pull_request:
@@ -39,7 +39,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: Install matching API 34 emulator packages
         run: sdkmanager --install "platforms;android-34" "system-images;android-34;google_apis;x86_64" "emulator" "platform-tools"
-      - name: Run only the isolated Tajik typed-chat fixture
+      - name: Run only the isolated typed-chat fixtures
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
           disable-linux-hw-accel: false
@@ -50,7 +50,8 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
           script: ./gradlew --no-daemon connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.khayom1.missminutes.ChatComposerAccessibilityTest
-      - name: Require one completed target test
+      - name: Require both named typed-chat tests
+        if: always()
         run: |
           python3 - <<'PY'
           import pathlib
@@ -62,12 +63,20 @@ jobs:
               for report in root.rglob("TEST-*.xml")
               for case in ET.parse(report).getroot().iter("testcase")
           ]
-          assert len(cases) == 1, f"Expected one executed testcase; found {len(cases)}"
-          case = cases[0]
-          assert case.get("classname") == "com.khayom1.missminutes.ChatComposerAccessibilityTest"
-          assert case.get("name") == "tajikChatDistinguishesPendingStatusFromCancelAndSend"
-          assert not any(case.find(tag) is not None for tag in ("failure", "error", "skipped"))
-          print("Verified one completed isolated Tajik typed-chat test")
+          expected = {
+              "tajikChatDistinguishesPendingStatusFromCancelAndSend",
+              "failedUserSaveKeepsOriginalDraftAndExplicitRetrySavesOnce",
+          }
+          assert len(cases) == len(expected), f"Expected {len(expected)} executed testcases; found {len(cases)}"
+          assert {case.get("name") for case in cases} == expected
+          assert all(case.get("classname") == "com.khayom1.missminutes.ChatComposerAccessibilityTest" for case in cases)
+          failed = []
+          for case in cases:
+              result = next((tag for tag in ("failure", "error", "skipped") if case.find(tag) is not None), "passed")
+              print(case.get("name"), result)
+              if result != "passed":
+                  failed.append(case.get("name"))
+          assert not failed, f"Typed-chat acceptance failed: {failed}"
           PY
       - name: Preserve isolated instrumentation result
         if: always()

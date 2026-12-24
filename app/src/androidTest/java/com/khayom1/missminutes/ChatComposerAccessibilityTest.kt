@@ -23,6 +23,7 @@ import com.khayom1.missminutes.ai.DeepSeekApiKeyStore
 import com.khayom1.missminutes.ai.SpeechInputProvider
 import com.khayom1.missminutes.ai.TtsProvider
 import com.khayom1.missminutes.memory.AndroidKeystoreConversationCipher
+import com.khayom1.missminutes.memory.ConversationCipher
 import com.khayom1.missminutes.memory.LocalConversationStore
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
@@ -35,6 +36,7 @@ import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 @RunWith(AndroidJUnit4::class)
 class ChatComposerAccessibilityTest {
@@ -43,6 +45,7 @@ class ChatComposerAccessibilityTest {
     private lateinit var databaseName: String
     private val aiProvider = FakeAiProvider()
     private val apiKeyStore = MemoryApiKeyStore()
+    private val cipher = FailingOnceCipher(AndroidKeystoreConversationCipher("miss_minutes_test_chat_a11y_aes_v1"))
 
     // Outer rule owns the disposable DB until the Compose host and composition
     // have been torn down. This test does not grant or request microphone access.
@@ -56,7 +59,7 @@ class ChatComposerAccessibilityTest {
             databaseName = "ui-chat-a11y-test-${UUID.randomUUID()}.db"
             conversationStore = LocalConversationStore(
                 context,
-                AndroidKeystoreConversationCipher("miss_minutes_test_chat_a11y_aes_v1"),
+                cipher,
                 databaseName
             )
         }
@@ -72,6 +75,22 @@ class ChatComposerAccessibilityTest {
 
     @get:Rule
     val testRule: RuleChain = RuleChain.outerRule(storeRule).around(composeRule)
+
+    private class FailingOnceCipher(private val delegate: ConversationCipher) : ConversationCipher {
+        val failPlaintext = AtomicReference<String?>(null)
+        val failures = AtomicInteger()
+
+        override fun encrypt(ownerId: String, plaintext: String): String {
+            val expected = failPlaintext.get()
+            if (expected != null && plaintext == expected && failPlaintext.compareAndSet(expected, null)) {
+                failures.incrementAndGet()
+                throw IllegalStateException("Synthetic transaction write failure")
+            }
+            return delegate.encrypt(ownerId, plaintext)
+        }
+
+        override fun decrypt(ownerId: String, ciphertext: String): String = delegate.decrypt(ownerId, ciphertext)
+    }
 
     private class MemoryApiKeyStore : DeepSeekApiKeyStore {
         var key: String? = null
@@ -168,6 +187,53 @@ class ChatComposerAccessibilityTest {
         }
         composeRule.onNodeWithContentDescription("Фиристодан").assertIsDisplayed()
         assertEquals(1, aiProvider.requestCount.get())
+    }
+
+    @Test
+    fun failedUserSaveKeepsOriginalDraftAndExplicitRetrySavesOnce() {
+        assertChatReady()
+        val owner = "guest-local"
+        // Create and stay inside one real, disposable local conversation.
+        composeRule.onNodeWithTag("chat_input").performTextInput("Seed conversation")
+        composeRule.onNodeWithTag("chat_send").performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText("Mock AI response").fetchSemanticsNodes().isNotEmpty() &&
+                composeRule.onAllNodesWithTag("chat_pending_status").fetchSemanticsNodes().isEmpty()
+        }
+        val conversationId = conversationStore.listConversations(owner).single().id
+        val before = conversationStore.getMessages(owner, conversationId)
+        assertEquals(2, before.size)
+        assertEquals(1, aiProvider.requestCount.get())
+
+        val draft = "  Retry exact draft  "
+        val normalized = draft.trim()
+        val input = composeRule.onNodeWithTag("chat_input")
+        input.performTextInput(draft)
+        assertEquals(draft, input.fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
+        cipher.failPlaintext.set(normalized)
+        composeRule.onNodeWithTag("chat_send").performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            cipher.failures.get() == 1 &&
+                composeRule.onAllNodesWithTag("chat_error").fetchSemanticsNodes().isNotEmpty() &&
+                composeRule.onAllNodesWithTag("chat_pending_status").fetchSemanticsNodes().isEmpty()
+        }
+
+        // The encrypted SQLite insert really rolled back; no provider or auto retry.
+        assertEquals(before, conversationStore.getMessages(owner, conversationId))
+        assertEquals(1, aiProvider.requestCount.get())
+        assertEquals("Original unsent draft must survive failed local save", draft,
+            input.fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
+        composeRule.onNodeWithTag("chat_send").performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            aiProvider.requestCount.get() == 2 &&
+                composeRule.onAllNodesWithTag("chat_pending_status").fetchSemanticsNodes().isEmpty() &&
+                conversationStore.getMessages(owner, conversationId).size == 4
+        }
+        val after = conversationStore.getMessages(owner, conversationId)
+        assertEquals(1, after.count { it.role == LocalConversationStore.ROLE_USER && it.content == normalized })
+        assertEquals(1, cipher.failures.get())
+        assertEquals(2, aiProvider.requestCount.get())
+        assertEquals("", input.fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
     }
 
 }

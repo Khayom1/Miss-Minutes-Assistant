@@ -35,13 +35,13 @@ import com.khayom1.missminutes.ai.SpeechInputProvider
 import com.khayom1.missminutes.voice.WakeWordServiceState
 import com.khayom1.missminutes.memory.AndroidKeystoreConversationCipher
 import com.khayom1.missminutes.memory.LocalConversationStore
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.rules.RuleChain
+import org.junit.rules.ExternalResource
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.UUID
@@ -51,9 +51,6 @@ import java.util.concurrent.atomic.AtomicInteger
 class MainActivityTest {
     private val microphonePermissionRule = GrantPermissionRule.grant(Manifest.permission.RECORD_AUDIO)
     private val composeRule = createAndroidComposeRule<ComponentActivity>()
-
-    @get:Rule
-    val testRule = RuleChain.outerRule(microphonePermissionRule).around(composeRule)
 
     private lateinit var aiProvider: FakeAiProvider
     private lateinit var apiKeyStore: MemoryApiKeyStore
@@ -87,21 +84,38 @@ class MainActivityTest {
         }
     }
 
+    // The database must outlive all composition effects, including activity teardown.
+    private val storeRule = object : ExternalResource() {
+        override fun before() {
+            aiProvider = FakeAiProvider()
+            apiKeyStore = MemoryApiKeyStore()
+            val context = InstrumentationRegistry.getInstrumentation().targetContext
+            context.getSharedPreferences("app_preferences", 0).edit().clear().commit()
+            context.getSharedPreferences("plugin_manifest_store", 0).edit().clear().commit()
+            context.getSharedPreferences("plugin_user_consent", 0).edit().clear().commit()
+            context.getSharedPreferences("device_tool_permissions", 0).edit().clear().commit()
+            conversationDatabaseName = "ui-memory-test-${UUID.randomUUID()}.db"
+            conversationStore = LocalConversationStore(
+                context,
+                AndroidKeystoreConversationCipher("miss_minutes_test_conversation_aes_v1"),
+                conversationDatabaseName
+            )
+        }
+
+        override fun after() {
+            try {
+                conversationStore.close()
+            } finally {
+                InstrumentationRegistry.getInstrumentation().targetContext.deleteDatabase(conversationDatabaseName)
+            }
+        }
+    }
+
+    @get:Rule
+    val testRule: RuleChain = RuleChain.outerRule(microphonePermissionRule).around(storeRule).around(composeRule)
+
     @Before
     fun setUp() {
-        aiProvider = FakeAiProvider()
-        apiKeyStore = MemoryApiKeyStore()
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        context.getSharedPreferences("app_preferences", 0).edit().clear().commit()
-        context.getSharedPreferences("plugin_manifest_store", 0).edit().clear().commit()
-        context.getSharedPreferences("plugin_user_consent", 0).edit().clear().commit()
-        context.getSharedPreferences("device_tool_permissions", 0).edit().clear().commit()
-        conversationDatabaseName = "ui-memory-test-${UUID.randomUUID()}.db"
-        conversationStore = LocalConversationStore(
-            context,
-            AndroidKeystoreConversationCipher("miss_minutes_test_conversation_aes_v1"),
-            conversationDatabaseName
-        )
         composeRule.setContent {
             com.khayom1.missminutes.ui.MissMinutesApp(
                 aiProvider = aiProvider,
@@ -124,12 +138,6 @@ class MainActivityTest {
             )
         }
         waitForChatScreen()
-    }
-
-    @After
-    fun tearDown() {
-        conversationStore.close()
-        InstrumentationRegistry.getInstrumentation().targetContext.deleteDatabase(conversationDatabaseName)
     }
 
     private fun waitForChatScreen() {
