@@ -151,6 +151,88 @@ class AiToolExecutionLoopTest {
         assertEquals(AiRole.TOOL, followUp.last().role)
     }
 
+    private fun limitedBudgetRequest(remaining: Int, tools: List<AiToolDefinition>): AiRequest =
+        AiRequest(
+            messages = listOf(
+                AiMessage(AiRole.SYSTEM, "a".repeat(8_000)),
+                AiMessage(AiRole.SYSTEM, "b".repeat(8_000)),
+                AiMessage(AiRole.USER, "c".repeat(4_000 - remaining))
+            ),
+            tools = tools
+        )
+
+    @Test
+    fun insufficientRoundResultBudgetRejectsBeforeAnyToolExecution() = runBlocking {
+        val other = tool.copy(name = "plugin_other")
+        for ((remaining, activeTools) in listOf(0 to listOf(tool), 159 to listOf(tool, other))) {
+            val calls = activeTools.mapIndexed { index, definition ->
+                AiToolCall("call_$index", definition.name, "{}")
+            }
+            val provider = ScriptedProvider(AiCompletion("", "test-mock", calls))
+            var executions = 0
+            val error = runCatching {
+                AiToolExecutionLoop(provider, AiToolExecutor {
+                    executions++
+                    AiToolExecutionResult("x".repeat(1_000))
+                }).complete(limitedBudgetRequest(remaining, activeTools))
+            }.exceptionOrNull()
+            assertTrue(error is AiProviderException.InvalidResponse)
+            assertEquals("No tool may execute when its round cannot fit", 0, executions)
+            assertEquals(1, provider.requests.size)
+        }
+    }
+
+    @Test
+    fun resultBudgetIsReservedForEveryCallInAnAcceptedRound() = runBlocking {
+        val other = tool.copy(name = "plugin_other")
+        val calls = listOf(
+            AiToolCall("call_1", tool.name, "{}"),
+            AiToolCall("call_2", other.name, "{}")
+        )
+        val provider = ScriptedProvider(AiCompletion("", "test-mock", calls), AiCompletion("Done", "test-mock"))
+        var executions = 0
+        val response = AiToolExecutionLoop(provider, AiToolExecutor { call ->
+            executions++
+            AiToolExecutionResult(if (call.id == "call_1") "x".repeat(1_000) else "Second outcome")
+        }).complete(limitedBudgetRequest(160, listOf(tool, other)))
+        assertEquals("Done", response.content)
+        assertEquals(2, executions)
+        assertEquals(2, provider.requests.size)
+        val followUp = provider.requests.last().messages
+        val results = followUp.filter { it.role == AiRole.TOOL }
+        assertEquals(listOf("call_1", "call_2"), results.map { it.toolCallId })
+        assertEquals("x".repeat(80), results[0].content)
+        assertEquals("Second outcome", results[1].content)
+        assertTrue(followUp.sumOf { it.content.length } <= 20_000)
+    }
+
+    @Test
+    fun boundedToolResultDoesNotSplitSurrogatePair() = runBlocking {
+        val provider = ScriptedProvider(
+            AiCompletion("", "test-mock", listOf(AiToolCall("call_1", tool.name, "{}"))),
+            AiCompletion("Done", "test-mock")
+        )
+        AiToolExecutionLoop(provider, AiToolExecutor {
+            AiToolExecutionResult("x".repeat(79) + "\uD83C\uDF0D")
+        }).complete(limitedBudgetRequest(80, listOf(tool)))
+        assertEquals("x".repeat(79), provider.requests.last().messages.last().content)
+    }
+
+    @Test
+    fun oversizedFinalCompletionIsRejectedWithoutRetry() = runBlocking {
+        val provider = ScriptedProvider(AiCompletion("x".repeat(8_001), "test-mock"))
+        var executions = 0
+        val error = runCatching {
+            AiToolExecutionLoop(provider, AiToolExecutor {
+                executions++
+                AiToolExecutionResult("unexpected")
+            }).complete(AiRequest(messages = listOf(AiMessage(AiRole.USER, "Check reply"))))
+        }.exceptionOrNull()
+        assertTrue(error is AiProviderException.InvalidResponse)
+        assertEquals(0, executions)
+        assertEquals(1, provider.requests.size)
+    }
+
     @Test
     fun toolLoopRejectsMessageCountOverflowBeforeExecuting() = runBlocking {
         val provider = ScriptedProvider(

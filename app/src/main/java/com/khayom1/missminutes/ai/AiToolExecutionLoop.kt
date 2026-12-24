@@ -59,6 +59,11 @@ class AiToolExecutionLoop(
                 throw AiProviderException.InvalidResponse()
             }
             var remainingCharacters = MAX_MESSAGE_CHARACTERS - baseCharacters
+            // Reject before invoking even the first tool if its complete round
+            // cannot reserve space for a meaningful result for every call.
+            if (remainingCharacters < calls.size * MIN_TOOL_RESULT_CHARACTERS) {
+                throw AiProviderException.InvalidResponse()
+            }
 
             seenCallIds += calls.map { it.id }
             seenActionFingerprints += actionFingerprints
@@ -67,7 +72,7 @@ class AiToolExecutionLoop(
                 content = completion.content,
                 toolCalls = calls
             )
-            for (call in calls) {
+            for ((index, call) in calls.withIndex()) {
                 val result = try {
                     executor.execute(call).content.trim()
                 } catch (error: CancellationException) {
@@ -75,10 +80,12 @@ class AiToolExecutionLoop(
                 } catch (_: Exception) {
                     "TOOL_EXECUTION_FAILED: The action could not be completed safely."
                 }
-                val candidate = result.take(MAX_TOOL_RESULT_CHARACTERS).ifBlank {
+                val candidate = result.ifBlank {
                     "TOOL_EXECUTION_FAILED: The action returned no result."
                 }
-                val safeResult = candidate.take(remainingCharacters)
+                val reservedForLater = (calls.lastIndex - index) * MIN_TOOL_RESULT_CHARACTERS
+                val available = minOf(MAX_TOOL_RESULT_CHARACTERS, remainingCharacters - reservedForLater)
+                val safeResult = boundedPrefix(candidate, available)
                 if (safeResult.isBlank()) throw AiProviderException.InvalidResponse()
                 remainingCharacters -= safeResult.length
                 messages += AiMessage(
@@ -94,8 +101,20 @@ class AiToolExecutionLoop(
             rounds++
         }
         // Empty content is allowed in intermediate tool-call responses only.
-        if (completion.content.isBlank()) throw AiProviderException.InvalidResponse()
+        if (completion.content.isBlank() || completion.content.length > MAX_MESSAGE_CONTENT_CHARACTERS) {
+            throw AiProviderException.InvalidResponse()
+        }
         return completion
+    }
+
+    private fun boundedPrefix(value: String, limit: Int): String {
+        if (value.length <= limit) return value
+        val end = if (limit > 0 && value[limit - 1].isHighSurrogate() && value[limit].isLowSurrogate()) {
+            limit - 1
+        } else {
+            limit
+        }
+        return value.take(end)
     }
 
     private fun actionFingerprint(call: AiToolCall): String {
@@ -123,6 +142,8 @@ class AiToolExecutionLoop(
         const val MAX_MESSAGES = 32
         const val MAX_MESSAGE_CHARACTERS = 20_000
         const val MAX_MESSAGE_CONTENT_CHARACTERS = 8_000
+        // Enough for both built-in failure descriptions, before executing any call.
+        const val MIN_TOOL_RESULT_CHARACTERS = 80
         const val MAX_TOOL_RESULT_CHARACTERS = 1_000
     }
 }
