@@ -1,0 +1,5 @@
+# AI tool-round admission (development candidate)
+
+The shared tool loop validates the original request and all tool arguments in a reply before any tool in that round can execute. Malformed scalar text, invalid JSON, duplicate decoded object members, oversized or over-depth arguments and non-object arguments are rejected. No guess, replay, automatic retry or extra tool permissions are introduced. If an already-executed action returns invalid or oversized text, processing stops without a later action or provider retry. An invalid result is not proof that the preceding action did not occur.
+
+The draft changes the shared tool loop only; it does not replace the existing API transport, DeepSeek response envelope or another provider's implementation. The independently reviewed strict object and Unicode Java fixtures passed 462 and 224 groups on the JVM. Fake-provider/executor Kotlin and Java JUnit tests are prepared; Android compilation and exact hosted acceptance remain pending. No microphone, calendar, model, network provider or actual user action was invoked. This is not a physical-device result or a released build.
