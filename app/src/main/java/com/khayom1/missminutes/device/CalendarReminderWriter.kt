@@ -58,9 +58,11 @@ internal class CalendarReminderWriter(
     private val gateway: CalendarReminderGateway,
     private val timeZoneId: () -> String = { TimeZone.getDefault().id }
 ) {
-    fun create(command: DeviceToolCommand.CreateReminder): String {
+    fun create(command: DeviceToolCommand.CreateReminder): String = createOutcome(command).message
+
+    fun createOutcome(command: DeviceToolCommand.CreateReminder): DeviceToolHostOutcome {
         val calendar = CalendarWritePolicy.selectWritableCalendar(gateway.writableCalendars())
-            ?: return "No visible writable calendar supports an alert reminder."
+            ?: return DeviceToolHostOutcome(false, "No visible writable calendar supports an alert reminder.")
         val method = requireNotNull(CalendarWritePolicy.preferredReminderMethod(calendar))
         val eventId = gateway.insertEvent(
             calendarId = calendar.id,
@@ -69,7 +71,7 @@ internal class CalendarReminderWriter(
             startEpochMillis = command.startEpochMillis,
             endEpochMillis = command.startEpochMillis + EVENT_DURATION_MILLIS,
             timeZoneId = timeZoneId()
-        ) ?: return "The selected calendar could not create the event."
+        ) ?: return DeviceToolHostOutcome(false, "The selected calendar could not create the event.")
 
         val reminderSaved = runCatching {
             gateway.insertReminder(eventId, REMINDER_MINUTES_BEFORE, method)
@@ -77,13 +79,13 @@ internal class CalendarReminderWriter(
         if (!reminderSaved) {
             val removed = runCatching { gateway.deleteEvent(eventId) }.getOrDefault(false)
             return if (removed) {
-                "Calendar reminder could not be scheduled. The incomplete event was removed."
+                DeviceToolHostOutcome(false, "Calendar reminder could not be scheduled. The incomplete event was removed.")
             } else {
-                "Calendar reminder could not be scheduled. Event " + eventId +
-                    " could not be removed automatically."
+                DeviceToolHostOutcome(false, "Calendar reminder could not be scheduled. Event " + eventId +
+                    " could not be removed automatically.")
             }
         }
-        return "Reminder created: " + command.title
+        return DeviceToolHostOutcome(true, "Reminder created: " + command.title)
     }
 
     private companion object {

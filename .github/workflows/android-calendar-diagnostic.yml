@@ -1,0 +1,110 @@
+name: Android calendar outcome diagnostics
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/android-calendar-diagnostic.yml"
+      - "tools/calendar-instrumentation-*.py"
+      - "tools/calendar-instrumentation-*.sh"
+      - "app/src/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: calendar-diagnostic-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  calendar:
+    name: Calendar diagnostic (API 34, ${{ matrix.scope }})
+    if: ${{ github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'jarvis/m3-calendar-outcome' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        scope: [focused, compose-overlay]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify exact diagnostic input and optional test-only overlay
+        env:
+          DIAGNOSTIC_SCOPE: ${{ matrix.scope }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=2f266f888f15841e9c4b7c6aa05708a0d4e71f6e
+          calendar=09b9ec34f8ee2ff69b6492b4eca2775682d1537d
+          overlay=a06d4fda15c76382e11a41c0daf22736cd697923
+          file=app/src/androidTest/java/com/khayom1/missminutes/MainActivityTest.kt
+          test "$(git rev-parse HEAD^1)" = "$base"
+          previous=c7186c91f3d0f7ecf28caa139c2aa87ea16af06b
+          test "$(git rev-parse HEAD^2^1)" = "$previous"
+          git merge-base --is-ancestor "$calendar" HEAD^2
+          # Only the reviewed documentation and diagnostic guard may differ from the passing revision.
+          diff -u <(printf '%s\n' '.github/workflows/android-calendar-diagnostic.yml' 'README.md' 'docs/CALENDAR_OUTCOME.md') <(git diff --name-only "$previous" HEAD | LC_ALL=C sort)
+          diff -u <(printf '%s\n' '.github/workflows/android-calendar-diagnostic.yml' 'README.md' 'docs/CALENDAR_OUTCOME.md' 'tools/calendar-instrumentation-run.sh' 'tools/calendar-instrumentation-verify.py') <(git diff --name-only "$calendar" HEAD | LC_ALL=C sort)
+          test "$(git hash-object "$file")" = 3c39021c149322dead4cae973c8b23fb28d2c71f
+          test "$(git hash-object app/src/androidTest/java/com/khayom1/missminutes/device/CalendarOutcomeAndroidTest.kt)" = 84a38f66dd9f0f221ac240c7ce62dc1541c6db80
+          git log -1 --format='%H %P %T'
+          if [[ "$DIAGNOSTIC_SCOPE" == compose-overlay ]]; then
+            git cat-file -e "$overlay^{commit}" || git fetch --no-tags origin "$overlay"
+            test "$(git rev-parse "$overlay:$file")" = 870355a40c05adad1d93efcc3feae49f5f474e4c
+            git show "$overlay:$file" > "$file"
+            test "$(git hash-object "$file")" = 870355a40c05adad1d93efcc3feae49f5f474e4c
+            test "$(git diff --name-only HEAD)" = "$file"
+            echo "Disposable MainActivityTest-only overlay: $overlay; production tree unchanged."
+          else
+            test "$DIAGNOSTIC_SCOPE" = focused
+            git diff --exit-code HEAD
+          fi
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+        with:
+          packages: "platform-tools"
+      - run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - uses: gradle/actions/wrapper-validation@ed408507eac070d1f99cc633dbcf757c94c7933a
+      - name: Verify committed dependency locks
+        run: |
+          ./gradlew --no-daemon -p app dependencies --write-locks > /tmp/calendar-resolved-dependencies.txt
+          git diff --exit-code -- app/gradle.lockfile
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install matching API 34 emulator packages
+        run: sdkmanager --install "platforms;android-34" "system-images;android-34;google_apis;x86_64" "emulator" "platform-tools"
+      - name: Run focused or composed synthetic instrumentation
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        env:
+          DIAGNOSTIC_SCOPE: ${{ matrix.scope }}
+        with:
+          disable-linux-hw-accel: false
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: bash tools/calendar-instrumentation-run.sh
+      - name: Require complete exact instrumentation evidence
+        if: always()
+        env:
+          DIAGNOSTIC_SCOPE: ${{ matrix.scope }}
+        run: python3 tools/calendar-instrumentation-verify.py "$DIAGNOSTIC_SCOPE" app/build/outputs/androidTest-results
+      - name: Preserve synthetic instrumentation reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: calendar-api34-${{ matrix.scope }}
+          path: app/build/outputs/androidTest-results/**/TEST-*.xml
+          if-no-files-found: ignore
+          retention-days: 7
