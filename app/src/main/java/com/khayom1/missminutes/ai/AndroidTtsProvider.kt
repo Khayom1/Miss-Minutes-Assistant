@@ -1,6 +1,8 @@
 package com.khayom1.missminutes.ai
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
@@ -35,103 +37,209 @@ class AndroidTtsProvider(
     private val locale: Locale = Locale.getDefault()
 ) : TtsProvider {
     private val appContext = context.applicationContext
-    @Volatile private var engine: TextToSpeech? = null
-    @Volatile private var ready = false
-    @Volatile private var activeUtteranceId: String? = null
-    @Volatile private var completion: (() -> Unit)? = null
-    @Volatile private var failure: (() -> Unit)? = null
+    private val main = Handler(Looper.getMainLooper())
+    private var engine: TextToSpeech? = null
+    private var ready = false
+    private var closed = false
+    private var configured = false
+    private var selectedVoice: Voice? = null
+
+    private class Playback(
+        val chunks: List<String>,
+        val onDone: () -> Unit,
+        val onError: () -> Unit
+    ) {
+        var next = 0
+        var currentId: String? = null
+    }
+    private var playback: Playback? = null
+    private val startupGate = TtsChunkStartupGate()
+    private var startupTimeout: Runnable? = null
+    private val startupWaitMillis = 10_000L
+
+    private fun onMain(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) block()
+        else main.post { block() }
+    }
 
     init {
-        TextToSpeech(appContext) { status ->
-            val tts = engine
-            if (status != TextToSpeech.SUCCESS || tts == null) {
-                ready = false
-                return@TextToSpeech
-            }
-            val installedVoices = tts.voices.orEmpty()
-            val candidates = installedVoices.map { voice ->
-                TtsVoiceCandidate(
-                    name = voice.name,
-                    languageTag = voice.locale.toLanguageTag(),
-                    quality = voice.quality,
-                    requiresNetwork = voice.isNetworkConnectionRequired
-                )
-            }
-            val selectedCandidate = selectBestOfflineTtsVoice(candidates, locale)
-                ?: if (locale != Locale.getDefault()) {
-                    selectBestOfflineTtsVoice(candidates, Locale.getDefault())
-                } else {
-                    null
-                }
-            val selectedVoice = selectedCandidate?.let { candidate ->
-                installedVoices.firstOrNull { it.name == candidate.name }
-            }
-            if (selectedVoice != null &&
-                tts.setLanguage(selectedVoice.locale) >= TextToSpeech.LANG_AVAILABLE
-            ) {
-                tts.voice = selectedVoice
-                tts.setSpeechRate(0.96f)
-                tts.setPitch(0.98f)
-                ready = true
-            } else {
-                // Never silently fall back to a network-required system voice.
-                ready = false
-            }
-        }.also { created ->
-            engine = created
-            created.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                override fun onStart(utteranceId: String) = Unit
-                override fun onDone(utteranceId: String) {
-                    if (activeUtteranceId == utteranceId) {
-                        activeUtteranceId = null
-                        completion?.invoke()
-                        completion = null
-                        failure = null
+        onMain {
+            if (!closed) {
+                try {
+                    val created = TextToSpeech(appContext) { status ->
+                        // Always post: even a synchronous constructor callback must
+                        // run after the engine and listener are installed.
+                        main.post { configure(status) }
                     }
+                    engine = created
+                    val listenerStatus = created.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                        override fun onStart(utteranceId: String) { main.post { acknowledgeStart(utteranceId) } }
+                        override fun onDone(utteranceId: String) { main.post { finishChunk(utteranceId, true) } }
+                        @Deprecated("Deprecated in Java")
+                        override fun onError(utteranceId: String) { main.post { finishChunk(utteranceId, false) } }
+                        override fun onError(utteranceId: String, errorCode: Int) { main.post { finishChunk(utteranceId, false) } }
+                        override fun onStop(utteranceId: String, interrupted: Boolean) {
+                            main.post { finishChunk(utteranceId, false) }
+                        }
+                    })
+                    if (listenerStatus != TextToSpeech.SUCCESS) {
+                        configured = true
+                        ready = false
+                    }
+                } catch (_: Exception) {
+                    configured = true
+                    ready = false
                 }
-                @Deprecated("Deprecated in Java")
-                override fun onError(utteranceId: String) = finishWithError(utteranceId)
-                override fun onError(utteranceId: String, errorCode: Int) = finishWithError(utteranceId)
-            })
+            }
         }
     }
 
-    override fun speak(text: String, onDone: () -> Unit, onError: () -> Unit) {
-        val normalized = text.trim().take(8_000)
-        val tts = engine
-        if (normalized.isEmpty() || !ready || tts == null) {
+    private fun configure(status: Int) {
+        if (closed || configured) return
+        configured = true
+        val tts = engine ?: return
+        if (status != TextToSpeech.SUCCESS) return
+        try {
+            val installed = tts.voices.orEmpty()
+            val candidates = installed.map { voice ->
+                TtsVoiceCandidate(voice.name, voice.locale.toLanguageTag(), voice.quality, voice.isNetworkConnectionRequired)
+            }
+            val candidate = selectBestOfflineTtsVoice(candidates, locale)
+                ?: if (locale != Locale.getDefault()) selectBestOfflineTtsVoice(candidates, Locale.getDefault()) else null
+            val voice = candidate?.let { chosen ->
+                installed.firstOrNull { v -> v.name == chosen.name && v.locale.toLanguageTag() == chosen.languageTag && !v.isNetworkConnectionRequired }
+            }
+                ?: return
+            if (tts.setLanguage(voice.locale) < TextToSpeech.LANG_AVAILABLE ||
+                tts.setVoice(voice) != TextToSpeech.SUCCESS) return
+            selectedVoice = voice
+            if (!isSelectedOfflineVoice(tts)) return
+            tts.setSpeechRate(0.96f)
+            tts.setPitch(0.98f)
+            ready = true
+        } catch (_: Exception) {
+            ready = false
+        }
+    }
+
+    private fun isSelectedOfflineVoice(tts: TextToSpeech): Boolean {
+        val expected = selectedVoice ?: return false
+        val actual = tts.voice ?: return false
+        return !actual.isNetworkConnectionRequired && actual.name == expected.name && actual.locale == expected.locale
+    }
+
+    override fun speak(text: String, onDone: () -> Unit, onError: () -> Unit) = onMain {
+        if (closed || !ready || engine == null || !stopCurrent()) {
             onError()
+            return@onMain
+        }
+        val chunks = try {
+            if (text.isBlank()) throw IllegalArgumentException("Empty speech text")
+            TtsTextPlan.plan(text, TextToSpeech.getMaxSpeechInputLength(), selectedVoice?.locale ?: locale)
+        } catch (_: Exception) {
+            onError()
+            return@onMain
+        }
+        val current = Playback(chunks, onDone, onError)
+        playback = current
+        startChunk(current)
+    }
+
+    // A missing onStart or terminal callback should not leave Read Aloud stuck
+    // while waiting for synthesis to begin. This does not cap playback duration.
+    private fun cancelStartupWait() {
+        startupGate.clear()
+        val old = startupTimeout
+        startupTimeout = null
+        if (old != null) main.removeCallbacks(old)
+    }
+
+    private fun acknowledgeStart(id: String) {
+        if (playback?.currentId != id || !startupGate.acknowledge(id)) return
+        cancelStartupWait()
+    }
+
+    private fun armStartupWait(current: Playback, id: String): Boolean {
+        cancelStartupWait()
+        val ticket = startupGate.arm(id)
+        val timeout = Runnable {
+            if (playback === current && current.currentId == id && startupGate.expire(ticket)) {
+                startupTimeout = null
+                fail(current)
+            }
+        }
+        startupTimeout = timeout
+        return main.postDelayed(timeout, startupWaitMillis)
+    }
+
+    private fun startChunk(current: Playback) {
+        if (closed || playback !== current) return
+        val tts = engine
+        if (tts == null || !ready || current.next !in current.chunks.indices) {
+            fail(current)
             return
         }
-        stop()
-        val id = UUID.randomUUID().toString()
-        activeUtteranceId = id
-        completion = onDone
-        failure = onError
-        val result = tts.speak(normalized, TextToSpeech.QUEUE_FLUSH, null, id)
-        if (result == TextToSpeech.ERROR) finishWithError(id)
-    }
-
-    private fun finishWithError(id: String) {
-        if (activeUtteranceId == id) {
-            activeUtteranceId = null
-            failure?.invoke()
-            completion = null
-            failure = null
+        try {
+            val chunk = current.chunks[current.next]
+            if (!isSelectedOfflineVoice(tts) || chunk.length > TextToSpeech.getMaxSpeechInputLength()) {
+                fail(current)
+                return
+            }
+            val id = UUID.randomUUID().toString()
+            current.currentId = id
+            if (!armStartupWait(current, id)) {
+                fail(current)
+                return
+            }
+            if (tts.speak(chunk, TextToSpeech.QUEUE_FLUSH, null, id) != TextToSpeech.SUCCESS) fail(current)
+        } catch (_: Exception) {
+            fail(current)
         }
     }
 
-    override fun stop() {
-        activeUtteranceId = null
-        completion = null
-        failure = null
-        engine?.stop()
+    private fun finishChunk(id: String, success: Boolean) {
+        val current = playback ?: return
+        if (current.currentId != id) return
+        cancelStartupWait()
+        current.currentId = null
+        if (!success) {
+            fail(current)
+            return
+        }
+        current.next++
+        if (current.next == current.chunks.size) {
+            playback = null
+            current.onDone()
+        } else startChunk(current)
     }
 
-    override fun close() {
-        stop()
-        ready = false
-        engine?.shutdown()
-        engine = null
+    private fun fail(current: Playback) {
+        if (playback !== current) return
+        stopCurrent()
+        current.onError()
+    }
+
+    private fun stopCurrent(): Boolean {
+        val hadPlayback = playback != null
+        playback = null
+        cancelStartupWait()
+        if (!hadPlayback) return true
+        val successful = try { engine?.stop() == TextToSpeech.SUCCESS } catch (_: Exception) { false }
+        if (!successful) ready = false
+        return successful
+    }
+
+    override fun stop() = onMain { stopCurrent() }
+
+    override fun close() = onMain {
+        if (!closed) {
+            closed = true
+            stopCurrent()
+            ready = false
+            selectedVoice = null
+            val closing = engine
+            engine = null
+            try { closing?.shutdown() } catch (_: Exception) { }
+        }
     }
 }
