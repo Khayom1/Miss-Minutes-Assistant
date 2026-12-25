@@ -1,0 +1,7 @@
+# AI response and tool-result reliability
+
+The bounded chat tool loop must be able to represent every tool result before it invokes an action. It rejects a proposed round before execution if the 20,000-character conversation budget cannot reserve 80 UTF-16 units per result. Accepted rounds reserve that space for subsequent calls, cap each result at 1,000 units, and avoid splitting a UTF-16 surrogate pair when truncating. Final assistant text must contain non-whitespace content and fit the local message store's 8,000-unit limit. Intermediate tool-call responses may still contain empty assistant text.
+
+These measures do not grant tools permission, expand available capabilities or cause retries. Existing tool catalog, call-count, duplicate-action, confirmation and execution gates remain unchanged. A tool may already have been attempted if a later provider response fails; an invalid final answer does not prove the action failed, and an automatic replay is not performed.
+
+The isolated JVM regression uses a scripted provider and a fake executor. The diagnostic workflow runs the same regression cases against the pinned previous loop, requires exactly the four expected failures, restores the candidate source, and then requires all 16 cases to pass. The normal full Android build and instrumentation gate remains separate. Actual provider traffic, calendar operations, app launches, microphone access, and physical-device validation are not part of this diagnostic.

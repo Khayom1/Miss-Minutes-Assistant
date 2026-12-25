@@ -1,5 +1,7 @@
 package com.khayom1.missminutes.ui
 
+import android.content.Context
+import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -20,27 +22,40 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.khayom1.missminutes.R
 import com.khayom1.missminutes.assistant.AndroidAssistantRole
 
+internal data class AssistantRolePanelState(val available: Boolean, val held: Boolean)
+
 @Composable
-internal fun AssistantRoleSettingsPanel() {
+internal fun AssistantRoleSettingsPanel(
+    readRole: (Context) -> AssistantRolePanelState = { context ->
+        AssistantRolePanelState(AndroidAssistantRole.isAvailable(context), AndroidAssistantRole.isHeld(context))
+    },
+    createRequest: (Context) -> Intent? = AndroidAssistantRole::createRequestIntent,
+) {
     val context = LocalContext.current
-    var available by remember(context) { mutableStateOf(AndroidAssistantRole.isAvailable(context)) }
-    var held by remember(context) { mutableStateOf(AndroidAssistantRole.isHeld(context)) }
+    var role by remember(context) { mutableStateOf(readRole(context)) }
+    val (available, held) = role
     var resultMessage by remember { mutableStateOf<String?>(null) }
     val roleNotGrantedMessage = stringResource(R.string.miss_minutes_assistant_role_not_granted)
 
-    fun refreshRoleState() {
-        available = AndroidAssistantRole.isAvailable(context)
-        held = AndroidAssistantRole.isHeld(context)
+    fun refreshRoleState(): AssistantRolePanelState {
+        val latest = readRole(context)
+        if (role != latest) resultMessage = null
+        role = latest
+        return latest
     }
+
+    // A return from Android Settings is not a request for any new role.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refreshRoleState() }
 
     val roleLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) {
-        refreshRoleState()
-        resultMessage = if (held) null else roleNotGrantedMessage
+        resultMessage = if (refreshRoleState().held) null else roleNotGrantedMessage
     }
 
     val status = when {
@@ -78,10 +93,9 @@ internal fun AssistantRoleSettingsPanel() {
             }
             Button(
                 onClick = {
-                    val requestIntent = AndroidAssistantRole.createRequestIntent(context)
+                    val requestIntent = createRequest(context)
                     if (requestIntent == null) {
-                        refreshRoleState()
-                        if (!held) resultMessage = roleNotGrantedMessage
+                        if (!refreshRoleState().held) resultMessage = roleNotGrantedMessage
                     } else {
                         roleLauncher.launch(requestIntent)
                     }
