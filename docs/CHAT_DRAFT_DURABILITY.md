@@ -21,3 +21,13 @@ The isolated API 34 fixture uses a disposable encrypted store, an injected
 single transaction rejection or controlled write barrier, and a fake provider.
 No microphone, live service, actual device permission or real user data is
 used. Native emulator tests are not physical Galaxy A35 or TalkBack proof.
+
+The proposed composer distinguishes the local transaction from waiting for a
+provider response. While cancellation is finishing an already-started local
+save, it announces that no AI request will be sent, disables repeat cancel,
+send and dictation actions, and leaves the draft editable. The same status
+and controls are localized in English, Russian and Tajik. The isolated native
+fixture asserts the real write barrier status, polite live-region semantics,
+disabled controls, newer draft preservation and zero fake provider calls.
+This presentation change does not establish durability across process death,
+transaction receipts or navigation/restore ownership.

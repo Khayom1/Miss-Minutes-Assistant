@@ -2237,6 +2237,7 @@ fun MissMinutesApp(
                                 messages = messages,
                                 draft = draft,
                                 isSending = isSending,
+                                pendingPhase = ChatPendingStatus.phase(isSending, localSaveInFlight, aiRequestJob != null),
                                 error = chatError,
                                 onDraftChange = { replaceComposerDraft(it) },
                                 onSend = { submitMessage(null) },
@@ -2473,6 +2474,7 @@ private fun ChatScreen(
     messages: List<ChatMessage>,
     draft: String,
     isSending: Boolean,
+    pendingPhase: ChatPendingStatus.Phase,
     error: String?,
     onDraftChange: (String) -> Unit,
     onSend: () -> Unit,
@@ -2643,9 +2645,23 @@ private fun ChatScreen(
             )
         }
 
-        if (isSending) {
+        if (pendingPhase != ChatPendingStatus.Phase.IDLE) {
+            val pendingText = when (pendingPhase) {
+                ChatPendingStatus.Phase.SAVING_LOCAL -> when (language) {
+                    AppLanguage.English -> "Saving your message on this device…"
+                    AppLanguage.Russian -> "Сохраняем сообщение на этом устройстве…"
+                    AppLanguage.Tajik -> "Паёматон дар ҳамин дастгоҳ сабт шуда истодааст…"
+                }
+                ChatPendingStatus.Phase.FINISHING_LOCAL_AFTER_CANCEL -> when (language) {
+                    AppLanguage.English -> "Finishing local save. No AI request will be sent."
+                    AppLanguage.Russian -> "Завершаем локальное сохранение. Запрос к ИИ не будет отправлен."
+                    AppLanguage.Tajik -> "Сабти маҳаллӣ анҷом меёбад. Ба AI дархост фиристода намешавад."
+                }
+                ChatPendingStatus.Phase.WAITING_REPLY -> copy.sending
+                ChatPendingStatus.Phase.IDLE -> ""
+            }
             Text(
-                text = copy.sending,
+                text = pendingText,
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("chat_pending_status")
@@ -2671,7 +2687,7 @@ private fun ChatScreen(
             ) {
                 IconButton(
                     onClick = onSpeechInput,
-                    enabled = !isSending,
+                    enabled = !isSending && pendingPhase == ChatPendingStatus.Phase.IDLE,
                     modifier = Modifier.testTag("speech_input")
                 ) {
                     Icon(
@@ -2692,13 +2708,14 @@ private fun ChatScreen(
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                     keyboardActions = KeyboardActions(onSend = {
                         focusManager.clearFocus()
-                        if (!isSending && draft.isNotBlank()) onSend()
+                        if (!isSending && pendingPhase == ChatPendingStatus.Phase.IDLE && draft.isNotBlank()) onSend()
                     }),
                     shape = RoundedCornerShape(22.dp)
                 )
                 Surface(
                     shape = CircleShape,
-                    color = if (draft.isNotBlank() || isSending) {
+                    color = if (ChatPendingStatus.canCancel(pendingPhase) ||
+                        (pendingPhase == ChatPendingStatus.Phase.IDLE && draft.isNotBlank())) {
                         MaterialTheme.colorScheme.primary
                     } else {
                         MaterialTheme.colorScheme.surfaceContainerHigh
@@ -2707,18 +2724,21 @@ private fun ChatScreen(
                     IconButton(
                         onClick = {
                             focusManager.clearFocus()
-                            if (isSending) onCancel() else onSend()
+                            if (ChatPendingStatus.canCancel(pendingPhase)) onCancel()
+                            else if (pendingPhase == ChatPendingStatus.Phase.IDLE && !isSending) onSend()
                         },
-                        enabled = isSending || draft.isNotBlank(),
+                        enabled = ChatPendingStatus.canCancel(pendingPhase) ||
+                            (pendingPhase == ChatPendingStatus.Phase.IDLE && !isSending && draft.isNotBlank()),
                         modifier = Modifier
                             .size(46.dp)
-                            .testTag(if (isSending) "chat_cancel" else "chat_send")
+                            .testTag(if (pendingPhase != ChatPendingStatus.Phase.IDLE) "chat_cancel" else "chat_send")
                     ) {
-                        if (isSending) {
+                        if (pendingPhase != ChatPendingStatus.Phase.IDLE) {
                             Icon(
                                 Icons.Filled.Stop,
                                 contentDescription = copy.cancel,
-                                tint = MaterialTheme.colorScheme.onPrimary
+                                tint = if (ChatPendingStatus.canCancel(pendingPhase)) MaterialTheme.colorScheme.onPrimary
+                                else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         } else {
                             Icon(

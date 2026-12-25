@@ -4,6 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -287,7 +288,13 @@ class ChatComposerAccessibilityTest {
                 cipher.blockStarted.isCompleted &&
                     composeRule.onAllNodesWithTag("chat_cancel").fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
             }
+            val pending = composeRule.onNodeWithTag("chat_pending_status")
+            pending.assertIsDisplayed().assertTextContains("Saving your message on this device…")
+            assertEquals(LiveRegionMode.Polite, pending.fetchSemanticsNode().config[SemanticsProperties.LiveRegion])
             composeRule.onNodeWithTag("chat_cancel").performClick()
+            pending.assertIsDisplayed().assertTextContains("Finishing local save. No AI request will be sent.")
+            composeRule.onNodeWithTag("chat_cancel").assertIsNotEnabled()
+            composeRule.onNodeWithTag("speech_input").assertIsNotEnabled()
             input.performTextReplacement(newer)
             assertEquals(0, aiProvider.requestCount.get())
         } finally {
