@@ -18,9 +18,18 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 
-class AndroidDeviceToolHost(context: Context) : DeviceToolHost {
+class AndroidDeviceToolHost private constructor(
+    context: Context,
+    private val calendarReminderWriter: CalendarReminderWriter
+) : DeviceToolHost {
+    constructor(context: Context) : this(context, CalendarReminderWriter(AndroidCalendarReminderGateway(context.applicationContext)))
+    internal constructor(context: Context, gateway: CalendarReminderGateway) : this(context, CalendarReminderWriter(gateway))
+
     private val appContext = context.applicationContext
-    private val calendarReminderWriter = CalendarReminderWriter(AndroidCalendarReminderGateway(appContext))
+
+    override fun executeOutcome(command: DeviceToolCommand): DeviceToolHostOutcome =
+        if (command is DeviceToolCommand.CreateReminder) calendarReminderWriter.createOutcome(command)
+        else DeviceToolHostOutcome(true, execute(command))
 
     override fun execute(command: DeviceToolCommand): String = when (command) {
         DeviceToolCommand.ReadDeviceInfo ->

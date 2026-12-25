@@ -58,6 +58,7 @@ Dependency versions and locks are maintained in the Gradle build files. Consult 
 - The shared AI loop reserves result capacity before executing tool calls and rejects blank or oversized final replies. Oversized tool results are shortened without splitting UTF-16 surrogate pairs. These checks do not grant additional tool permissions or retry a failed action.
 - The assistant-role panel refreshes its status when returning from Android settings. The internal speech-capability query adapter remains query-only and is not a user-facing automatic capture, download or cloud fallback feature.
 - [AI response reliability](docs/AI_RESPONSE_RELIABILITY.md) and [speech capability validation](docs/SPEECH_CAPABILITY.md) explain the bounded fixtures and remaining device-validation limits.
+- **Calendar outcomes (development candidate):** reminder insertion failures now remain failures in the device and plugin audit trails; incomplete cleanup is reported explicitly. No additional permission, action or retry is introduced. [Calendar outcome validation](docs/CALENDAR_OUTCOME.md) records the synthetic Android 14 emulator evidence and its limits.
 
 ## Architecture
 
