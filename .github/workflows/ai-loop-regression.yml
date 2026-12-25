@@ -6,6 +6,11 @@ on:
       - ".github/workflows/ai-loop-regression.yml"
       - "app/src/main/java/com/khayom1/missminutes/ai/AiToolExecutionLoop.kt"
       - "app/src/test/java/com/khayom1/missminutes/ai/AiToolExecutionLoopTest.kt"
+      - "app/src/main/java/com/khayom1/missminutes/ai/AiStrictJson.java"
+      - "app/src/main/java/com/khayom1/missminutes/ai/AiUnicode.java"
+      - "app/src/main/java/com/khayom1/missminutes/ai/AiUnicodeBoundary.kt"
+      - "app/src/test/java/com/khayom1/missminutes/ai/AiUnicodeBoundaryTest.kt"
+      - "app/src/test/java/com/khayom1/missminutes/ai/AiStrictJsonGateTest.java"
       - "tools/model_qa/**"
 
 permissions:
@@ -82,6 +87,46 @@ jobs:
           assert len(cases) == 16, len(cases)
           assert not any(case.find(tag) is not None for case in cases for tag in ("failure", "error", "skipped"))
           print("Verified 16 passing fake-provider loop cases")
+          PY
+      - name: Strict whole-round admission with fake providers and executors
+        if: ${{ github.head_ref == 'jarvis/m3-strict-tool-round-admission' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git log -1 --format='%H %P %T'
+          ./gradlew --no-daemon --no-build-cache :app:testDebugUnitTest \
+            --tests 'com.khayom1.missminutes.ai.AiUnicodeBoundaryTest' \
+            --tests 'com.khayom1.missminutes.ai.AiStrictJsonGateTest'
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          root = Path("app/build/test-results/testDebugUnitTest")
+          expected = {
+              "AiUnicodeBoundaryTest": {
+                  "malformedFinalIsRejectedWithoutRetry",
+                  "malformedIntermediatePreventsEveryToolInRound",
+                  "malformedSecondArgumentRejectsWholeRoundBeforeAnyAction",
+                  "malformedOrOversizedToolResultStopsWithoutSecondActionOrProviderRetry",
+                  "malformedRequestNeverCallsProvider",
+                  "validUnicodeAndWhitespaceRemainExact",
+                  "duplicateDecodedArgumentRejectsWholeRoundBeforeAnyAction",
+                  "malformedUtf8IsNotSilentlyReplaced",
+              },
+              "AiStrictJsonGateTest": {
+                  "rejectsMalformedOrDuplicateDecodedMembers",
+                  "rejectsOverDepthAndOversizedObject",
+              },
+          }
+          for name, expected_names in expected.items():
+              qualified = "com.khayom1.missminutes.ai." + name
+              report = root / ("TEST-" + qualified + ".xml")
+              cases = list(ET.parse(report).getroot().iter("testcase"))
+              assert len(cases) == len(expected_names), (qualified, len(cases))
+              assert {case.get("name") for case in cases} == expected_names
+              assert all(case.get("classname") == qualified for case in cases)
+              assert not any(case.find(tag) is not None for case in cases
+                             for tag in ("failure", "error", "skipped")), qualified
+              print(f"Verified {len(cases)} passing named cases in {qualified}")
           PY
       - name: Offline model measurement fixtures
         run: python3 -m unittest discover -s tools/model_qa -p test_report.py -v

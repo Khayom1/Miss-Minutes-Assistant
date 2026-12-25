@@ -112,3 +112,86 @@ jobs:
           path: app/build/outputs/androidTest-results/**/TEST-*.xml
           if-no-files-found: ignore
           retention-days: 7
+
+  strict-round-lifecycle-overlay:
+    name: Strict tool loop + exact test-only lifecycle overlay (API 34)
+    if: ${{ github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'jarvis/m3-strict-tool-round-admission' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify exact base and overlay only the other draft's test harness
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git log -1 --format='%H %P %T'
+          test "$(git rev-parse HEAD^1)" = '55acc95fd32f44cadbc63b1cbfdbdfec5ad6235c'
+          test "$(git rev-parse HEAD^2)" = "$EXPECTED_HEAD"
+          p=app/src/androidTest/java/com/khayom1/missminutes/MainActivityTest.kt
+          test "$(git hash-object "$p")" = '3c39021c149322dead4cae973c8b23fb28d2c71f'
+          prior=ed3832dd78a88d7b36cd8666c07cd1cf388f2eca
+          git cat-file -e "$prior^{commit}" || git fetch --no-tags origin "$prior"
+          git show "$prior:$p" > "$p"
+          test "$(git hash-object "$p")" = '870355a40c05adad1d93efcc3feae49f5f474e4c'
+          test "$(git diff --name-only)" = "$p"
+          test -z "$(git ls-files --others --exclude-standard)"
+          printf 'Disposable overlay blob: %s\n' "$(git hash-object "$p")"
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+        with:
+          packages: "platform-tools"
+      - run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - uses: gradle/actions/wrapper-validation@ed408507eac070d1f99cc633dbcf757c94c7933a
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install matching API 34 emulator packages
+        run: sdkmanager --install "platforms;android-34" "system-images;android-34;google_apis;x86_64" "emulator" "platform-tools"
+      - name: Full existing synthetic instrumentation suite with test-only overlay
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          disable-linux-hw-accel: false
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: ./gradlew --no-daemon connectedDebugAndroidTest
+      - name: Require all cases including previously failing backup settings
+        if: always()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          cases = [case for report in Path("app/build/outputs/androidTest-results").rglob("TEST-*.xml")
+                   for case in ET.parse(report).getroot().iter("testcase")]
+          names = {(case.get("classname"), case.get("name")) for case in cases}
+          failed = [(case.get("classname"), case.get("name"), tag)
+                    for case in cases for tag in ("failure", "error", "skipped")
+                    if case.find(tag) is not None]
+          print(f"Executed {len(cases)} instrumentation tests; failures/skips: {failed}")
+          assert len(cases) == 130 and len(names) == 130, "Incomplete or duplicate evidence"
+          for name in ("settingsExposeEncryptedBackupAndRestoreControls",
+                       "settingsExposeLocalPluginPackageImportWithoutBackupPassword"):
+              assert ("com.khayom1.missminutes.MainActivityTest", name) in names, name
+          assert not failed, failed
+          PY
+      - name: Preserve test-only overlay result
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: strict-round-lifecycle-overlay-api34-result
+          path: app/build/outputs/androidTest-results/**/TEST-*.xml
+          if-no-files-found: ignore
+          retention-days: 7
