@@ -64,6 +64,19 @@ internal data class UpdateManifest(
     val releaseNotes: String = ""
 )
 
+internal fun validateApkVersionMetadata(
+    manifest: UpdateManifest,
+    apkVersionCode: Long,
+    apkVersionName: String?
+) {
+    require(apkVersionCode == manifest.versionCode) {
+        "The APK version code does not match the update manifest."
+    }
+    require(apkVersionName == manifest.versionName) {
+        "The APK version name does not match the update manifest."
+    }
+}
+
 internal object UpdateManifestParser {
     private val json = Json { ignoreUnknownKeys = true; isLenient = false }
 
@@ -288,9 +301,11 @@ internal class UpdateRepository(private val context: Context) {
         require(archive.packageName == context.packageName) {
             "The downloaded APK has a different package identity."
         }
-        require(archive.longVersionCode == manifest.versionCode) {
-            "The APK version does not match the update manifest."
-        }
+        validateApkVersionMetadata(
+            manifest = manifest,
+            apkVersionCode = archive.longVersionCode,
+            apkVersionName = archive.versionName
+        )
 
         val installed = packageManager.getPackageInfo(
             context.packageName,
