@@ -34,7 +34,8 @@ public class TtsTextPlanTest {
         List<String> chunks = TtsTextPlan.plan(text, 4, Locale.ROOT);
         assertEquals(text, String.join("", chunks));
         assertEquals("x", chunks.get(0));
-        assertEquals(flag + "y", chunks.get(1));
+        assertEquals(flag, chunks.get(1));
+        assertEquals("y", chunks.get(2));
     }
 
     @Test public void keepsEmojiTagFlagsTogetherWhenTheyFit() {
@@ -44,7 +45,8 @@ public class TtsTextPlanTest {
         List<String> chunks = TtsTextPlan.plan(text, tagFlag.length(), Locale.ROOT);
         assertEquals(text, String.join("", chunks));
         assertEquals("x", chunks.get(0));
-        assertEquals(tagFlag + "y", chunks.get(1));
+        assertEquals(tagFlag, chunks.get(1));
+        assertEquals("y", chunks.get(2));
     }
 
     @Test public void failsClosedForInvalidOrExcessiveInput() {
