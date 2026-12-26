@@ -100,8 +100,8 @@ data class AiCompletion(
 
 sealed class AiProviderException(message: String, cause: Throwable? = null) :
     Exception(message, cause) {
-    class MissingApiKey : AiProviderException("A DeepSeek API key must be added in Settings.")
-    class InvalidApiKey : AiProviderException("The DeepSeek API key was rejected.")
+    class MissingApiKey : AiProviderException("An API key must be added for the selected provider in AI Model Center.")
+    class InvalidApiKey : AiProviderException("The selected provider rejected the API key.")
     class RateLimited : AiProviderException("The AI service rate limit was reached.")
     class Timeout(cause: Throwable? = null) :
         AiProviderException("The AI service request timed out.", cause)
@@ -132,15 +132,6 @@ interface AiHttpTransport {
         headers: Map<String, String>,
         body: String
     ): AiHttpResponse
-}
-
-/**
- * No on-device model runtime is bundled or initialized by this application.
- * Keep this unavailable until a real, lifecycle-managed inference engine ships.
- */
-object LocalInferenceStatus {
-    const val isAvailable: Boolean = false
-    const val reason: String = "No on-device inference engine is installed."
 }
 
 /**
