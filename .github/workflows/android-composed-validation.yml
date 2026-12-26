@@ -233,14 +233,14 @@ jobs:
           PYTHON
           }
           check_tree 219 5cb8adc19eb4eb9bf1185c4d1b9637f0a179803791b2ef135ab13b23071693fe
-          for commit in 73de8db2f76c48f834866e61f55e46c44b3edd9b e67b54958c7003df8f21e81e90c53678300913bf; do
+          for commit in f78bb1b874565791cef30a6c56569a48c063acb2 d70f859961542a516f38e809f392408fd32d371b; do
             git cat-file -e "$commit^{commit}" || git fetch --no-tags origin "$commit"
             git merge-base --is-ancestor '55acc95fd32f44cadbc63b1cbfdbdfec5ad6235c' "$commit"
             git -c user.name='Android integration fixture' -c user.email='fixture@example.invalid' merge --no-ff --no-edit "$commit"
             git merge-base --is-ancestor "$commit" HEAD
           done
           test -z "$(git status --porcelain)"
-          check_tree 243 e3c74b2159d13c29e79e674276aeb2e8221b5e03c93427c29f68e0532607e502
+          check_tree 248 4e2d0bc6ac0d962845c9c64414eacefa3c268d8e6f5319480640c98102aeb3a8
           git log -1 --format='%H %P %T'
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
         with:
@@ -273,8 +273,11 @@ jobs:
           profile: pixel_2
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
-          script: ./gradlew --no-daemon connectedDebugAndroidTest
-      - name: Require 153 exact complete unique cases and named safety fixtures
+          # Preserve the actual test exit code; report only synthetic role lifecycle markers
+          # before the emulator is torn down. This does not retry or bypass a failure.
+          script: |
+            status=0; ./gradlew --no-daemon connectedDebugAndroidTest || status=$?; if [ "$status" -ne 0 ]; then adb logcat -d -s RoleLifecycleDiagnostic:I ActivityScenario:I || true; fi; exit "$status"
+      - name: Require 158 exact complete unique cases and named safety fixtures
         if: always()
         run: |
           python3 - <<'PY'
@@ -287,6 +290,8 @@ jobs:
           SPEECH="com.khayom1.missminutes.ai.SpeechProviderFakeLifecycleTest"
           TTS="com.khayom1.missminutes.ai.TtsProviderFakeTransportTest"
           ACTIVITY="com.khayom1.missminutes.MainActivityTest"
+          ROLE="com.khayom1.missminutes.AssistantRoleSettingsPanelTest"
+          ROLE_REGISTRY="com.khayom1.missminutes.AssistantRoleLifecycleRegistryTest"
           EXPECTED={
               CHAT: {
                   "tajikChatDistinguishesPendingStatusFromCancelAndSend",
@@ -294,6 +299,7 @@ jobs:
                   "providerFailureAfterConfirmedSaveDoesNotRestoreDuplicateDraft",
                   "cancellationDuringLocalSaveDoesNotSendOrClearNewerDraft",
                   "committedActiveDeleteThenReloadFailureFencesSendUntilExplicitSelection",
+                  "configurationStyleRestorationPreservesTwoExactUnsentDraftsWithoutProvider",
               },
               SPEECH: {
                   "unavailableClosedAndOffMainNeverCreate",
@@ -313,7 +319,13 @@ jobs:
                   "failedScheduleOrSpeakFailsClosedWithoutRepeatedRequest",
                   "listenerFailureNetworkOnlyAndFailedStopNeverSpeakAgain",
                   "missingRequestedLanguageNeverFallsBackToDifferentDeviceDefault",
+                  "queuedOlderStopCleanupCannotStopNewMainPlayback",
+                  "offMainStopRevokesAlreadyQueuedTerminalBeforeCleanup",
+                  "rejectedOffMainCleanupStillRevokesQueuedContinuation",
+                  "queuedObsoleteSpeakAndCloseCannotAdmitNewPlatformChunk",
               },
+              ROLE: {"returningFromSettingsRefreshesReadOnlyStatusAndNeverRequestsTheRole"},
+              ROLE_REGISTRY: {"syntheticResumeRefreshesOnlyReadOnlyRoleStatus"},
               ACTIVITY: {
                   "settingsExposeEncryptedBackupAndRestoreControls",
                   "settingsExposeLocalPluginPackageImportWithoutBackupPassword",
@@ -326,13 +338,19 @@ jobs:
               names = {(c.get("classname"), c.get("name")) for c in cases}
               failed = [(c.get("classname"), c.get("name"), tag) for c in cases
                         for tag in ("error", "failure", "skipped") if c.find(tag) is not None]
-              assert len(cases) == 153 and len(names) == 153, "Incomplete/duplicate evidence"
+              for case in cases:
+                  if case.get("classname") in {ROLE, ROLE_REGISTRY}:
+                      for tag in ("failure", "error"):
+                          detail = case.find(tag)
+                          if detail is not None:
+                              print("Role lifecycle failure stack:", (detail.text or "")[:16000])
+              assert len(cases) == 158 and len(names) == 158, "Incomplete/duplicate evidence"
               assert all(c and n for c,n in names), "Unnamed result"
               for qualified, methods in EXPECTED.items():
                   for method in methods:
                       assert (qualified, method) in names, (qualified, method)
               assert not failed, failed
-              print("Verified 153 unique passing composed API34 cases, including all 22 exact names.")
+              print("Verified 158 unique passing composed API34 cases, including all 29 exact names.")
           
           if __name__ == "__main__":
               verify(Path("app/build/outputs/androidTest-results"))
