@@ -1,0 +1,110 @@
+name: Offline voice fake transport diagnostics
+
+on:
+  pull_request:
+    paths:
+      - app/src/androidTest/java/com/khayom1/missminutes/ai/SpeechProviderFakeLifecycleTest.kt
+      - app/src/androidTest/java/com/khayom1/missminutes/ai/TtsProviderFakeTransportTest.kt
+      - app/src/main/java/com/khayom1/missminutes/ai/AndroidSpeechInputProvider.kt
+      - app/src/main/java/com/khayom1/missminutes/ai/AndroidTtsProvider.kt
+      - app/src/main/java/com/khayom1/missminutes/ai/TtsCommandGate.java
+      - .github/workflows/android-voice-transport-diagnostics.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: voice-transport-diagnostic-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fake-voice:
+    name: Isolated offline voice transports (API 34, no permission grant)
+    if: ${{ github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'jarvis/m2-bounded-read-aloud' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Record exact checkout
+        run: git log -1 --format='%H %P %T'
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+        with:
+          packages: "platform-tools"
+      - run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - uses: gradle/actions/wrapper-validation@ed408507eac070d1f99cc633dbcf757c94c7933a
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install matching API 34 emulator packages
+        run: sdkmanager --install "platforms;android-34" "system-images;android-34;google_apis;x86_64" "emulator" "platform-tools"
+      - name: Run only the isolated fake voice transport fixtures
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          disable-linux-hw-accel: false
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: ./gradlew --no-daemon connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.khayom1.missminutes.ai.SpeechProviderFakeLifecycleTest,com.khayom1.missminutes.ai.TtsProviderFakeTransportTest
+      - name: Require exact named fake voice results
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          import xml.etree.ElementTree as ET
+
+          root = pathlib.Path("app/build/outputs/androidTest-results")
+          cases = [
+              case
+              for report in root.rglob("TEST-*.xml")
+              for case in ET.parse(report).getroot().iter("testcase")
+          ]
+          expected = {
+              ("com.khayom1.missminutes.ai.SpeechProviderFakeLifecycleTest", "unavailableClosedAndOffMainNeverCreate"),
+              ("com.khayom1.missminutes.ai.SpeechProviderFakeLifecycleTest", "startupDeadlineReleasesExactlyOnceAndNeverRetries"),
+              ("com.khayom1.missminutes.ai.SpeechProviderFakeLifecycleTest", "readyOrBeginningReleasesStartupAndEndpointOnlyArmsOnce"),
+              ("com.khayom1.missminutes.ai.SpeechProviderFakeLifecycleTest", "endpointWithoutReadinessAndMissingFinalIsBounded"),
+              ("com.khayom1.missminutes.ai.SpeechProviderFakeLifecycleTest", "replacementStopAndCloseInvalidateAllOldCallbacksAndDeadlines"),
+              ("com.khayom1.missminutes.ai.SpeechProviderFakeLifecycleTest", "rejectedOrThrowingQueueFailsClosedBeforeCaptureOrAfterEndpoint"),
+              ("com.khayom1.missminutes.ai.SpeechProviderFakeLifecycleTest", "createStartAndBlankTerminalErrorsReleaseAndAllowExplicitRetry"),
+              ("com.khayom1.missminutes.ai.TtsProviderFakeTransportTest", "synchronousInitIsQueuedAndOnlyOfflineVoiceCanSpeak"),
+              ("com.khayom1.missminutes.ai.TtsProviderFakeTransportTest", "exactUnicodeChunksDeliveredOneAtATimeNoDuplicateTerminal"),
+              ("com.khayom1.missminutes.ai.TtsProviderFakeTransportTest", "missingStartupTimesOutOnceAndNeverRetries"),
+              ("com.khayom1.missminutes.ai.TtsProviderFakeTransportTest", "explicitStopReplacementAndCloseIgnoreOldCallbacks"),
+              ("com.khayom1.missminutes.ai.TtsProviderFakeTransportTest", "voiceDriftAndLimitChangeFailBeforeNextChunk"),
+              ("com.khayom1.missminutes.ai.TtsProviderFakeTransportTest", "failedScheduleOrSpeakFailsClosedWithoutRepeatedRequest"),
+              ("com.khayom1.missminutes.ai.TtsProviderFakeTransportTest", "listenerFailureNetworkOnlyAndFailedStopNeverSpeakAgain"),
+              ("com.khayom1.missminutes.ai.TtsProviderFakeTransportTest", "missingRequestedLanguageNeverFallsBackToDifferentDeviceDefault"),
+              ("com.khayom1.missminutes.ai.TtsProviderFakeTransportTest", "offMainStopRevokesAlreadyQueuedTerminalBeforeCleanup"),
+              ("com.khayom1.missminutes.ai.TtsProviderFakeTransportTest", "queuedObsoleteSpeakAndCloseCannotAdmitNewPlatformChunk"),
+              ("com.khayom1.missminutes.ai.TtsProviderFakeTransportTest", "queuedOlderStopCleanupCannotStopNewMainPlayback"),
+              ("com.khayom1.missminutes.ai.TtsProviderFakeTransportTest", "rejectedOffMainCleanupStillRevokesQueuedContinuation"),
+          }
+          assert len(cases) == len(expected), f"Expected {len(expected)} executed testcases; found {len(cases)}"
+          assert {(case.get("classname"), case.get("name")) for case in cases} == expected
+          failed = []
+          for case in cases:
+              result = next((tag for tag in ("failure", "error", "skipped") if case.find(tag) is not None), "passed")
+              print(case.get("classname"), case.get("name"), result)
+              if result != "passed":
+                  failed.append(case.get("name"))
+          assert not failed, f"Fake voice acceptance failed: {failed}"
+          PY
+      - name: Preserve isolated fake transport result
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: fake-voice-api34-result
+          path: app/build/outputs/androidTest-results/**/TEST-*.xml
+          if-no-files-found: ignore
+          retention-days: 7
