@@ -69,3 +69,29 @@ and eight fake TTS-transport cases, records checkout identity, and checks the
 failed or skipped cases. No permission grant, live microphone or audio output
 is part of this diagnostic. This does not replace the full Android CI or
 evidence on an actual device.
+
+### Cross-thread command admission (next unverified candidate)
+
+A distinct command identity is admitted before dispatching explicit Read Aloud.
+Stop, replacement and close synchronously revoke the previous identity even
+when requested off-main; playback/engine state and all Android transport calls
+remain confined to the main dispatcher. A queued terminal from an obsolete
+chunk cannot start another chunk or claim a stale terminal. The platform
+speak invocation and revocation are linearized by the command gate; a call
+already admitted before revocation can finish, but no later chunk is admitted.
+Application callbacks run outside the gate monitor after a single terminal
+claim, so a terminal already claimed before Stop may finish delivery; the UI
+scope guard remains responsible for ignoring obsolete callbacks. An older
+queued Stop cleanup must not stop a newer explicitly started playback.
+
+If the main dispatcher rejects a queued operation, its ticket loses admission
+and no Android transport or callback is executed on the wrong thread. Physical
+stop/shutdown cannot be guaranteed if the main looper is dead or indefinitely
+blocked; existing main-thread cleanup or the next callback can release an
+obsolete session. This is not an audio latency or hard cancellation guarantee.
+The current exact published predecessor has 145 actual API34 aggregate and
+15 named fake-transport tests; this next candidate needs new native validation.
+A local pure Java probe exercised 200 identity groups and 25 actual two-thread
+transport/revocation races; the four additional fake-provider instrumentation
+methods are prepared, not compiled or executed locally. No real TTS engine,
+spoken audio, microphone, OS permission, or physical-device claim.

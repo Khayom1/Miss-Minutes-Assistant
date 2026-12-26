@@ -7,6 +7,7 @@ on:
       - app/src/androidTest/java/com/khayom1/missminutes/ai/TtsProviderFakeTransportTest.kt
       - app/src/main/java/com/khayom1/missminutes/ai/AndroidSpeechInputProvider.kt
       - app/src/main/java/com/khayom1/missminutes/ai/AndroidTtsProvider.kt
+      - app/src/main/java/com/khayom1/missminutes/ai/TtsCommandGate.java
       - .github/workflows/android-voice-transport-diagnostics.yml
 
 permissions:
@@ -84,6 +85,10 @@ jobs:
               ("com.khayom1.missminutes.ai.TtsProviderFakeTransportTest", "failedScheduleOrSpeakFailsClosedWithoutRepeatedRequest"),
               ("com.khayom1.missminutes.ai.TtsProviderFakeTransportTest", "listenerFailureNetworkOnlyAndFailedStopNeverSpeakAgain"),
               ("com.khayom1.missminutes.ai.TtsProviderFakeTransportTest", "missingRequestedLanguageNeverFallsBackToDifferentDeviceDefault"),
+              ("com.khayom1.missminutes.ai.TtsProviderFakeTransportTest", "offMainStopRevokesAlreadyQueuedTerminalBeforeCleanup"),
+              ("com.khayom1.missminutes.ai.TtsProviderFakeTransportTest", "queuedObsoleteSpeakAndCloseCannotAdmitNewPlatformChunk"),
+              ("com.khayom1.missminutes.ai.TtsProviderFakeTransportTest", "queuedOlderStopCleanupCannotStopNewMainPlayback"),
+              ("com.khayom1.missminutes.ai.TtsProviderFakeTransportTest", "rejectedOffMainCleanupStillRevokesQueuedContinuation"),
           }
           assert len(cases) == len(expected), f"Expected {len(expected)} executed testcases; found {len(cases)}"
           assert {(case.get("classname"), case.get("name")) for case in cases} == expected

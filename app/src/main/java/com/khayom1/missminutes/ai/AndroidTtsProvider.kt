@@ -102,7 +102,10 @@ class AndroidTtsProvider internal constructor(
     private var configured = false
     private var selectedVoice: Voice? = null
 
+    private val commands = TtsCommandGate()
+
     private class Playback(
+        val ticket: TtsCommandGate.Ticket,
         val chunks: List<String>,
         val onDone: () -> Unit,
         val onError: () -> Unit
@@ -115,14 +118,17 @@ class AndroidTtsProvider internal constructor(
     private var startupTimeout: Runnable? = null
     private val startupWaitMillis = 10_000L
 
-    private fun onMain(block: () -> Unit) {
-        if (main.isMain()) block()
-        else main.post { block() }
+    private fun onMain(block: () -> Unit): Boolean {
+        if (main.isMain()) {
+            block()
+            return true
+        }
+        return try { main.post { block() } } catch (_: Exception) { false }
     }
 
     init {
         onMain {
-            if (!closed) {
+            if (!closed && !commands.isClosed()) {
                 try {
                     val created = factory.create { status ->
                         // Always post: even a synchronous constructor callback must
@@ -153,7 +159,7 @@ class AndroidTtsProvider internal constructor(
     }
 
     private fun configure(status: Int) {
-        if (closed || configured) return
+        if (closed || commands.isClosed() || configured) return
         configured = true
         val tts = engine ?: return
         if (status != TextToSpeech.SUCCESS) return
@@ -188,21 +194,34 @@ class AndroidTtsProvider internal constructor(
         return !actual.isNetworkConnectionRequired && actual.name == expected.name && actual.locale == expected.locale
     }
 
-    override fun speak(text: String, onDone: () -> Unit, onError: () -> Unit) = onMain {
-        if (closed || !ready || engine == null || !stopCurrent()) {
-            onError()
-            return@onMain
+    override fun speak(text: String, onDone: () -> Unit, onError: () -> Unit) {
+        val ticket = commands.speak()
+        if (ticket == null) {
+            onMain { onError() }
+            return
         }
-        val chunks = try {
-            if (text.isBlank()) throw IllegalArgumentException("Empty speech text")
-            TtsTextPlan.plan(text, factory.maxSpeechInputLength(), selectedVoice?.locale ?: locale)
-        } catch (_: Exception) {
-            onError()
-            return@onMain
+        val queued = onMain {
+            if (!commands.isCurrent(ticket)) return@onMain
+            if (closed || !ready || engine == null || !stopCurrent()) {
+                if (commands.claimTerminal(ticket)) onError()
+                return@onMain
+            }
+            val chunks = try {
+                if (text.isBlank()) throw IllegalArgumentException("Empty speech text")
+                TtsTextPlan.plan(text, factory.maxSpeechInputLength(), selectedVoice?.locale ?: locale)
+            } catch (_: Exception) {
+                if (commands.claimTerminal(ticket)) onError()
+                return@onMain
+            }
+            // Planning may take time while another caller stops/replaces us.
+            if (!commands.isCurrent(ticket)) return@onMain
+            val current = Playback(ticket, chunks, onDone, onError)
+            playback = current
+            startChunk(current)
         }
-        val current = Playback(chunks, onDone, onError)
-        playback = current
-        startChunk(current)
+        // A stopped/unavailable main queue is not permission to execute
+        // Android transport calls or callbacks on the caller's wrong thread.
+        if (!queued) commands.cancel(ticket)
     }
 
     // A missing onStart or terminal callback should not leave Read Aloud stuck
@@ -215,7 +234,8 @@ class AndroidTtsProvider internal constructor(
     }
 
     private fun acknowledgeStart(id: String) {
-        if (playback?.currentId != id || !startupGate.acknowledge(id)) return
+        val current = playback ?: return
+        if (current.currentId != id || !ensureCurrent(current) || !startupGate.acknowledge(id)) return
         cancelStartupWait()
     }
 
@@ -223,7 +243,7 @@ class AndroidTtsProvider internal constructor(
         cancelStartupWait()
         val ticket = startupGate.arm(id)
         val timeout = Runnable {
-            if (playback === current && current.currentId == id && startupGate.expire(ticket)) {
+            if (playback === current && current.currentId == id && ensureCurrent(current) && startupGate.expire(ticket)) {
                 startupTimeout = null
                 fail(current)
             }
@@ -233,7 +253,7 @@ class AndroidTtsProvider internal constructor(
     }
 
     private fun startChunk(current: Playback) {
-        if (closed || playback !== current) return
+        if (closed || !ensureCurrent(current)) return
         val tts = engine
         if (tts == null || !ready || current.next !in current.chunks.indices) {
             fail(current)
@@ -251,7 +271,13 @@ class AndroidTtsProvider internal constructor(
                 fail(current)
                 return
             }
-            if (tts.speak(chunk, id) != TextToSpeech.SUCCESS) fail(current)
+            var status = TextToSpeech.ERROR
+            val admitted = commands.runIfCurrent(current.ticket) { status = tts.speak(chunk, id) }
+            if (!admitted) {
+                ensureCurrent(current)
+                return
+            }
+            if (status != TextToSpeech.SUCCESS) fail(current)
         } catch (_: Exception) {
             fail(current)
         }
@@ -259,7 +285,7 @@ class AndroidTtsProvider internal constructor(
 
     private fun finishChunk(id: String, success: Boolean) {
         val current = playback ?: return
-        if (current.currentId != id) return
+        if (current.currentId != id || !ensureCurrent(current)) return
         cancelStartupWait()
         current.currentId = null
         if (!success) {
@@ -269,14 +295,23 @@ class AndroidTtsProvider internal constructor(
         current.next++
         if (current.next == current.chunks.size) {
             playback = null
-            current.onDone()
+            if (commands.claimTerminal(current.ticket)) current.onDone()
         } else startChunk(current)
     }
 
-    private fun fail(current: Playback) {
-        if (playback !== current) return
+    private fun ensureCurrent(current: Playback): Boolean {
+        if (playback !== current) return false
+        if (commands.isCurrent(current.ticket)) return true
+        // A callback arriving before queued stop/close/replacement cleanup
+        // must not schedule the next chunk or report a stale terminal.
         stopCurrent()
-        current.onError()
+        return false
+    }
+
+    private fun fail(current: Playback) {
+        if (!ensureCurrent(current)) return
+        stopCurrent()
+        if (commands.claimTerminal(current.ticket)) current.onError()
     }
 
     private fun stopCurrent(): Boolean {
@@ -289,17 +324,28 @@ class AndroidTtsProvider internal constructor(
         return successful
     }
 
-    override fun stop() = onMain { stopCurrent() }
+    override fun stop() {
+        commands.stop()
+        onMain {
+            // A newer explicitly admitted playback may already have started
+            // before this older queued cleanup. Do not stop the new ticket.
+            val current = playback
+            if (current == null || !commands.isCurrent(current.ticket)) stopCurrent()
+        }
+    }
 
-    override fun close() = onMain {
-        if (!closed) {
-            closed = true
-            stopCurrent()
-            ready = false
-            selectedVoice = null
-            val closing = engine
-            engine = null
-            try { closing?.shutdown() } catch (_: Exception) { }
+    override fun close() {
+        commands.close()
+        onMain {
+            if (!closed) {
+                closed = true
+                stopCurrent()
+                ready = false
+                selectedVoice = null
+                val closing = engine
+                engine = null
+                try { closing?.shutdown() } catch (_: Exception) { }
+            }
         }
     }
 }
