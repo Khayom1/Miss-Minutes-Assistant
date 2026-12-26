@@ -1,11 +1,15 @@
 package com.khayom1.missminutes
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertTextContains
 import android.Manifest
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.lifecycle.Lifecycle
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -31,24 +35,22 @@ import com.khayom1.missminutes.ai.SpeechInputProvider
 import com.khayom1.missminutes.voice.WakeWordServiceState
 import com.khayom1.missminutes.memory.AndroidKeystoreConversationCipher
 import com.khayom1.missminutes.memory.LocalConversationStore
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.rules.RuleChain
+import org.junit.rules.ExternalResource
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(AndroidJUnit4::class)
 class MainActivityTest {
     private val microphonePermissionRule = GrantPermissionRule.grant(Manifest.permission.RECORD_AUDIO)
-    private val composeRule = createComposeRule()
-
-    @get:Rule
-    val testRule = RuleChain.outerRule(microphonePermissionRule).around(composeRule)
+    private val composeRule = createAndroidComposeRule<ComponentActivity>()
 
     private lateinit var aiProvider: FakeAiProvider
     private lateinit var apiKeyStore: MemoryApiKeyStore
@@ -66,9 +68,13 @@ class MainActivityTest {
         var lastRequest: AiRequest? = null
         var nextError: AiProviderException? = null
         var pendingCompletion: CompletableDeferred<AiCompletion>? = null
+        val firstRequestEntered = CompletableDeferred<AiRequest>()
+        val requestCount = AtomicInteger()
 
         override suspend fun complete(request: AiRequest): AiCompletion {
             lastRequest = request
+            requestCount.incrementAndGet()
+            firstRequestEntered.complete(request)
             nextError?.let { throw it }
             pendingCompletion?.let { return it.await() }
             return AiCompletion(
@@ -78,21 +84,38 @@ class MainActivityTest {
         }
     }
 
+    // The database must outlive all composition effects, including activity teardown.
+    private val storeRule = object : ExternalResource() {
+        override fun before() {
+            aiProvider = FakeAiProvider()
+            apiKeyStore = MemoryApiKeyStore()
+            val context = InstrumentationRegistry.getInstrumentation().targetContext
+            context.getSharedPreferences("app_preferences", 0).edit().clear().commit()
+            context.getSharedPreferences("plugin_manifest_store", 0).edit().clear().commit()
+            context.getSharedPreferences("plugin_user_consent", 0).edit().clear().commit()
+            context.getSharedPreferences("device_tool_permissions", 0).edit().clear().commit()
+            conversationDatabaseName = "ui-memory-test-${UUID.randomUUID()}.db"
+            conversationStore = LocalConversationStore(
+                context,
+                AndroidKeystoreConversationCipher("miss_minutes_test_conversation_aes_v1"),
+                conversationDatabaseName
+            )
+        }
+
+        override fun after() {
+            try {
+                conversationStore.close()
+            } finally {
+                InstrumentationRegistry.getInstrumentation().targetContext.deleteDatabase(conversationDatabaseName)
+            }
+        }
+    }
+
+    @get:Rule
+    val testRule: RuleChain = RuleChain.outerRule(microphonePermissionRule).around(storeRule).around(composeRule)
+
     @Before
     fun setUp() {
-        aiProvider = FakeAiProvider()
-        apiKeyStore = MemoryApiKeyStore()
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        context.getSharedPreferences("app_preferences", 0).edit().clear().commit()
-        context.getSharedPreferences("plugin_manifest_store", 0).edit().clear().commit()
-        context.getSharedPreferences("plugin_user_consent", 0).edit().clear().commit()
-        context.getSharedPreferences("device_tool_permissions", 0).edit().clear().commit()
-        conversationDatabaseName = "ui-memory-test-${UUID.randomUUID()}.db"
-        conversationStore = LocalConversationStore(
-            context,
-            AndroidKeystoreConversationCipher("miss_minutes_test_conversation_aes_v1"),
-            conversationDatabaseName
-        )
         composeRule.setContent {
             com.khayom1.missminutes.ui.MissMinutesApp(
                 aiProvider = aiProvider,
@@ -115,12 +138,6 @@ class MainActivityTest {
             )
         }
         waitForChatScreen()
-    }
-
-    @After
-    fun tearDown() {
-        conversationStore.close()
-        InstrumentationRegistry.getInstrumentation().targetContext.deleteDatabase(conversationDatabaseName)
     }
 
     private fun waitForChatScreen() {
@@ -303,6 +320,36 @@ class MainActivityTest {
     }
 
     @Test
+    fun unsentDraftsStayWithTheirOwnConversations() {
+        assertChatReady()
+        val originalId = conversationStore.listConversations("guest-local").single().id
+        composeRule.onNodeWithTag("chat_input").performTextInput("First unsent draft")
+        openHistory()
+        composeRule.onNodeWithTag("new_chat_action").performClick()
+        waitForChatScreen()
+        assertTrue(composeRule.onAllNodesWithText("First unsent draft").fetchSemanticsNodes().isEmpty())
+        val secondId = conversationStore.listConversations("guest-local").single { it.id != originalId }.id
+        composeRule.onNodeWithTag("chat_input").performTextInput("Second unsent draft")
+
+        fun openDraft(id: String) {
+            openHistory()
+            composeRule.onNodeWithTag("history_more_" + id).performClick()
+            composeRule.onNodeWithText("Open").performClick()
+            waitForChatScreen()
+        }
+
+        openDraft(originalId)
+        composeRule.onNodeWithTag("chat_input").assertTextContains("First unsent draft")
+        assertTrue(composeRule.onAllNodesWithText("Second unsent draft").fetchSemanticsNodes().isEmpty())
+        openDraft(secondId)
+        composeRule.onNodeWithTag("chat_input").assertTextContains("Second unsent draft")
+        assertTrue(composeRule.onAllNodesWithText("First unsent draft").fetchSemanticsNodes().isEmpty())
+        assertEquals(0, aiProvider.requestCount.get())
+        assertTrue(conversationStore.getMessages("guest-local", originalId).isEmpty())
+        assertTrue(conversationStore.getMessages("guest-local", secondId).isEmpty())
+    }
+
+    @Test
     fun lateResponseFromPreviousConversationDoesNotAppearInNewConversation() {
         assertChatReady()
         val lateCompletion = CompletableDeferred<AiCompletion>()
@@ -311,7 +358,7 @@ class MainActivityTest {
         composeRule.onNodeWithTag("chat_input").performTextInput("Original conversation prompt")
         composeRule.onNodeWithTag("chat_send").performClick()
         composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodesWithText("Thinking…").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithTag("chat_pending_status").fetchSemanticsNodes().isNotEmpty()
         }
 
         openHistory()
@@ -340,28 +387,84 @@ class MainActivityTest {
         composeRule.onNodeWithTag("chat_input").performTextInput("Cancel this request")
         composeRule.onNodeWithTag("chat_send").performClick()
         composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodesWithTag("chat_cancel").fetchSemanticsNodes().isNotEmpty()
+            aiProvider.firstRequestEntered.isCompleted &&
+                composeRule.onAllNodesWithTag("chat_cancel").fetchSemanticsNodes().isNotEmpty()
         }
+        assertEquals(1, aiProvider.requestCount.get())
 
+        composeRule.onNodeWithContentDescription("Cancel").assertIsDisplayed()
+        assertSinglePolitePendingStatus()
         composeRule.onNodeWithTag("chat_cancel").performClick()
         composeRule.waitUntil(timeoutMillis = 5_000) {
             composeRule.onAllNodesWithTag("chat_send").fetchSemanticsNodes().isNotEmpty()
         }
 
-        composeRule.runOnIdle {
-            pending.complete(AiCompletion(content = "Cancelled late response", model = "test-mock"))
-        }
+        val scenario = composeRule.activityRule.scenario
+        scenario.moveToState(Lifecycle.State.STARTED)
+        pending.complete(AiCompletion(content = "Cancelled late response", model = "test-mock"))
+        scenario.moveToState(Lifecycle.State.RESUMED)
         composeRule.waitForIdle()
+        assertEquals(1, aiProvider.requestCount.get())
+        assertTrue(composeRule.onAllNodesWithTag("chat_pending_status").fetchSemanticsNodes().isEmpty())
         assertTrue(composeRule.onAllNodesWithText("Cancelled late response").fetchSemanticsNodes().isEmpty())
 
         val conversation = conversationStore.listConversations("guest-local").single()
         val savedMessages = conversationStore.getMessages("guest-local", conversation.id)
-        assertTrue(savedMessages.any {
+        assertEquals(1, savedMessages.count {
             it.role == LocalConversationStore.ROLE_USER && it.content == "Cancel this request"
         })
         assertFalse(savedMessages.any {
             it.role == LocalConversationStore.ROLE_ASSISTANT && it.content == "Cancelled late response"
         })
+
+        composeRule.runOnIdle { aiProvider.pendingCompletion = null }
+        composeRule.onNodeWithTag("chat_input").performTextInput("Explicit new request")
+        composeRule.onNodeWithTag("chat_send").performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText("Mock AI response").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals(2, aiProvider.requestCount.get())
+        assertTrue(composeRule.onAllNodesWithText("Cancelled late response").fetchSemanticsNodes().isEmpty())
+    }
+
+    private fun assertSinglePolitePendingStatus() {
+        val pending = composeRule.onNodeWithTag("chat_pending_status")
+        pending.assertIsDisplayed().assertTextContains("Waiting for a reply…")
+        assertEquals(
+            LiveRegionMode.Polite,
+            pending.fetchSemanticsNode().config[SemanticsProperties.LiveRegion]
+        )
+        assertEquals(1, composeRule.onAllNodesWithText("Waiting for a reply…").fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun politePendingStatusClearsWhenAFakeRequestSucceedsOrFails() {
+        assertChatReady()
+        for (succeeds in listOf(true, false)) {
+            val request = CompletableDeferred<AiCompletion>()
+            aiProvider.pendingCompletion = request
+            composeRule.onNodeWithTag("chat_input").performTextInput("Check pending status: " + succeeds)
+            composeRule.onNodeWithTag("chat_send").performClick()
+            composeRule.waitUntil(timeoutMillis = 5_000) {
+                composeRule.onAllNodesWithTag("chat_pending_status").fetchSemanticsNodes().isNotEmpty()
+            }
+            assertSinglePolitePendingStatus()
+            composeRule.runOnIdle {
+                if (succeeds) {
+                    request.complete(AiCompletion(content = "Pending status resolved", model = "test-mock"))
+                } else {
+                    request.completeExceptionally(IllegalStateException("Synthetic completion failure"))
+                }
+            }
+            composeRule.waitUntil(timeoutMillis = 5_000) {
+                composeRule.onAllNodesWithTag("chat_pending_status").fetchSemanticsNodes().isEmpty() &&
+                    if (succeeds) {
+                        composeRule.onAllNodesWithText("Pending status resolved").fetchSemanticsNodes().isNotEmpty()
+                    } else {
+                        composeRule.onAllNodesWithTag("chat_error").fetchSemanticsNodes().isNotEmpty()
+                    }
+            }
+        }
     }
 
     @Test

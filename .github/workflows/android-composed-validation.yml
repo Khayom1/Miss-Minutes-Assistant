@@ -113,9 +113,12 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # Historical 130-case overlay applies only to its original base. Current main contains
+  # the lifecycle correction; the ordinary full Android CI and current composed suite
+  # below test the unmodified current source without substituting an old test file.
   strict-round-lifecycle-overlay:
-    name: Strict tool loop + exact test-only lifecycle overlay (API 34)
-    if: ${{ github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'jarvis/m3-strict-tool-round-admission' }}
+    name: Historical strict tool loop + test-only lifecycle overlay (API 34)
+    if: ${{ github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'jarvis/m3-strict-tool-round-admission' && github.event.pull_request.base.sha == '55acc95fd32f44cadbc63b1cbfdbdfec5ad6235c' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -215,7 +218,7 @@ jobs:
           set -euo pipefail
           test -z "$(git symbolic-ref -q HEAD || true)"
           test -z "$(git status --porcelain)"
-          test "$(git rev-parse HEAD^1)" = '55acc95fd32f44cadbc63b1cbfdbdfec5ad6235c'
+          test "$(git rev-parse HEAD^1)" = '0409048528a7331825c10adaba62ccf8d0a8c30d'
           test "$(git rev-parse HEAD^2)" = "$EXPECTED_HEAD"
           # The only intentionally varying path is this diagnostic workflow.
           # Every other tracked path/mode/blob must match the verified tree.
@@ -232,15 +235,17 @@ jobs:
           print(f"Verified {len(selected)} exact paths/modes/blobs: {digest}")
           PYTHON
           }
-          check_tree 219 5cb8adc19eb4eb9bf1185c4d1b9637f0a179803791b2ef135ab13b23071693fe
-          for commit in f78bb1b874565791cef30a6c56569a48c063acb2 d70f859961542a516f38e809f392408fd32d371b; do
+          check_tree 235 5c875e02c91ff445cfe436b90a35a221826d479ed7344650e1e98cf2aa60adad
+          # Chat #112 and its verified README are already in the exact main parent.
+          # Compose only the current voice draft; no source or test overlay is applied.
+          for commit in 69252b5924eaa696c61b9e044279b8cb5859ddd0; do
             git cat-file -e "$commit^{commit}" || git fetch --no-tags origin "$commit"
-            git merge-base --is-ancestor '55acc95fd32f44cadbc63b1cbfdbdfec5ad6235c' "$commit"
+            git merge-base --is-ancestor '0409048528a7331825c10adaba62ccf8d0a8c30d' "$commit"
             git -c user.name='Android integration fixture' -c user.email='fixture@example.invalid' merge --no-ff --no-edit "$commit"
             git merge-base --is-ancestor "$commit" HEAD
           done
           test -z "$(git status --porcelain)"
-          check_tree 248 4e2d0bc6ac0d962845c9c64414eacefa3c268d8e6f5319480640c98102aeb3a8
+          check_tree 248 4b907a2e11110f9f5451eddfa72be496527925cb5817219c8d50b21030b1f5b4
           git log -1 --format='%H %P %T'
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
         with:
