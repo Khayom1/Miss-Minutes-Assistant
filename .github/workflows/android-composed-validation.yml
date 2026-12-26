@@ -112,3 +112,254 @@ jobs:
           path: app/build/outputs/androidTest-results/**/TEST-*.xml
           if-no-files-found: ignore
           retention-days: 7
+
+  strict-round-lifecycle-overlay:
+    name: Strict tool loop + exact test-only lifecycle overlay (API 34)
+    if: ${{ github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'jarvis/m3-strict-tool-round-admission' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify exact base and overlay only the other draft's test harness
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git log -1 --format='%H %P %T'
+          test "$(git rev-parse HEAD^1)" = '55acc95fd32f44cadbc63b1cbfdbdfec5ad6235c'
+          test "$(git rev-parse HEAD^2)" = "$EXPECTED_HEAD"
+          p=app/src/androidTest/java/com/khayom1/missminutes/MainActivityTest.kt
+          test "$(git hash-object "$p")" = '3c39021c149322dead4cae973c8b23fb28d2c71f'
+          prior=ed3832dd78a88d7b36cd8666c07cd1cf388f2eca
+          git cat-file -e "$prior^{commit}" || git fetch --no-tags origin "$prior"
+          git show "$prior:$p" > "$p"
+          test "$(git hash-object "$p")" = '870355a40c05adad1d93efcc3feae49f5f474e4c'
+          test "$(git diff --name-only)" = "$p"
+          test -z "$(git ls-files --others --exclude-standard)"
+          printf 'Disposable overlay blob: %s\n' "$(git hash-object "$p")"
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+        with:
+          packages: "platform-tools"
+      - run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - uses: gradle/actions/wrapper-validation@ed408507eac070d1f99cc633dbcf757c94c7933a
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install matching API 34 emulator packages
+        run: sdkmanager --install "platforms;android-34" "system-images;android-34;google_apis;x86_64" "emulator" "platform-tools"
+      - name: Full existing synthetic instrumentation suite with test-only overlay
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          disable-linux-hw-accel: false
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: ./gradlew --no-daemon connectedDebugAndroidTest
+      - name: Require all cases including previously failing backup settings
+        if: always()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          cases = [case for report in Path("app/build/outputs/androidTest-results").rglob("TEST-*.xml")
+                   for case in ET.parse(report).getroot().iter("testcase")]
+          names = {(case.get("classname"), case.get("name")) for case in cases}
+          failed = [(case.get("classname"), case.get("name"), tag)
+                    for case in cases for tag in ("failure", "error", "skipped")
+                    if case.find(tag) is not None]
+          print(f"Executed {len(cases)} instrumentation tests; failures/skips: {failed}")
+          assert len(cases) == 130 and len(names) == 130, "Incomplete or duplicate evidence"
+          for name in ("settingsExposeEncryptedBackupAndRestoreControls",
+                       "settingsExposeLocalPluginPackageImportWithoutBackupPassword"):
+              assert ("com.khayom1.missminutes.MainActivityTest", name) in names, name
+          assert not failed, failed
+          PY
+      - name: Preserve test-only overlay result
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: strict-round-lifecycle-overlay-api34-result
+          path: app/build/outputs/androidTest-results/**/TEST-*.xml
+          if-no-files-found: ignore
+          retention-days: 7
+
+
+  current-three-lane-composition:
+    name: Exact chat, speech and tool admission composition (API 34)
+    if: ${{ github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'jarvis/m3-strict-tool-round-admission' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify exact source and compose pinned drafts locally
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -z "$(git symbolic-ref -q HEAD || true)"
+          test -z "$(git status --porcelain)"
+          test "$(git rev-parse HEAD^1)" = '55acc95fd32f44cadbc63b1cbfdbdfec5ad6235c'
+          test "$(git rev-parse HEAD^2)" = "$EXPECTED_HEAD"
+          # The only intentionally varying path is this diagnostic workflow.
+          # Every other tracked path/mode/blob must match the verified tree.
+          check_tree() {
+            python3 - "$1" "$2" <<'PYTHON'
+          import hashlib, subprocess, sys
+          lines = subprocess.check_output(["git", "ls-tree", "-r", "--full-tree", "HEAD"]).splitlines(keepends=True)
+          path = b".github/workflows/android-composed-validation.yml"
+          selected = [line for line in lines if line.split(b"\t", 1)[1].rstrip(b"\n") != path]
+          assert len(lines) == len(selected) + 1
+          assert len(selected) == int(sys.argv[1]), "Unexpected path count"
+          digest = hashlib.sha256(b"".join(sorted(selected, key=lambda line: line.split(b"\t",1)[1]))).hexdigest()
+          assert digest == sys.argv[2], f"Unexpected exact path/blob digest: {digest}"
+          print(f"Verified {len(selected)} exact paths/modes/blobs: {digest}")
+          PYTHON
+          }
+          check_tree 219 5cb8adc19eb4eb9bf1185c4d1b9637f0a179803791b2ef135ab13b23071693fe
+          for commit in f78bb1b874565791cef30a6c56569a48c063acb2 d70f859961542a516f38e809f392408fd32d371b; do
+            git cat-file -e "$commit^{commit}" || git fetch --no-tags origin "$commit"
+            git merge-base --is-ancestor '55acc95fd32f44cadbc63b1cbfdbdfec5ad6235c' "$commit"
+            git -c user.name='Android integration fixture' -c user.email='fixture@example.invalid' merge --no-ff --no-edit "$commit"
+            git merge-base --is-ancestor "$commit" HEAD
+          done
+          test -z "$(git status --porcelain)"
+          check_tree 248 4e2d0bc6ac0d962845c9c64414eacefa3c268d8e6f5319480640c98102aeb3a8
+          git log -1 --format='%H %P %T'
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+        with:
+          packages: "platform-tools"
+      - run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - uses: gradle/actions/wrapper-validation@ed408507eac070d1f99cc633dbcf757c94c7933a
+      - name: Verify locks and run composed JVM builds and lint
+        run: |
+          ./gradlew --no-daemon -p app dependencies --write-locks > /tmp/three-lane-resolved-dependencies.txt
+          git diff --exit-code -- app/gradle.lockfile
+          ./gradlew --no-daemon clean testDebugUnitTest assembleDebug lintDebug assembleRelease lintRelease
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install matching API 34 emulator packages
+        run: sdkmanager --install "platforms;android-34" "system-images;android-34;google_apis;x86_64" "emulator" "platform-tools"
+      - name: Full pinned current three-lane synthetic instrumentation suite
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          disable-linux-hw-accel: false
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          # Preserve the actual test exit code; report only synthetic role lifecycle markers
+          # before the emulator is torn down. This does not retry or bypass a failure.
+          script: |
+            status=0; ./gradlew --no-daemon connectedDebugAndroidTest || status=$?; if [ "$status" -ne 0 ]; then adb logcat -d -s RoleLifecycleDiagnostic:I ActivityScenario:I || true; fi; exit "$status"
+      - name: Require 158 exact complete unique cases and named safety fixtures
+        if: always()
+        run: |
+          python3 - <<'PY'
+          """Verify complete, unique native results from pinned three-lane composition."""
+          from pathlib import Path
+          import sys
+          import xml.etree.ElementTree as ET
+          
+          CHAT="com.khayom1.missminutes.ChatComposerAccessibilityTest"
+          SPEECH="com.khayom1.missminutes.ai.SpeechProviderFakeLifecycleTest"
+          TTS="com.khayom1.missminutes.ai.TtsProviderFakeTransportTest"
+          ACTIVITY="com.khayom1.missminutes.MainActivityTest"
+          ROLE="com.khayom1.missminutes.AssistantRoleSettingsPanelTest"
+          ROLE_REGISTRY="com.khayom1.missminutes.AssistantRoleLifecycleRegistryTest"
+          EXPECTED={
+              CHAT: {
+                  "tajikChatDistinguishesPendingStatusFromCancelAndSend",
+                  "failedUserSaveKeepsOriginalDraftAndExplicitRetrySavesOnce",
+                  "providerFailureAfterConfirmedSaveDoesNotRestoreDuplicateDraft",
+                  "cancellationDuringLocalSaveDoesNotSendOrClearNewerDraft",
+                  "committedActiveDeleteThenReloadFailureFencesSendUntilExplicitSelection",
+                  "configurationStyleRestorationPreservesTwoExactUnsentDraftsWithoutProvider",
+              },
+              SPEECH: {
+                  "unavailableClosedAndOffMainNeverCreate",
+                  "startupDeadlineReleasesExactlyOnceAndNeverRetries",
+                  "readyOrBeginningReleasesStartupAndEndpointOnlyArmsOnce",
+                  "endpointWithoutReadinessAndMissingFinalIsBounded",
+                  "replacementStopAndCloseInvalidateAllOldCallbacksAndDeadlines",
+                  "rejectedOrThrowingQueueFailsClosedBeforeCaptureOrAfterEndpoint",
+                  "createStartAndBlankTerminalErrorsReleaseAndAllowExplicitRetry",
+              },
+              TTS: {
+                  "synchronousInitIsQueuedAndOnlyOfflineVoiceCanSpeak",
+                  "exactUnicodeChunksDeliveredOneAtATimeNoDuplicateTerminal",
+                  "missingStartupTimesOutOnceAndNeverRetries",
+                  "explicitStopReplacementAndCloseIgnoreOldCallbacks",
+                  "voiceDriftAndLimitChangeFailBeforeNextChunk",
+                  "failedScheduleOrSpeakFailsClosedWithoutRepeatedRequest",
+                  "listenerFailureNetworkOnlyAndFailedStopNeverSpeakAgain",
+                  "missingRequestedLanguageNeverFallsBackToDifferentDeviceDefault",
+                  "queuedOlderStopCleanupCannotStopNewMainPlayback",
+                  "offMainStopRevokesAlreadyQueuedTerminalBeforeCleanup",
+                  "rejectedOffMainCleanupStillRevokesQueuedContinuation",
+                  "queuedObsoleteSpeakAndCloseCannotAdmitNewPlatformChunk",
+              },
+              ROLE: {"returningFromSettingsRefreshesReadOnlyStatusAndNeverRequestsTheRole"},
+              ROLE_REGISTRY: {"syntheticResumeRefreshesOnlyReadOnlyRoleStatus"},
+              ACTIVITY: {
+                  "settingsExposeEncryptedBackupAndRestoreControls",
+                  "settingsExposeLocalPluginPackageImportWithoutBackupPassword",
+              },
+          }
+          
+          def verify(root: Path):
+              cases = [case for report in root.rglob("TEST-*.xml")
+                       for case in ET.parse(report).getroot().iter("testcase")]
+              names = {(c.get("classname"), c.get("name")) for c in cases}
+              failed = [(c.get("classname"), c.get("name"), tag) for c in cases
+                        for tag in ("error", "failure", "skipped") if c.find(tag) is not None]
+              for case in cases:
+                  if case.get("classname") in {ROLE, ROLE_REGISTRY}:
+                      for tag in ("failure", "error"):
+                          detail = case.find(tag)
+                          if detail is not None:
+                              print("Role lifecycle failure stack:", (detail.text or "")[:16000])
+              assert len(cases) == 158 and len(names) == 158, "Incomplete/duplicate evidence"
+              assert all(c and n for c,n in names), "Unnamed result"
+              for qualified, methods in EXPECTED.items():
+                  for method in methods:
+                      assert (qualified, method) in names, (qualified, method)
+              assert not failed, failed
+              print("Verified 158 unique passing composed API34 cases, including all 29 exact names.")
+          
+          if __name__ == "__main__":
+              verify(Path("app/build/outputs/androidTest-results"))
+          PY
+      - name: Preserve current composed synthetic instrumentation results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: current-three-lane-api34-result
+          path: app/build/outputs/androidTest-results/**/TEST-*.xml
+          if-no-files-found: ignore
+          retention-days: 7
