@@ -138,6 +138,7 @@ Do not commit keystores, passwords, API keys, signing credentials, or local secr
 
 ## Documentation
 
+- [First run and AI privacy](docs/FIRST_RUN_AND_AI_PRIVACY.md) — configure the current DeepSeek provider and understand local storage, network use, and offline capability boundaries.
 - [Unified integration plan](docs/UNIFIED_INTEGRATION_PLAN.md) — architecture, implemented integration boundaries, validation evidence, and known gaps.
 - [In-app updates](docs/IN_APP_UPDATES.md) — update flow and related implementation notes.
 - [Monitoring documentation](docs/monitoring/) — project monitoring and operational records.
