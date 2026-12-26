@@ -233,14 +233,14 @@ jobs:
           PYTHON
           }
           check_tree 219 5cb8adc19eb4eb9bf1185c4d1b9637f0a179803791b2ef135ab13b23071693fe
-          for commit in da2b2c416ea18ac59bdecf57bf71f97e9cd5d967 fd76904b204159eb13c503a52638ecced30ad8d1; do
+          for commit in 73de8db2f76c48f834866e61f55e46c44b3edd9b e67b54958c7003df8f21e81e90c53678300913bf; do
             git cat-file -e "$commit^{commit}" || git fetch --no-tags origin "$commit"
             git merge-base --is-ancestor '55acc95fd32f44cadbc63b1cbfdbdfec5ad6235c' "$commit"
             git -c user.name='Android integration fixture' -c user.email='fixture@example.invalid' merge --no-ff --no-edit "$commit"
             git merge-base --is-ancestor "$commit" HEAD
           done
           test -z "$(git status --porcelain)"
-          check_tree 235 ff74c04a589c389cb5c72c0b0c83a427a0baf3de4f198c3cd7a177fe40201c15
+          check_tree 243 e3c74b2159d13c29e79e674276aeb2e8221b5e03c93427c29f68e0532607e502
           git log -1 --format='%H %P %T'
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
         with:
@@ -274,7 +274,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
           script: ./gradlew --no-daemon connectedDebugAndroidTest
-      - name: Require 144 exact complete unique cases and named safety fixtures
+      - name: Require 153 exact complete unique cases and named safety fixtures
         if: always()
         run: |
           python3 - <<'PY'
@@ -285,6 +285,7 @@ jobs:
           
           CHAT="com.khayom1.missminutes.ChatComposerAccessibilityTest"
           SPEECH="com.khayom1.missminutes.ai.SpeechProviderFakeLifecycleTest"
+          TTS="com.khayom1.missminutes.ai.TtsProviderFakeTransportTest"
           ACTIVITY="com.khayom1.missminutes.MainActivityTest"
           EXPECTED={
               CHAT: {
@@ -292,6 +293,7 @@ jobs:
                   "failedUserSaveKeepsOriginalDraftAndExplicitRetrySavesOnce",
                   "providerFailureAfterConfirmedSaveDoesNotRestoreDuplicateDraft",
                   "cancellationDuringLocalSaveDoesNotSendOrClearNewerDraft",
+                  "committedActiveDeleteThenReloadFailureFencesSendUntilExplicitSelection",
               },
               SPEECH: {
                   "unavailableClosedAndOffMainNeverCreate",
@@ -301,6 +303,16 @@ jobs:
                   "replacementStopAndCloseInvalidateAllOldCallbacksAndDeadlines",
                   "rejectedOrThrowingQueueFailsClosedBeforeCaptureOrAfterEndpoint",
                   "createStartAndBlankTerminalErrorsReleaseAndAllowExplicitRetry",
+              },
+              TTS: {
+                  "synchronousInitIsQueuedAndOnlyOfflineVoiceCanSpeak",
+                  "exactUnicodeChunksDeliveredOneAtATimeNoDuplicateTerminal",
+                  "missingStartupTimesOutOnceAndNeverRetries",
+                  "explicitStopReplacementAndCloseIgnoreOldCallbacks",
+                  "voiceDriftAndLimitChangeFailBeforeNextChunk",
+                  "failedScheduleOrSpeakFailsClosedWithoutRepeatedRequest",
+                  "listenerFailureNetworkOnlyAndFailedStopNeverSpeakAgain",
+                  "missingRequestedLanguageNeverFallsBackToDifferentDeviceDefault",
               },
               ACTIVITY: {
                   "settingsExposeEncryptedBackupAndRestoreControls",
@@ -314,13 +326,13 @@ jobs:
               names = {(c.get("classname"), c.get("name")) for c in cases}
               failed = [(c.get("classname"), c.get("name"), tag) for c in cases
                         for tag in ("error", "failure", "skipped") if c.find(tag) is not None]
-              assert len(cases) == 144 and len(names) == 144, "Incomplete/duplicate evidence"
+              assert len(cases) == 153 and len(names) == 153, "Incomplete/duplicate evidence"
               assert all(c and n for c,n in names), "Unnamed result"
               for qualified, methods in EXPECTED.items():
                   for method in methods:
                       assert (qualified, method) in names, (qualified, method)
               assert not failed, failed
-              print("Verified 144 unique passing composed API34 cases, including all 13 exact names.")
+              print("Verified 153 unique passing composed API34 cases, including all 22 exact names.")
           
           if __name__ == "__main__":
               verify(Path("app/build/outputs/androidTest-results"))
