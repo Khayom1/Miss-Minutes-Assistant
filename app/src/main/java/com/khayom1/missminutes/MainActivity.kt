@@ -3,11 +3,15 @@ package com.khayom1.missminutes
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import com.khayom1.missminutes.ai.AndroidAiRuntimeConfigStore
 import com.khayom1.missminutes.ai.AndroidDeepSeekApiKeyStore
+import com.khayom1.missminutes.ai.AndroidLocalModelManager
 import com.khayom1.missminutes.ai.AndroidSpeechInputProvider
 import com.khayom1.missminutes.ai.AndroidTtsProvider
-import com.khayom1.missminutes.ai.DeepSeekApiKeySource
-import com.khayom1.missminutes.ai.DirectDeepSeekProvider
+import com.khayom1.missminutes.ai.ConfigurableAiProvider
+import com.khayom1.missminutes.ai.LiteRtLocalAiProvider
+import com.khayom1.missminutes.ai.LlamaCppLocalAiProvider
+import com.khayom1.missminutes.ai.LocalModelAiProviderRouter
 import com.khayom1.missminutes.ai.OkHttpAiHttpTransport
 import com.khayom1.missminutes.ai.SpeechInputProvider
 import com.khayom1.missminutes.ai.TtsProvider
@@ -20,6 +24,7 @@ class MainActivity : ComponentActivity() {
     private var ttsProvider: TtsProvider? = null
     private var speechInputProvider: SpeechInputProvider? = null
     private var conversationStore: LocalConversationStore? = null
+    private var localAiProvider: LocalModelAiProviderRouter? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -27,9 +32,36 @@ class MainActivity : ComponentActivity() {
 
         val transport = OkHttpAiHttpTransport()
         val apiKeyStore = AndroidDeepSeekApiKeyStore(applicationContext)
-        val aiProvider = DirectDeepSeekProvider(
-            keySource = DeepSeekApiKeySource { apiKeyStore.load() },
-            transport = transport
+        val runtimeConfigStore = AndroidAiRuntimeConfigStore(applicationContext)
+        val localModelManager = AndroidLocalModelManager(applicationContext)
+        val onDeviceProvider = LiteRtLocalAiProvider(
+            context = applicationContext,
+            modelSource = { localModelManager.activeModel() },
+            configSource = { runtimeConfigStore.load() },
+            modelSuitabilitySource = { file ->
+                runtimeConfigStore.load().allowRiskyLocalModels ||
+                    localModelManager.hasEnoughAvailableMemoryNow(file)
+            }
+        )
+        val ggufProvider = LlamaCppLocalAiProvider(
+            context = applicationContext,
+            modelSource = { localModelManager.activeModel() },
+            modelSuitabilitySource = { file ->
+                runtimeConfigStore.load().allowRiskyLocalModels ||
+                    localModelManager.hasEnoughAvailableMemoryNow(file)
+            }
+        )
+        val localProvider = LocalModelAiProviderRouter(
+            modelSource = { localModelManager.activeModel() },
+            liteRtProvider = onDeviceProvider,
+            ggufProvider = ggufProvider
+        )
+        localAiProvider = localProvider
+        val aiProvider = ConfigurableAiProvider(
+            configSource = { runtimeConfigStore.load() },
+            apiKeySource = { apiKeyStore.load(runtimeConfigStore.load().providerName) },
+            transport = transport,
+            localProvider = localProvider
         )
         val offlineTts = AndroidTtsProvider(applicationContext)
         val speechInput = AndroidSpeechInputProvider(applicationContext)
@@ -63,5 +95,7 @@ class MainActivity : ComponentActivity() {
         speechInputProvider = null
         conversationStore?.close()
         conversationStore = null
+        localAiProvider?.close()
+        localAiProvider = null
     }
 }

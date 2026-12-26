@@ -140,6 +140,8 @@ import com.khayom1.missminutes.mcp.RemoteMcpDiscovery
 import com.khayom1.missminutes.mcp.RemoteMcpManager
 import com.khayom1.missminutes.mcp.RemoteMcpCallException
 import com.khayom1.missminutes.mcp.remoteMcpArgumentPreview
+import com.khayom1.missminutes.ai.AndroidAiRuntimeConfigStore
+import com.khayom1.missminutes.ai.AndroidLocalModelManager
 import com.khayom1.missminutes.ai.AiProviderException
 import com.khayom1.missminutes.ai.AiRequest
 import com.khayom1.missminutes.ai.AiRole
@@ -274,7 +276,7 @@ private fun copyFor(language: AppLanguage): UiCopy = when (language) {
         composerHint = "Message Miss Minutes",
         send = "Send",
         cancel = "Cancel",
-        gatewayNotice = "Chat, history and memory stay on this device. AI replies require your optional DeepSeek API key and go directly to DeepSeek over HTTPS. On-device AI inference is not available in this build.",
+        gatewayNotice = "Chat, history and memory stay on this device. Choose an OpenAI-compatible API provider or download a supported local model for offline chat.",
         you = "You",
         dashboardTitle = "Your workspace",
         dashboardBody = "A clear view of assistant capabilities and their connection status.",
@@ -283,8 +285,8 @@ private fun copyFor(language: AppLanguage): UiCopy = when (language) {
         memory = "Memory",
         deviceTools = "Android tools",
         notConnected = "Not connected",
-        providerConfigured = "DeepSeek configured · internet required",
-        providerNeedsKey = "DeepSeek API key required",
+        providerConfigured = "Provider configured · internet required",
+        providerNeedsKey = "Provider API key required",
         localAi = "On-device AI",
         localAiUnavailable = "Unavailable — no on-device inference engine is installed.",
         historyTitle = "Conversation history",
@@ -297,7 +299,7 @@ private fun copyFor(language: AppLanguage): UiCopy = when (language) {
         about = "About",
         version = "Version",
         guestAccount = "Guest (local only)",
-        apiKeyRequired = "Add your DeepSeek API key in Settings to use AI replies. Guest conversations remain on this device.",
+        apiKeyRequired = "Add the selected provider's API key in AI settings, or install a local model for offline chat. Guest conversations remain on this device.",
         account = "Account",
         sending = "Thinking…",
         sendFailed = "No response received. Check your connection and server configuration.",
@@ -324,7 +326,7 @@ private fun copyFor(language: AppLanguage): UiCopy = when (language) {
         composerHint = "Сообщение Miss Minutes",
         send = "Отправить",
         cancel = "Отмена",
-        gatewayNotice = "Чаты, история и память хранятся на устройстве. Ответы ИИ требуют API-ключ DeepSeek и отправляются напрямую в DeepSeek по HTTPS. Локальный запуск модели ИИ в этой сборке недоступен.",
+        gatewayNotice = "Чаты, история и память хранятся на устройстве. Выберите OpenAI-совместимый API или скачайте поддерживаемую локальную модель для офлайн-чата.",
         you = "Вы",
         dashboardTitle = "Ваше пространство",
         dashboardBody = "Состояние возможностей помощника и подключённых сервисов.",
@@ -333,8 +335,8 @@ private fun copyFor(language: AppLanguage): UiCopy = when (language) {
         memory = "Память",
         deviceTools = "Инструменты Android",
         notConnected = "Не подключено",
-        providerConfigured = "DeepSeek настроен · нужен интернет",
-        providerNeedsKey = "Требуется API-ключ DeepSeek",
+        providerConfigured = "Провайдер настроен · нужен интернет",
+        providerNeedsKey = "Требуется API-ключ провайдера",
         localAi = "Локальный ИИ",
         localAiUnavailable = "Недоступно — локальный движок ИИ не установлен.",
         historyTitle = "История диалогов",
@@ -347,7 +349,7 @@ private fun copyFor(language: AppLanguage): UiCopy = when (language) {
         about = "О приложении",
         version = "Версия",
         guestAccount = "Гость (только локально)",
-        apiKeyRequired = "Добавьте свой API-ключ DeepSeek в настройках. Гостевые диалоги остаются на устройстве.",
+        apiKeyRequired = "Добавьте API-ключ выбранного провайдера в настройках ИИ или установите локальную модель для офлайн-чата. Гостевые диалоги остаются на устройстве.",
         account = "Аккаунт",
         sending = "Думаю…",
         sendFailed = "Ответ не получен. Проверьте подключение и ключ DeepSeek.",
@@ -374,7 +376,7 @@ private fun copyFor(language: AppLanguage): UiCopy = when (language) {
         composerHint = "Ба Miss Minutes паём нависед",
         send = "Фиристодан",
         cancel = "Бекор кардан",
-        gatewayNotice = "Чат, таърих ва хотира дар ҳамин телефон нигоҳ дошта мешаванд. Барои ҷавобҳои AI калиди шахсии DeepSeek лозим аст; дархост тавассути HTTPS мустақиман ба DeepSeek меравад. Иҷрои модели AI дар худи телефон дар ин версия дастрас нест.",
+        gatewayNotice = "Чат, таърих ва хотира дар телефон мемонанд. Провайдери мувофиқи OpenAI API-ро интихоб кунед ё барои чати офлайн модели маҳаллиро зеркашӣ кунед.",
         you = "Шумо",
         dashboardTitle = "Муҳити кории шумо",
         dashboardBody = "Ҳолати имкониятҳо ва пайвасти хидматҳои ёвар.",
@@ -383,8 +385,8 @@ private fun copyFor(language: AppLanguage): UiCopy = when (language) {
         memory = "Хотира",
         deviceTools = "Абзорҳои Android",
         notConnected = "Пайваст нест",
-        providerConfigured = "DeepSeek танзим шудааст · интернет лозим",
-        providerNeedsKey = "Калиди API-и DeepSeek лозим аст",
+        providerConfigured = "Провайдер танзим шудааст · интернет лозим",
+        providerNeedsKey = "Калиди API-и провайдер лозим аст",
         localAi = "AI-и маҳаллӣ",
         localAiUnavailable = "Дастнорас — муҳаррики маҳаллии AI насб нашудааст.",
         historyTitle = "Таърихи гуфтугӯҳо",
@@ -397,7 +399,7 @@ private fun copyFor(language: AppLanguage): UiCopy = when (language) {
         about = "Дар бораи барнома",
         version = "Версия",
         guestAccount = "Меҳмон (танҳо маҳаллӣ)",
-        apiKeyRequired = "Барои ҷавоби AI калиди шахсии DeepSeek-ро дар Танзимот илова кунед. Гуфтугӯҳои меҳмонӣ танҳо дар телефон мемонанд.",
+        apiKeyRequired = "Барои ҷавоби AI калиди API-и провайдерро дар танзимоти AI илова кунед ё модели маҳаллиро барои чати офлайн насб кунед. Гуфтугӯҳои меҳмонӣ дар телефон мемонанд.",
         account = "Ҳисоб",
         sending = "Фикр карда истодаам…",
         sendFailed = "Ҷавоб гирифта нашуд. Пайвастшавӣ ва калиди DeepSeek-ро санҷед.",
@@ -440,7 +442,13 @@ fun MissMinutesApp(
         remoteA2aDiscovery = remoteA2aManager.discover()
     }
     val lifecycleOwner = LocalLifecycleOwner.current
+    val localModelManager = remember(context) { AndroidLocalModelManager(context) }
+    var localModelInstalled by remember(context) { mutableStateOf(localModelManager.activeModel() != null) }
     val appSettingsStore = remember(context) { AndroidAppSettingsStore(context) }
+    val aiRuntimeConfigStore = remember(context) { AndroidAiRuntimeConfigStore(context) }
+    var selectedAiProviderName by remember(context) {
+        mutableStateOf(aiRuntimeConfigStore.load().providerName)
+    }
     var selectedLanguageName by remember(context) {
         mutableStateOf(when (appSettingsStore.loadAppearance().language) { "ru" -> AppLanguage.Russian.name; "tg" -> AppLanguage.Tajik.name; else -> AppLanguage.English.name })
     }
@@ -556,6 +564,7 @@ fun MissMinutesApp(
     LaunchedEffect(isAppResumed) {
         if (isAppResumed) {
             pluginToolCatalogRevision++
+            localModelInstalled = localModelManager.activeModel() != null
         }
     }
     val wakePermissions = remember {
@@ -1303,10 +1312,12 @@ fun MissMinutesApp(
         ) startSpeechInput() else speechPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
     }
 
-    LaunchedEffect(apiKeyStore) {
+    LaunchedEffect(apiKeyStore, selectedAiProviderName) {
         apiKeyConfigured = withContext(Dispatchers.IO) {
-            runCatching { !apiKeyStore.load().isNullOrBlank() }.getOrDefault(false)
+            runCatching { !apiKeyStore.load(selectedAiProviderName).isNullOrBlank() }.getOrDefault(false)
         }
+        apiKeyInput = ""
+        apiKeyMessage = null
     }
 
     LaunchedEffect(conversationStore) {
@@ -1322,14 +1333,14 @@ fun MissMinutesApp(
         }
     }
 
-    val saveApiKey: () -> Unit = {
+    val saveApiKey: (String) -> Unit = { providerName ->
         val candidate = apiKeyInput.trim()
         if (candidate.isNotEmpty() && !apiKeySaving) {
             apiKeySaving = true
             apiKeyMessage = null
             scope.launch {
                 val result = withContext(Dispatchers.IO) {
-                    runCatching { apiKeyStore.save(candidate) }
+                    runCatching { apiKeyStore.save(providerName, candidate) }
                 }
                 apiKeySaving = false
                 result.onSuccess {
@@ -1343,9 +1354,9 @@ fun MissMinutesApp(
                 }.onFailure { error ->
                     apiKeyMessage = if (error is IllegalArgumentException) {
                         when (language) {
-                            AppLanguage.English -> "The key format looks invalid. Check your DeepSeek key."
-                            AppLanguage.Russian -> "Неверный формат ключа. Проверьте ключ DeepSeek."
-                            AppLanguage.Tajik -> "Формати калид нодуруст аст. Калиди DeepSeek-ро санҷед."
+                            AppLanguage.English -> "The key format looks invalid. Check the selected provider's API key."
+                            AppLanguage.Russian -> "Неверный формат ключа. Проверьте API-ключ выбранного провайдера."
+                            AppLanguage.Tajik -> "Формати калид нодуруст аст. Калиди API-и провайдерро санҷед."
                         }
                     } else {
                         when (language) {
@@ -1359,12 +1370,12 @@ fun MissMinutesApp(
         }
     }
 
-    val clearApiKey: () -> Unit = {
+    val clearApiKey: (String) -> Unit = { providerName ->
         if (!apiKeySaving) {
             apiKeySaving = true
             scope.launch {
                 val result = withContext(Dispatchers.IO) {
-                    runCatching { apiKeyStore.clear() }
+                    runCatching { apiKeyStore.clear(providerName) }
                 }
                 apiKeySaving = false
                 result.onSuccess {
@@ -1693,9 +1704,9 @@ fun MissMinutesApp(
                     } catch (_: AiProviderException.InvalidApiKey) {
                         if (requestGeneration == conversationGeneration) {
                             chatError = when (language) {
-                                AppLanguage.Tajik -> "DeepSeek ин калиди API-ро рад кард. Онро дар Танзимот санҷед ё иваз кунед."
-                                AppLanguage.Russian -> "DeepSeek отклонил этот API-ключ. Проверьте его или замените в настройках."
-                                AppLanguage.English -> "DeepSeek rejected this API key. Check it or replace it in Settings."
+                                AppLanguage.Tajik -> "Провайдер калиди API-ро рад кард. Онро дар танзимоти AI санҷед ё иваз кунед."
+                                AppLanguage.Russian -> "Выбранный провайдер отклонил API-ключ. Проверьте его или замените в настройках ИИ."
+                                AppLanguage.English -> "The selected provider rejected this API key. Check it or replace it in AI settings."
                             }
                         }
                     } catch (_: ConversationLimitReachedException) {
@@ -2160,7 +2171,13 @@ fun MissMinutesApp(
                                 } else {
                                     copy.providerNeedsKey
                                 },
-                                localAiStatus = copy.localAiUnavailable,
+                                localAiStatus = if (localModelInstalled) {
+                                    when (language) {
+                                        AppLanguage.Tajik -> "Модели маҳаллӣ насб шудааст · офлайн"
+                                        AppLanguage.Russian -> "Локальная модель установлена · офлайн"
+                                        AppLanguage.English -> "Local model installed · offline"
+                                    }
+                                } else copy.localAiUnavailable,
                                 voiceStatus = copy.voiceNeedsSetup
                             )
                             AppScreen.History -> HistoryScreen(
@@ -2191,7 +2208,16 @@ fun MissMinutesApp(
                                 apiKeyConfigured = apiKeyConfigured,
                                 apiKeyInput = apiKeyInput,
                                 apiKeyMessage = apiKeyMessage,
-                                onApiKeyInputChange = { apiKeyInput = it.take(512) },
+                                providerName = selectedAiProviderName,
+                                onProviderNameChange = {
+                                    val nextProvider = it.trim().take(80)
+                                    if (nextProvider != selectedAiProviderName) {
+                                        selectedAiProviderName = nextProvider
+                                        apiKeyInput = ""
+                                        apiKeyMessage = null
+                                    }
+                                },
+                                onApiKeyInputChange = { apiKeyInput = it.take(4_096) },
                                 onSaveApiKey = saveApiKey,
                                 onClearApiKey = clearApiKey,
                                 wakeEnabled = wakeEnabled,
@@ -3048,9 +3074,11 @@ private fun SettingsScreen(
     apiKeyConfigured: Boolean,
     apiKeyInput: String,
     apiKeyMessage: String?,
+    providerName: String,
+    onProviderNameChange: (String) -> Unit,
     onApiKeyInputChange: (String) -> Unit,
-    onSaveApiKey: () -> Unit,
-    onClearApiKey: () -> Unit,
+    onSaveApiKey: (String) -> Unit,
+    onClearApiKey: (String) -> Unit,
     wakeEnabled: Boolean,
     wakeMessage: String?,
     onEnableWakeListening: () -> Unit,
@@ -3194,64 +3222,25 @@ private fun SettingsScreen(
                 )
             }
         }
-        SettingsSectionHeader(if (language == AppLanguage.Tajik) "Зеҳни сунъӣ ва овоз" else if (language == AppLanguage.Russian) "ИИ и голос" else "AI & voice", sectionDescriptions[1], Modifier.testTag("settings_section_ai"))
-        val keyTitle = when (language) {
-            AppLanguage.English -> "DeepSeek API key"
-            AppLanguage.Russian -> "Ключ API DeepSeek"
-            AppLanguage.Tajik -> "Калиди API-и DeepSeek"
-        }
-        val keyHint = when (language) {
-            AppLanguage.English -> "Paste your personal API key. It is encrypted with Android Keystore and stays on this phone."
-            AppLanguage.Russian -> "Вставьте личный API-ключ. Он шифруется Android Keystore и остаётся на этом телефоне."
-            AppLanguage.Tajik -> "Калиди шахсии худро гузоред. Он бо Android Keystore рамзгузорӣ шуда, дар ҳамин телефон мемонад."
-        }
-        val keyPlaceholder = when (language) {
-            AppLanguage.English -> "DeepSeek API key"
-            AppLanguage.Russian -> "Ключ DeepSeek"
-            AppLanguage.Tajik -> "Калиди DeepSeek"
-        }
-        val keySaved = when (language) {
-            AppLanguage.English -> "Key is stored securely on this device."
-            AppLanguage.Russian -> "Ключ безопасно хранится на устройстве."
-            AppLanguage.Tajik -> "Калид дар телефон бехатар нигоҳ дошта мешавад."
-        }
-        val saveLabel = when (language) {
-            AppLanguage.English -> "Save API key"
-            AppLanguage.Russian -> "Сохранить ключ"
-            AppLanguage.Tajik -> "Нигоҳ доштани калид"
-        }
-        val removeLabel = when (language) {
-            AppLanguage.English -> "Remove key"
-            AppLanguage.Russian -> "Удалить ключ"
-            AppLanguage.Tajik -> "Пок кардани калид"
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(keyTitle, fontWeight = FontWeight.SemiBold)
-            Text(keyHint, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-            OutlinedTextField(
-                value = apiKeyInput,
-                onValueChange = onApiKeyInputChange,
-                modifier = Modifier.fillMaxWidth().testTag("deepseek_api_key"),
-                label = { Text(keyPlaceholder) },
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done)
-            )
-            if (apiKeyConfigured) {
-                Text(keySaved, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
-            }
-            if (apiKeyMessage != null) {
-                Text(apiKeyMessage, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onSaveApiKey, enabled = apiKeyInput.isNotBlank() && !isBusy) {
-                    Text(saveLabel)
-                }
-                if (apiKeyConfigured) {
-                    TextButton(onClick = onClearApiKey, enabled = !isBusy) { Text(removeLabel) }
-                }
-            }
-        }
+        SettingsSectionHeader(
+            if (language == AppLanguage.Tajik) "Зеҳни сунъӣ ва овоз"
+            else if (language == AppLanguage.Russian) "ИИ и голос"
+            else "AI & voice",
+            sectionDescriptions[1],
+            Modifier.testTag("settings_section_ai")
+        )
+        AiRuntimeSettingsPanel(
+            language = language,
+            apiKeyConfigured = apiKeyConfigured,
+            apiKeyInput = apiKeyInput,
+            apiKeyMessage = apiKeyMessage,
+            providerName = providerName,
+            onProviderNameChange = onProviderNameChange,
+            isBusy = isBusy,
+            onApiKeyInputChange = onApiKeyInputChange,
+            onSaveApiKey = onSaveApiKey,
+            onClearApiKey = onClearApiKey
+        )
         SettingsSectionHeader(if (language == AppLanguage.Tajik) "Идоракунии ёвар" else if (language == AppLanguage.Russian) "Управление помощником" else "Assistant controls", sectionDescriptions[2], Modifier.testTag("settings_section_assistant"))
         AssistantRoleSettingsPanel()
         val overlayContext = LocalContext.current
@@ -3873,9 +3862,9 @@ private fun SettingsScreen(
             }
             Text(
                 when (language) {
-                    AppLanguage.English -> "Off by default. When enabled, saved notes are sent to DeepSeek with your next message."
-                    AppLanguage.Russian -> "По умолчанию выключено. При включении сохранённые заметки отправляются в DeepSeek вместе со следующим сообщением."
-                    AppLanguage.Tajik -> "Бо нобаёнӣ хомӯш аст. Ҳангоми фаъол кардан, хотира бо паёми навбатӣ ба DeepSeek фиристода мешавад."
+                    AppLanguage.English -> "Off by default. When enabled, saved notes are sent to your selected AI provider with your next message."
+                    AppLanguage.Russian -> "По умолчанию выключено. При включении сохранённые заметки отправляются выбранному провайдеру ИИ вместе со следующим сообщением."
+                    AppLanguage.Tajik -> "Бо нобаёнӣ хомӯш аст. Ҳангоми фаъол кардан, хотира бо паёми навбатӣ ба провайдери интихобшудаи AI фиристода мешавад."
                 },
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall
