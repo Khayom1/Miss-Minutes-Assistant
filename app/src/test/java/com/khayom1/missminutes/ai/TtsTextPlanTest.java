@@ -28,6 +28,25 @@ public class TtsTextPlanTest {
         assertEquals(3999, chunks.get(0).length());
         assertEquals(text, String.join("", chunks));
     }
+    @Test public void keepsRegionalIndicatorFlagsTogetherWhenTheyFit() {
+        String flag = "\uD83C\uDDE9\uD83C\uDDF2";
+        String text = "x" + flag + "y";
+        List<String> chunks = TtsTextPlan.plan(text, 4, Locale.ROOT);
+        assertEquals(text, String.join("", chunks));
+        assertEquals("x", chunks.get(0));
+        assertEquals(flag + "y", chunks.get(1));
+    }
+
+    @Test public void keepsEmojiTagFlagsTogetherWhenTheyFit() {
+        String tagFlag = "\uD83C\uDFF4\uDB40\uDC67\uDB40\uDC62"
+                + "\uDB40\uDC65\uDB40\uDC6E\uDB40\uDC67\uDB40\uDC7F";
+        String text = "x" + tagFlag + "y";
+        List<String> chunks = TtsTextPlan.plan(text, tagFlag.length(), Locale.ROOT);
+        assertEquals(text, String.join("", chunks));
+        assertEquals("x", chunks.get(0));
+        assertEquals(tagFlag + "y", chunks.get(1));
+    }
+
     @Test public void failsClosedForInvalidOrExcessiveInput() {
         assertThrows(IllegalArgumentException.class, () -> TtsTextPlan.plan("x".repeat(64001), 4000, Locale.ROOT));
         assertThrows(IllegalArgumentException.class, () -> TtsTextPlan.plan("x".repeat(257), 1, Locale.ROOT));
