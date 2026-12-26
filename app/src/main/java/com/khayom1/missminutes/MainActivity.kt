@@ -3,6 +3,7 @@ package com.khayom1.missminutes
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.lifecycle.ViewModelProvider
 import com.khayom1.missminutes.ai.AndroidDeepSeekApiKeyStore
 import com.khayom1.missminutes.ai.AndroidSpeechInputProvider
 import com.khayom1.missminutes.ai.AndroidTtsProvider
@@ -14,6 +15,7 @@ import com.khayom1.missminutes.ai.TtsProvider
 import com.khayom1.missminutes.memory.AndroidKeystoreConversationCipher
 import com.khayom1.missminutes.memory.LocalConversationStore
 import com.khayom1.missminutes.ui.MissMinutesApp
+import com.khayom1.missminutes.ui.InactiveComposerDraftRetainer
 import com.khayom1.missminutes.update.UpdateScheduler
 
 class MainActivity : ComponentActivity() {
@@ -42,13 +44,15 @@ class MainActivity : ComponentActivity() {
         speechInputProvider = speechInput
         conversationStore = localConversationStore
 
+        val inactiveDraftRetainer = ViewModelProvider(this)[InactiveComposerDraftRetainer::class.java]
         setContent {
             MissMinutesApp(
                 aiProvider = aiProvider,
                 apiKeyStore = apiKeyStore,
                 ttsProvider = offlineTts,
                 speechInputProvider = speechInput,
-                conversationStore = localConversationStore
+                conversationStore = localConversationStore,
+                inactiveDraftRetainer = inactiveDraftRetainer
             )
         }
     }
