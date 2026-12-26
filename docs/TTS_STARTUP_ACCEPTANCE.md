@@ -27,3 +27,45 @@ controls. Local Java fixtures passed 121 partition groups and 100 deterministic 
 JUnit and static adapter checks do not run Android speech synthesis. Native
 Android Kotlin compilation, engine callback/stop timing and real device
 acceptance remain pending.
+
+### Proposed fake transport integration
+
+A narrow internal factory/engine/dispatcher boundary preserves the real public
+Context constructor, Android's on-device voice metadata, the native maximum
+input length and QUEUE_FLUSH. Only the production adapter creates
+TextToSpeech; the fake acceptance uses the actual AndroidTtsProvider
+orchestrator with an in-memory voice list, synthetic callback listener and
+deterministic dispatcher. It neither instantiates an Android TTS engine nor
+plays audio. Seven proposed API 34 tests cover synchronous init ordering,
+offline selection, exact sequential Unicode chunks, a missing startup callback,
+late/duplicate callback isolation through replacement/stop/close, voice or
+limit drift, scheduler and speak rejection, failed listener setup/network-only
+voices and failed stop. Each native test is intended to assert precise request
+counts and terminal behavior, with no automatic retry. The pure Java planner
+and startup identity tests and source checks are local evidence only. Kotlin
+compilation, native fake-transport execution, actual engine/voice/audio and
+physical-device acceptance remain separate gates. The existing green PR
+continues to use the previous exact transport until the new candidate is
+verified.
+
+### Requested language is authoritative (next candidate)
+
+If the configured requested language has no installed offline voice, the
+provider reports unavailable instead of silently choosing a voice for a
+different device-default language. Existing same-language quality selection and
+per-chunk offline voice identity validation remain unchanged. The added fake
+transport fixture supplies only a voice for the current device default and
+requests a different language; it expects no native request or voice config.
+No global locale, real TTS engine, permission, capture or audio is used by
+the fixture. It is prepared but not executed on Android here. MainActivity
+currently constructs the default provider from the device locale; passing
+the explicit app-language choice per utterance requires coordinated UI/API
+work and is not claimed here.
+
+The owned draft adds a public-repository, same-repository API 34 diagnostic
+restricted to the M2 branch. It runs exactly the seven fake speech-recognition
+and eight fake TTS-transport cases, records checkout identity, and checks the
+15 actual XML testcase identities and results, rejecting missing, duplicate,
+failed or skipped cases. No permission grant, live microphone or audio output
+is part of this diagnostic. This does not replace the full Android CI or
+evidence on an actual device.

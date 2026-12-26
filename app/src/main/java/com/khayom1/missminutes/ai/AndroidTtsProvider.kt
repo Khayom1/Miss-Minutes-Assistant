@@ -32,13 +32,71 @@ interface TtsProvider {
     fun close()
 }
 
-class AndroidTtsProvider(
-    context: Context,
-    private val locale: Locale = Locale.getDefault()
+/** Internal transport seam. The production adapter is the only platform engine creator. */
+internal interface TtsEngineHandle {
+    val voices: Set<Voice>?
+    val voice: Voice?
+    fun setOnUtteranceProgressListener(listener: UtteranceProgressListener): Int
+    fun setLanguage(locale: Locale): Int
+    fun setVoice(voice: Voice): Int
+    fun setSpeechRate(rate: Float): Int
+    fun setPitch(pitch: Float): Int
+    fun speak(text: String, utteranceId: String): Int
+    fun stop(): Int
+    fun shutdown()
+}
+
+internal interface TtsEngineFactory {
+    fun create(onInit: (Int) -> Unit): TtsEngineHandle
+    fun maxSpeechInputLength(): Int
+}
+
+private class PlatformTtsFactory(private val appContext: Context) : TtsEngineFactory {
+    override fun maxSpeechInputLength(): Int = TextToSpeech.getMaxSpeechInputLength()
+    override fun create(onInit: (Int) -> Unit): TtsEngineHandle {
+        val engine = TextToSpeech(appContext) { status -> onInit(status) }
+        return object : TtsEngineHandle {
+            override val voices: Set<Voice>? get() = engine.voices
+            override val voice: Voice? get() = engine.voice
+            override fun setOnUtteranceProgressListener(listener: UtteranceProgressListener): Int =
+                engine.setOnUtteranceProgressListener(listener)
+            override fun setLanguage(locale: Locale): Int = engine.setLanguage(locale)
+            override fun setVoice(voice: Voice): Int = engine.setVoice(voice)
+            override fun setSpeechRate(rate: Float): Int = engine.setSpeechRate(rate)
+            override fun setPitch(pitch: Float): Int = engine.setPitch(pitch)
+            override fun speak(text: String, utteranceId: String): Int =
+                engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+            override fun stop(): Int = engine.stop()
+            override fun shutdown() = engine.shutdown()
+        }
+    }
+}
+
+/** post must enqueue, not execute inline, including when called on main. */
+internal interface TtsMainDispatcher {
+    fun isMain(): Boolean
+    fun post(task: Runnable): Boolean
+    fun postDelayed(task: Runnable, delayMillis: Long): Boolean
+    fun removeCallbacks(task: Runnable)
+}
+
+private class PlatformTtsDispatcher : TtsMainDispatcher {
+    private val handler = Handler(Looper.getMainLooper())
+    override fun isMain(): Boolean = Looper.myLooper() == Looper.getMainLooper()
+    override fun post(task: Runnable): Boolean = handler.post(task)
+    override fun postDelayed(task: Runnable, delayMillis: Long): Boolean = handler.postDelayed(task, delayMillis)
+    override fun removeCallbacks(task: Runnable) = handler.removeCallbacks(task)
+}
+
+class AndroidTtsProvider internal constructor(
+    private val factory: TtsEngineFactory,
+    private val main: TtsMainDispatcher,
+    private val locale: Locale
 ) : TtsProvider {
-    private val appContext = context.applicationContext
-    private val main = Handler(Looper.getMainLooper())
-    private var engine: TextToSpeech? = null
+    constructor(context: Context, locale: Locale = Locale.getDefault()) :
+        this(PlatformTtsFactory(context.applicationContext), PlatformTtsDispatcher(), locale)
+
+    private var engine: TtsEngineHandle? = null
     private var ready = false
     private var closed = false
     private var configured = false
@@ -58,7 +116,7 @@ class AndroidTtsProvider(
     private val startupWaitMillis = 10_000L
 
     private fun onMain(block: () -> Unit) {
-        if (Looper.myLooper() == Looper.getMainLooper()) block()
+        if (main.isMain()) block()
         else main.post { block() }
     }
 
@@ -66,7 +124,7 @@ class AndroidTtsProvider(
         onMain {
             if (!closed) {
                 try {
-                    val created = TextToSpeech(appContext) { status ->
+                    val created = factory.create { status ->
                         // Always post: even a synchronous constructor callback must
                         // run after the engine and listener are installed.
                         main.post { configure(status) }
@@ -104,9 +162,11 @@ class AndroidTtsProvider(
             val candidates = installed.map { voice ->
                 TtsVoiceCandidate(voice.name, voice.locale.toLanguageTag(), voice.quality, voice.isNetworkConnectionRequired)
             }
+            // A missing requested language is not permission to pronounce text
+            // in the device's different language, even with an offline voice.
             val candidate = selectBestOfflineTtsVoice(candidates, locale)
-                ?: if (locale != Locale.getDefault()) selectBestOfflineTtsVoice(candidates, Locale.getDefault()) else null
-            val voice = candidate?.let { chosen ->
+                ?: return
+            val voice = candidate.let { chosen ->
                 installed.firstOrNull { v -> v.name == chosen.name && v.locale.toLanguageTag() == chosen.languageTag && !v.isNetworkConnectionRequired }
             }
                 ?: return
@@ -122,7 +182,7 @@ class AndroidTtsProvider(
         }
     }
 
-    private fun isSelectedOfflineVoice(tts: TextToSpeech): Boolean {
+    private fun isSelectedOfflineVoice(tts: TtsEngineHandle): Boolean {
         val expected = selectedVoice ?: return false
         val actual = tts.voice ?: return false
         return !actual.isNetworkConnectionRequired && actual.name == expected.name && actual.locale == expected.locale
@@ -135,7 +195,7 @@ class AndroidTtsProvider(
         }
         val chunks = try {
             if (text.isBlank()) throw IllegalArgumentException("Empty speech text")
-            TtsTextPlan.plan(text, TextToSpeech.getMaxSpeechInputLength(), selectedVoice?.locale ?: locale)
+            TtsTextPlan.plan(text, factory.maxSpeechInputLength(), selectedVoice?.locale ?: locale)
         } catch (_: Exception) {
             onError()
             return@onMain
@@ -181,7 +241,7 @@ class AndroidTtsProvider(
         }
         try {
             val chunk = current.chunks[current.next]
-            if (!isSelectedOfflineVoice(tts) || chunk.length > TextToSpeech.getMaxSpeechInputLength()) {
+            if (!isSelectedOfflineVoice(tts) || chunk.length > factory.maxSpeechInputLength()) {
                 fail(current)
                 return
             }
@@ -191,7 +251,7 @@ class AndroidTtsProvider(
                 fail(current)
                 return
             }
-            if (tts.speak(chunk, TextToSpeech.QUEUE_FLUSH, null, id) != TextToSpeech.SUCCESS) fail(current)
+            if (tts.speak(chunk, id) != TextToSpeech.SUCCESS) fail(current)
         } catch (_: Exception) {
             fail(current)
         }
