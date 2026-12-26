@@ -1,5 +1,7 @@
 # Local draft durability
 
+**Source status:** PR [#112](https://github.com/Khayom1/Miss-Minutes-Assistant/pull/112) merged on December 26 after [139 API 34 instrumentation cases](https://github.com/Khayom1/Miss-Minutes-Assistant/actions/runs/51883612137), six focused typed-chat cases and two isolated role-lifecycle cases passed. The historical candidate descriptions below document implementation boundaries; physical-device, actual microphone and process-death acceptance remain open.
+
 Typed chat keeps the exact raw draft until the local user-message transaction
 has returned successfully. A failed or unconfirmed save leaves the draft intact
 and does not invoke the provider. Because an unexpected storage error is not
@@ -111,7 +113,7 @@ checks 100 owner, recreation, abandoned lease, revision and clear groups.
 A new prepared Compose StateRestorationTester test preserves two exact unsent
 drafts across synthetic restoration and deliberately switches between them
 without any provider call. It is not physical rotation/process-death evidence.
-Current remote #112 remains unchanged until combined native validation.
+The merged #112 source is covered by the focused configuration-style restoration test; it is not process-death recovery.
 
 The active saveable-state snapshot can predate a later acknowledged send or
 clear; inactive entries are not durable tombstones. This configuration-only
