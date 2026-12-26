@@ -155,6 +155,14 @@ The integration plan is the authoritative place to check which protocol and auto
 7. Update the documentation when implementation status or user-visible behavior changes.
 8. Never describe planned functionality as shipped functionality.
 
+## Product publisher
+
+Miss Minutes Assistant is developed by **VEYROST**.
+
+Official company website: https://veyrost.com
+
+This publisher attribution identifies the product's developer. It does not replace the repository's applicable license or the separate license terms and notices of third-party dependencies and components.
+
 ## License
 
 This revision does not declare an explicit repository-wide license. See dependency notices and the applicable licenses of third-party components. A public repository does not by itself grant permission to reuse or redistribute the source code.
