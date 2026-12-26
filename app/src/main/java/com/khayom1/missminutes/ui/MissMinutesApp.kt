@@ -430,7 +430,8 @@ fun MissMinutesApp(
     ttsProvider: TtsProvider,
     apiKeyStore: DeepSeekApiKeyStore,
     speechInputProvider: SpeechInputProvider,
-    conversationStore: LocalConversationStore
+    conversationStore: LocalConversationStore,
+    inactiveDraftRetainer: InactiveComposerDraftRetainer? = null
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -706,8 +707,17 @@ fun MissMinutesApp(
         draftRevision = draftRevisionClock
         draft = value
     }
-    // Only the active draft is saved across recreation, as before.
-    val otherDrafts = remember { mutableMapOf<String, ComposerDraftSnapshot>() }
+    // Inactive drafts survive Activity configuration changes in memory only.
+    // Do not put the entire user's chat drafts in the saved-state Bundle.
+    val otherDrafts = remember(inactiveDraftRetainer) {
+        (inactiveDraftRetainer ?: InactiveComposerDraftRetainer()).newSession()
+    }
+    DisposableEffect(otherDrafts) {
+        // Activate only after successful composition, not during a potentially
+        // abandoned remember calculation. An old disposed lease cannot write.
+        otherDrafts.activate()
+        onDispose { otherDrafts.release() }
+    }
     var isRestoring by remember { mutableStateOf(true) }
     var conversationGeneration by remember { mutableStateOf(0L) }
     LaunchedEffect(conversationGeneration) { toolApprovalGate.rejectPending() }
@@ -952,17 +962,22 @@ fun MissMinutesApp(
     val copy = copyFor(language)
 
     fun selectComposerDraft(ownerId: String, conversationId: String?) {
-        if (draftOwnerId != ownerId) {
-            otherDrafts.clear()
-            replaceComposerDraft("")
-        } else if (draftConversationId != conversationId) {
-            draftConversationId?.let { previousId ->
-                if (draft.isEmpty()) otherDrafts.remove(previousId)
-                else otherDrafts[previousId] = ComposerDraftSnapshot(draft, draftRevision)
+        if (!otherDrafts.isCurrent(ownerId)) return
+        if (draftOwnerId != ownerId || draftConversationId != conversationId) {
+            if (draftOwnerId == ownerId) draftConversationId?.let { previousId ->
+                otherDrafts.stash(ownerId, previousId, draft, draftRevision)
             }
-            val restored = conversationId?.let(otherDrafts::remove)
+            val restored = conversationId?.let { otherDrafts.take(ownerId, it) }
             if (restored == null) replaceComposerDraft("")
             else {
+                draft = restored.text
+                draftRevision = restored.revision
+            }
+        } else {
+            // A configuration snapshot may precede a later draft switch.
+            // Prefer newer retained text for the same exact conversation.
+            val restored = conversationId?.let { otherDrafts.take(ownerId, it) }
+            if (restored != null && restored.revision > draftRevision) {
                 draft = restored.text
                 draftRevision = restored.revision
             }
@@ -980,11 +995,11 @@ fun MissMinutesApp(
     }
 
     fun clearCommittedComposerDraft(ownerId: String, conversationId: String, submitted: ComposerDraftSnapshot?) {
-        if (submitted == null || draftOwnerId != ownerId) return
+        if (submitted == null || draftOwnerId != ownerId || !otherDrafts.isCurrent(ownerId)) return
         if (draftConversationId == conversationId) {
             if (draftRevision == submitted.revision && draft == submitted.text) replaceComposerDraft("")
-        } else if (otherDrafts[conversationId] == submitted) {
-            otherDrafts.remove(conversationId)
+        } else {
+            otherDrafts.removeIfMatch(ownerId, conversationId, submitted.text, submitted.revision)
         }
     }
 
@@ -1038,7 +1053,9 @@ fun MissMinutesApp(
                 val useMemoryContext = conversationStore.isMemoryContextEnabled(ownerId)
                 Triple(selectedId, latest, Triple(storedMessages, storedMemory, Pair(days, useMemoryContext)))
             }
-            if (!conversationLoadGate.isCurrent(ticket)) return false
+            if (!conversationLoadGate.isCurrent(ticket) || !otherDrafts.bindOwner(ownerId)) return false
+            // A retained inactive revision can exceed a restored Bundle clock.
+            draftRevisionClock = maxOf(draftRevisionClock, draftRevision, otherDrafts.maxRevision(ownerId))
             val retainedConversationIds = snapshot.second.map { it.id }.toSet()
             val previousMissing = draftConversationId?.let { it !in retainedConversationIds } == true
             val draftAction = DetachedComposerDraftPolicy.resolve(
@@ -1056,7 +1073,7 @@ fun MissMinutesApp(
                 }
                 DetachedComposerDraftPolicy.Action.SELECT_NORMAL -> selectComposerDraft(ownerId, snapshot.first)
             }
-            otherDrafts.keys.retainAll(retainedConversationIds)
+            otherDrafts.retainOnly(ownerId, retainedConversationIds)
             currentOwnerId = ownerId
             activeConversationId = if (keepDetached) null else snapshot.first
             conversationSummaries = snapshot.second
@@ -2094,7 +2111,7 @@ fun MissMinutesApp(
                     try {
                         withContext(Dispatchers.IO) { conversationStore.deleteConversation(owner, id) }
                         if (!conversationLoadGate.isCurrent(ticket) || currentOwnerId != owner) return@launch
-                        otherDrafts.remove(id)
+                        otherDrafts.remove(owner, id)
                         if (draftOwnerId == owner && draftConversationId == id) detachComposerDraft(owner)
                         pendingDeleteConversationId = null
                         if (activeConversationId == id) {
@@ -2149,7 +2166,7 @@ fun MissMinutesApp(
                         if (!conversationLoadGate.isCurrent(ticket) || currentOwnerId != owner) return@launch
                         confirmDeleteAll = false
                         conversationRecoveryRequired = false
-                        otherDrafts.clear()
+                        otherDrafts.clear(owner)
                         replaceComposerDraft("")
                         draftConversationId = null
                         detachedDraft = false
@@ -2217,6 +2234,7 @@ fun MissMinutesApp(
                         if (!conversationLoadGate.isCurrent(ticket) || currentOwnerId != owner) return@launch
                         retentionDays = days
                         conversationSummaries = refreshed.first
+                        otherDrafts.retainOnly(owner, refreshed.first.map { it.id }.toSet())
                         memoryItems = refreshed.second
                         if (activeConversationId == null || conversationSummaries.none { it.id == activeConversationId }) {
                             // Confirmed absence: detach the draft before any attempted refresh.

@@ -7,6 +7,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.StateRestorationTester
+import com.khayom1.missminutes.ui.InactiveComposerDraftRetainer
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -46,6 +48,8 @@ import java.util.concurrent.atomic.AtomicReference
 @RunWith(AndroidJUnit4::class)
 class ChatComposerAccessibilityTest {
     private val composeRule = createAndroidComposeRule<ComponentActivity>()
+    private val restorationTester = StateRestorationTester(composeRule)
+    private val inactiveDraftRetainer = InactiveComposerDraftRetainer()
     private lateinit var conversationStore: LocalConversationStore
     private lateinit var databaseName: String
     private val aiProvider = FakeAiProvider()
@@ -138,7 +142,7 @@ class ChatComposerAccessibilityTest {
 
     @Before
     fun setUp() {
-        composeRule.setContent {
+        restorationTester.setContent {
             com.khayom1.missminutes.ui.MissMinutesApp(
                 aiProvider = aiProvider,
                 apiKeyStore = apiKeyStore,
@@ -156,7 +160,8 @@ class ChatComposerAccessibilityTest {
                     override fun stop() = Unit
                     override fun close() = Unit
                 },
-                conversationStore = conversationStore
+                conversationStore = conversationStore,
+                inactiveDraftRetainer = inactiveDraftRetainer
             )
         }
         waitForChatScreen()
@@ -397,6 +402,50 @@ class ChatComposerAccessibilityTest {
         assertTrue(conversationStore.getMessages(owner, recovered).isEmpty())
         assertTrue(conversationStore.getMessages(owner, first).any { it.content == firstText })
         assertEquals(sent, aiProvider.requestCount.get())
+    }
+
+    @Test
+    fun configurationStyleRestorationPreservesTwoExactUnsentDraftsWithoutProvider() {
+        fun inputText(): String = composeRule.onNodeWithTag("chat_input")
+            .fetchSemanticsNode().config[SemanticsProperties.EditableText].text
+        fun waitForDraft(expected: String) {
+            composeRule.waitUntil(timeoutMillis = 5_000) {
+                composeRule.onAllNodesWithTag("chat_input").fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty() &&
+                    composeRule.onAllNodesWithTag("conversation_load_status").fetchSemanticsNodes(atLeastOneRootRequired = false).isEmpty() &&
+                    inputText() == expected
+            }
+        }
+        fun open(id: String) {
+            composeRule.onNodeWithTag("app_menu").performClick()
+            composeRule.onNodeWithTag("main_nav_history").performClick()
+            composeRule.onNodeWithTag("history_open_$id").performClick()
+        }
+        waitForDraft("")
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            conversationStore.listConversations("guest-local").size == 1
+        }
+        val first = conversationStore.listConversations("guest-local").single().id
+        val firstDraft = "  Draft A 😀\nточно  "
+        val secondDraft = "Draft B\n  тоҷикӣ 😀 "
+        composeRule.onNodeWithTag("chat_input").performTextReplacement(firstDraft)
+        waitForDraft(firstDraft)
+        composeRule.onNodeWithTag("new_chat_action").performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            conversationStore.listConversations("guest-local").size == 2
+        }
+        val second = conversationStore.listConversations("guest-local").first { it.id != first }.id
+        waitForDraft("")
+        composeRule.onNodeWithTag("chat_input").performTextReplacement(secondDraft)
+        waitForDraft(secondDraft)
+        // Synthetic Compose saved-state restoration with the same retained
+        // in-memory owner. This is not a process-death or real rotation claim.
+        restorationTester.emulateSavedInstanceStateRestore()
+        waitForDraft(secondDraft)
+        open(first)
+        waitForDraft(firstDraft)
+        open(second)
+        waitForDraft(secondDraft)
+        assertEquals(0, aiProvider.requestCount.get())
     }
 
 }

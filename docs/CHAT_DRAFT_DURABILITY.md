@@ -87,3 +87,34 @@ draft-receipt and cross-conversation recreation work.
 The existing pending wake-command consumer does not acknowledge or clear a
 command while dictation or a local save is active; no new wake trigger or retry
 was added. A successful transcript also clears its own prior dictation error.
+
+### Inactive drafts during configuration-style recreation (next candidate)
+
+The active draft continues to use the existing saveable editor state. Other
+conversation drafts are retained in memory through an Activity-owned ViewModel
+using the already locked lifecycle-viewmodel dependency, not written into the
+Bundle, SavedStateHandle, backup, provider request, or a new disk store.
+An explicit composition lease activates only after successful composition;
+disposal or recreation revokes the previous lease, so stale callbacks cannot
+overwrite, remove or clear the new composition's retained map. A confirmed
+owner switch clears the map; delete, retention pruning and exact submitted
+draft acknowledgement use the exact owner/chat/revision. A newer retained
+revision cannot be overwritten by an older restored active snapshot. Explicit
+Delete All and ViewModel clearing remove the retained drafts.
+
+This fixes a memory-only configuration lifecycle gap, not process-death,
+device reboot, encrypted durable drafts, or ambiguous save-commit recovery.
+Those require the separate transactional receipt/draft storage design.
+The existing active draft saveable-state privacy boundary is unchanged; no
+additional raw inactive text is written to saved state. The pure JVM fixture
+checks 100 owner, recreation, abandoned lease, revision and clear groups.
+A new prepared Compose StateRestorationTester test preserves two exact unsent
+drafts across synthetic restoration and deliberately switches between them
+without any provider call. It is not physical rotation/process-death evidence.
+Current remote #112 remains unchanged until combined native validation.
+
+The active saveable-state snapshot can predate a later acknowledged send or
+clear; inactive entries are not durable tombstones. This configuration-only
+retainer does not reconcile that preexisting active-snapshot/receipt gap.
+Lease activation is one-shot and monotonically ordered across compositions;
+a released or older unactivated lease can never reclaim the map.
