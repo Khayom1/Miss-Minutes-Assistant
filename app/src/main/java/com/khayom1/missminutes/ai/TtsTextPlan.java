@@ -90,9 +90,37 @@ final class TtsTextPlan {
         int category = Character.getType(next);
         return !(previous == '\r' && next == '\n')
                 && previous != 0x200D && next != 0x200D
+                && !splitsRegionalIndicatorPair(text, offset, previous, next)
+                && !splitsEmojiTagSequence(previous, next)
                 && category != Character.NON_SPACING_MARK
                 && category != Character.COMBINING_SPACING_MARK
                 && category != Character.ENCLOSING_MARK
                 && !(next >= 0x1F3FB && next <= 0x1F3FF);
+    }
+
+    private static boolean splitsRegionalIndicatorPair(
+            String text, int offset, int previous, int next) {
+        if (!isRegionalIndicator(previous) || !isRegionalIndicator(next)) return false;
+        int count = 0;
+        for (int cursor = offset; cursor > 0;) {
+            int codePoint = text.codePointBefore(cursor);
+            if (!isRegionalIndicator(codePoint)) break;
+            count++;
+            cursor -= Character.charCount(codePoint);
+        }
+        // Regional indicators pair from the beginning of each uninterrupted run.
+        return (count & 1) == 1;
+    }
+
+    private static boolean isRegionalIndicator(int codePoint) {
+        return codePoint >= 0x1F1E6 && codePoint <= 0x1F1FF;
+    }
+
+    private static boolean splitsEmojiTagSequence(int previous, int next) {
+        return isEmojiTag(previous) || isEmojiTag(next) || next == 0xE007F;
+    }
+
+    private static boolean isEmojiTag(int codePoint) {
+        return codePoint >= 0xE0020 && codePoint <= 0xE007E;
     }
 }
