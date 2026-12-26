@@ -31,3 +31,59 @@ fixture asserts the real write barrier status, polite live-region semantics,
 disabled controls, newer draft preservation and zero fake provider calls.
 This presentation change does not establish durability across process death,
 transaction receipts or navigation/restore ownership.
+
+### Proposed detached-draft recovery
+
+When an authoritative local snapshot confirms that the active draft's parent
+conversation has disappeared (deletion or retention), the active draft becomes
+unbound instead of being stashed under an invalid ID and then pruned. The
+saveable detached state and exact active text/revision are retained. The
+composer does not send, dictate or replace the recovery text with suggestion
+chips while detached. Its live region and explicit New Chat action describe
+the recovery in English, Russian and Tajik. Opening another existing chat
+cannot attach or silently discard a nonempty detached draft; the user can erase
+it intentionally or choose New Chat, which binds it only to the exact newly
+created conversation after a successful local snapshot. No provider is invoked
+by recovery. Explicit Delete All still clears the local drafts. Other inactive
+drafts and cross-process durable transaction receipts are not covered by this
+change.
+
+The proposed native fixture commits a deletion and injects one failure during
+the subsequent history load. It checks exact active unsent text before and after
+recovery, including whitespace and emoji, a blocked existing-chat selection,
+a new empty local conversation, and no fake provider operation. The pure policy
+and source fixtures run locally; Kotlin/Android compilation and native API 34
+execution for this candidate remain pending.
+
+The app-level composer additionally invalidates its opaque speech-capture
+identity before selection, mutation, route change, explicit cancel, background
+capture stop and disposal. A single outstanding permission-only ticket is
+kept until its callback; a stale grant cannot start capture in another chat.
+Terminal speech callbacks must match the current capture, owner, conversation,
+generation and chat route, with no pending or detached recovery. The
+permission dialog can resume the same explicitly requested scope. These are
+local source guards only; Android permission lifecycle, provider dispatch and
+fake stale-callback integration still require native acceptance. No actual
+microphone or permission operation was performed.
+
+### Proposed all-or-nothing dictation admission
+
+An accepted terminal transcript is appended to the current typed draft only
+if the complete result fits the existing 8,000 UTF-16-unit composer limit and
+both values contain well-formed surrogate pairs. Blank, invalid or oversized
+dictation cannot replace, truncate or partially append the typed draft.
+Whitespace and valid supplementary characters are preserved exactly. A
+localized error is announced separately from Read Aloud errors; the current
+capture button clearly says Cancel dictation. Typed Send and IME Send do not
+submit while capture is active. A typed send also invalidates any still-pending
+permission callback so a late grant cannot start a new capture.
+
+Local pure JVM boundary tests and source review only. Android Compose,
+actual recognizer/IME, permission dialog and physical-device acceptance are
+not yet verified. No mic, audio, permission grant or provider call was made
+for this candidate. This does not replace the separate transactional
+draft-receipt and cross-conversation recreation work.
+
+The existing pending wake-command consumer does not acknowledge or clear a
+command while dictation or a local save is active; no new wake trigger or retry
+was added. A successful transcript also clears its own prior dictation error.

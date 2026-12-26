@@ -69,6 +69,7 @@ jobs:
               "failedUserSaveKeepsOriginalDraftAndExplicitRetrySavesOnce",
               "providerFailureAfterConfirmedSaveDoesNotRestoreDuplicateDraft",
               "cancellationDuringLocalSaveDoesNotSendOrClearNewerDraft",
+              "committedActiveDeleteThenReloadFailureFencesSendUntilExplicitSelection",
           }
           assert len(cases) == len(expected), f"Expected {len(expected)} executed testcases; found {len(cases)}"
           assert {case.get("name") for case in cases} == expected

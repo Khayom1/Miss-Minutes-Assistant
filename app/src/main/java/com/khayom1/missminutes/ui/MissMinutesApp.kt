@@ -643,6 +643,52 @@ fun MissMinutesApp(
             AppLanguage.Tajik -> "Гӯшкунии офлайн хомӯш аст."
         }
     }
+    var speechError by remember { mutableStateOf<String?>(null) }
+    var speechListening by remember { mutableStateOf(false) }
+    var speechComposerEpoch by remember { mutableStateOf(Any()) }
+    var pendingSpeechPermissionEpoch by remember { mutableStateOf<Any?>(null) }
+    fun invalidateComposerSpeech() {
+        // Invalidate before synchronous stop: provider callbacks may reenter.
+        speechComposerEpoch = Any()
+        if (speechListening) {
+            speechListening = false
+            runCatching { speechInputProvider.stop() }
+        }
+        speechError = null
+        // Keep an outstanding permission ticket until its single callback.
+    }
+    val conversationLoadGate = remember { ConversationLoadGate() }
+    var conversationLoadPending by remember { mutableStateOf(false) }
+    var conversationMutationPending by remember { mutableStateOf(false) }
+    var conversationRecoveryRequired by remember { mutableStateOf(false) }
+    fun beginConversationLoad(): Any {
+        invalidateComposerSpeech()
+        val ticket = conversationLoadGate.begin()
+        conversationLoadPending = true
+        return ticket
+    }
+    fun finishConversationLoad(ticket: Any) {
+        if (conversationLoadGate.finish(ticket)) conversationLoadPending = false
+    }
+    fun beginConversationMutation(): Any {
+        conversationMutationPending = true
+        return beginConversationLoad()
+    }
+    fun finishConversationMutation(ticket: Any) {
+        conversationMutationPending = false
+        finishConversationLoad(ticket)
+    }
+    fun invalidateConversationLoad() {
+        invalidateComposerSpeech()
+        // A manual screen change may abandon a read, but cannot cancel an
+        // already admitted local mutation or clear its send admission fence.
+        if (conversationMutationPending) return
+        conversationLoadGate.invalidate()
+        conversationLoadPending = false
+    }
+    DisposableEffect(conversationLoadGate) {
+        onDispose { conversationLoadGate.invalidate() }
+    }
     var selectedScreenName by rememberSaveable { mutableStateOf(AppScreen.Chat.name) }
     var darkTheme by remember(context) {
         mutableStateOf(appSettingsStore.loadAppearance().darkMode)
@@ -650,6 +696,9 @@ fun MissMinutesApp(
     var draft by rememberSaveable { mutableStateOf("") }
     var draftOwnerId by rememberSaveable { mutableStateOf<String?>(null) }
     var draftConversationId by rememberSaveable { mutableStateOf<String?>(null) }
+    // A confirmed missing conversation never owns new or retained unsent text.
+    // This flag and the active text survive ordinary Compose recreation.
+    var detachedDraft by rememberSaveable { mutableStateOf(false) }
     var draftRevision by rememberSaveable { mutableStateOf(0L) }
     var draftRevisionClock by rememberSaveable { mutableStateOf(0L) }
     fun replaceComposerDraft(value: String) {
@@ -670,6 +719,7 @@ fun MissMinutesApp(
     var chatError by remember { mutableStateOf<String?>(null) }
     var aiRequestJob by remember { mutableStateOf<Job?>(null) }
     val cancelAiRequest: () -> Unit = {
+        invalidateComposerSpeech()
         aiRequestJob?.cancel()
         aiRequestJob = null
         conversationGeneration += 1L
@@ -686,11 +736,15 @@ fun MissMinutesApp(
         onDispose { lifecycleOwner.lifecycle.removeObserver(playbackGuard) }
     }
     var voiceError by remember { mutableStateOf<String?>(null) }
-    var speechError by remember { mutableStateOf<String?>(null) }
-    var speechListening by remember { mutableStateOf(false) }
     DisposableEffect(lifecycleOwner, speechInputProvider) {
         val guard = SpeechInputBackgroundGuard(
-            stopListening = speechInputProvider::stop,
+            stopListening = {
+                // Preserve a permission-only ticket across its Android dialog,
+                // but never preserve an actual capture across background stop.
+                if (speechListening) speechComposerEpoch = Any()
+                speechListening = false
+                speechInputProvider.stop()
+            },
             onForeground = {
                 speechListening = false
                 speechError = null
@@ -698,6 +752,7 @@ fun MissMinutesApp(
         )
         lifecycleOwner.lifecycle.addObserver(guard)
         onDispose {
+            speechComposerEpoch = Any()
             lifecycleOwner.lifecycle.removeObserver(guard)
             speechInputProvider.stop()
         }
@@ -914,6 +969,14 @@ fun MissMinutesApp(
         }
         draftOwnerId = ownerId
         draftConversationId = conversationId
+        detachedDraft = false
+    }
+
+    fun detachComposerDraft(ownerId: String) {
+        if (draftOwnerId == ownerId) {
+            draftConversationId = null
+            detachedDraft = true
+        }
     }
 
     fun clearCommittedComposerDraft(ownerId: String, conversationId: String, submitted: ComposerDraftSnapshot?) {
@@ -925,37 +988,99 @@ fun MissMinutesApp(
         }
     }
 
-    suspend fun loadConversation(ownerId: String, preferredConversationId: String? = null) {
-        cancelAiRequest()
-        val snapshot = withContext(Dispatchers.IO) {
-            conversationStore.pruneExpired(ownerId)
-            val initial = conversationStore.listConversations(ownerId)
-            val selectedId = preferredConversationId?.takeIf { id -> initial.any { it.id == id } }
-                ?: initial.firstOrNull()?.id
-                ?: conversationStore.createConversation(ownerId)
-            val latest = conversationStore.listConversations(ownerId)
-            val storedMessages = conversationStore.getMessages(ownerId, selectedId)
-            val storedMemory = conversationStore.listMemory(ownerId)
-            val days = conversationStore.getRetentionDays(ownerId)
-            val useMemoryContext = conversationStore.isMemoryContextEnabled(ownerId)
-            Triple(selectedId, latest, Triple(storedMessages, storedMemory, Pair(days, useMemoryContext)))
+    fun reportConversationLoadFailure() {
+        chatError = when (language) {
+            AppLanguage.English -> "Could not open the conversation. Please try again."
+            AppLanguage.Russian -> "Не удалось открыть диалог. Повторите попытку."
+            AppLanguage.Tajik -> "Гуфтугӯ кушода нашуд. Боз кӯшиш кунед."
         }
-        selectComposerDraft(ownerId, snapshot.first)
-        val retainedConversationIds = snapshot.second.map { it.id }.toSet()
-        otherDrafts.keys.retainAll(retainedConversationIds)
-        currentOwnerId = ownerId
-        activeConversationId = snapshot.first
-        conversationSummaries = snapshot.second
-        messages = snapshot.third.first.map { item ->
-            ChatMessage(
-                id = item.id,
-                text = item.content,
-                isUser = item.role == LocalConversationStore.ROLE_USER
+    }
+    fun reportConversationMutationFailure() {
+        conversationRecoveryRequired = true
+        chatError = when (language) {
+            AppLanguage.English -> "Local data operation could not finish. Check history before retrying."
+            AppLanguage.Russian -> "Операция с локальными данными не завершена. Проверьте историю перед повтором."
+            AppLanguage.Tajik -> "Амали маълумоти маҳаллӣ анҷом наёфт. Пеш аз такрор таърихро санҷед."
+        }
+    }
+    fun reportConversationPending() {
+        chatError = when (language) {
+            AppLanguage.English -> "Wait for the local save or selected conversation. Your text was not sent."
+            AppLanguage.Russian -> "Дождитесь сохранения или загрузки диалога. Текст не отправлен."
+            AppLanguage.Tajik -> "То анҷоми сабт ё боршавии гуфтугӯ интизор шавед. Матн фиристода нашуд."
+        }
+    }
+
+    suspend fun loadConversation(
+        ownerId: String,
+        preferredConversationId: String? = null,
+        ticket: Any? = if (conversationMutationPending) null else beginConversationLoad(),
+        reportFailure: Boolean = false,
+        recoverDetachedInNewConversation: Boolean = false
+    ): Boolean {
+        if (ticket == null || !conversationLoadGate.isCurrent(ticket)) return false
+        try {
+            cancelAiRequest()
+            val snapshot = withContext(Dispatchers.IO) {
+                conversationStore.pruneExpired(ownerId)
+                val initial = conversationStore.listConversations(ownerId)
+                // Explicit selection must not silently fall back to a different chat.
+                if (reportFailure && preferredConversationId != null && initial.none { it.id == preferredConversationId }) {
+                    throw IllegalStateException("Selected conversation no longer exists.")
+                }
+                val selectedId = preferredConversationId?.takeIf { id -> initial.any { it.id == id } }
+                    ?: initial.firstOrNull()?.id
+                    ?: conversationStore.createConversation(ownerId)
+                val latest = conversationStore.listConversations(ownerId)
+                val storedMessages = conversationStore.getMessages(ownerId, selectedId)
+                val storedMemory = conversationStore.listMemory(ownerId)
+                val days = conversationStore.getRetentionDays(ownerId)
+                val useMemoryContext = conversationStore.isMemoryContextEnabled(ownerId)
+                Triple(selectedId, latest, Triple(storedMessages, storedMemory, Pair(days, useMemoryContext)))
+            }
+            if (!conversationLoadGate.isCurrent(ticket)) return false
+            val retainedConversationIds = snapshot.second.map { it.id }.toSet()
+            val previousMissing = draftConversationId?.let { it !in retainedConversationIds } == true
+            val draftAction = DetachedComposerDraftPolicy.resolve(
+                draftOwnerId == ownerId, detachedDraft, previousMissing, draft.isNotEmpty(),
+                recoverDetachedInNewConversation && preferredConversationId == snapshot.first &&
+                    snapshot.first in retainedConversationIds
             )
+            val keepDetached = draftAction == DetachedComposerDraftPolicy.Action.PRESERVE_DETACHED
+            when (draftAction) {
+                DetachedComposerDraftPolicy.Action.PRESERVE_DETACHED -> detachComposerDraft(ownerId)
+                DetachedComposerDraftPolicy.Action.BIND_EXPLICIT_NEW -> {
+                    // The explicit New Chat action created this exact ID; preserve raw draft/revision.
+                    draftConversationId = snapshot.first
+                    detachedDraft = false
+                }
+                DetachedComposerDraftPolicy.Action.SELECT_NORMAL -> selectComposerDraft(ownerId, snapshot.first)
+            }
+            otherDrafts.keys.retainAll(retainedConversationIds)
+            currentOwnerId = ownerId
+            activeConversationId = if (keepDetached) null else snapshot.first
+            conversationSummaries = snapshot.second
+            messages = if (keepDetached) emptyList() else snapshot.third.first.map { item ->
+                ChatMessage(
+                    id = item.id,
+                    text = item.content,
+                    isUser = item.role == LocalConversationStore.ROLE_USER
+                )
+            }
+            memoryItems = snapshot.third.second
+            retentionDays = snapshot.third.third.first
+            memoryContextEnabled = snapshot.third.third.second
+            conversationRecoveryRequired = keepDetached
+            return true
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            if (!reportFailure) throw error
+            if (conversationLoadGate.isCurrent(ticket)) reportConversationLoadFailure()
+            return false
+        } finally {
+            finishConversationLoad(ticket)
         }
-        memoryItems = snapshot.third.second
-        retentionDays = snapshot.third.third.first
-        memoryContextEnabled = snapshot.third.third.second
     }
 
     val createEncryptedBackup: () -> Unit = {
@@ -1174,7 +1299,15 @@ fun MissMinutesApp(
         val incoming = pendingRestorePayload
         if (owner == null || incoming == null) {
             backupError = "There is no validated backup to restore."
+        } else if (backupBusy || localSaveInFlight || isRestoring || conversationLoadPending || conversationMutationPending) {
+            backupError = when (language) {
+                AppLanguage.English -> "Wait for the local data operation to finish before restoring."
+                AppLanguage.Russian -> "Дождитесь завершения локальной операции перед восстановлением."
+                AppLanguage.Tajik -> "Пеш аз барқароркунӣ то анҷоми амали маҳаллӣ интизор шавед."
+            }
         } else {
+            val restoreTicket = beginConversationMutation()
+            cancelAiRequest()
             backupBusy = true
             backupError = null
             scope.launch {
@@ -1281,7 +1414,7 @@ fun MissMinutesApp(
                         it.id to pluginConsentStore.isGranted(it.id)
                     }
                     pluginToolCatalogRevision++
-                    loadConversation(owner)
+                    check(loadConversation(owner, ticket = restoreTicket)) { "Restore view was superseded." }
                     backupStatus = when {
                         incoming.singleConversation && backupConflictPolicy == RestoreConflictPolicy.REPLACE ->
                             "Selected chat restored using safe merge; other conversations were preserved."
@@ -1295,6 +1428,7 @@ fun MissMinutesApp(
                     backupPassword = ""
                 } catch (error: CancellationException) {
                     if (mutationsStarted) {
+                        conversationRecoveryRequired = true
                         val rollbackSucceeded = rollback()
                         restoreUiSnapshot()
                         if (!rollbackSucceeded) {
@@ -1303,6 +1437,7 @@ fun MissMinutesApp(
                     }
                     throw error
                 } catch (error: Exception) {
+                    if (mutationsStarted) conversationRecoveryRequired = true
                     val rollbackSucceeded = if (mutationsStarted) rollback() else true
                     if (mutationsStarted) restoreUiSnapshot()
                     backupError = if (rollbackSucceeded) {
@@ -1312,6 +1447,7 @@ fun MissMinutesApp(
                     }
                 } finally {
                     backupBusy = false
+                    finishConversationMutation(restoreTicket)
                 }
             }
         }
@@ -1325,35 +1461,81 @@ fun MissMinutesApp(
     val startSpeechInput: () -> Unit = {
         speechError = null
         speechListening = true
+        val captureEpoch = Any()
+        speechComposerEpoch = captureEpoch
+        val speechGeneration = conversationGeneration
+        val speechOwner = currentOwnerId
+        val speechConversation = activeConversationId
+        fun sameComposerScope(): Boolean = captureEpoch === speechComposerEpoch &&
+            selectedScreenName == AppScreen.Chat.name && speechGeneration == conversationGeneration &&
+            speechOwner == currentOwnerId && speechConversation == activeConversationId &&
+            !conversationLoadPending && !conversationMutationPending && !conversationRecoveryRequired && !detachedDraft &&
+            !isSending && !localSaveInFlight && !isRestoring
         speechInputProvider.start(
             locale = speechLocale,
             onResult = { transcript ->
-                speechListening = false
-                val separator = if (draft.isBlank()) "" else " "
-                replaceComposerDraft((draft + separator + transcript).take(8_000))
+                if (sameComposerScope()) {
+                    speechListening = false
+                    speechComposerEpoch = Any()
+                    val admission = ComposerDictationPolicy.append(draft, transcript)
+                    when (admission.status()) {
+                        ComposerDictationPolicy.Status.APPENDED -> {
+                            speechError = null
+                            replaceComposerDraft(admission.text())
+                        }
+                        ComposerDictationPolicy.Status.TOO_LONG -> speechError = when (language) {
+                            AppLanguage.English -> "Dictation would exceed 8,000 characters. Your draft was not changed."
+                            AppLanguage.Russian -> "Диктовка превысит 8 000 символов. Черновик не изменён."
+                            AppLanguage.Tajik -> "Матни дикта аз 8 000 аломат зиёд мешавад. Пешнавис тағйир наёфт."
+                        }
+                        ComposerDictationPolicy.Status.EMPTY, ComposerDictationPolicy.Status.INVALID ->
+                            speechError = copyFor(language).speechInputUnavailable
+                    }
+                }
             },
             onError = {
-                speechListening = false
-                speechError = copyFor(language).speechInputUnavailable
+                if (sameComposerScope()) {
+                    speechListening = false
+                    speechComposerEpoch = Any()
+                    speechError = copyFor(language).speechInputUnavailable
+                }
             }
         )
     }
     val speechPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (granted) startSpeechInput() else {
-            speechListening = false
-            speechError = copyFor(language).microphonePermissionRequired
+        val requestedEpoch = pendingSpeechPermissionEpoch
+        pendingSpeechPermissionEpoch = null
+        if (requestedEpoch != null && requestedEpoch === speechComposerEpoch &&
+            selectedScreenName == AppScreen.Chat.name && !conversationLoadPending &&
+            !conversationMutationPending && !conversationRecoveryRequired && !detachedDraft &&
+            !isSending && !localSaveInFlight && !isRestoring
+        ) {
+            if (granted) startSpeechInput() else {
+                speechListening = false
+                speechError = copyFor(language).microphonePermissionRequired
+            }
         }
     }
     val requestSpeechInput: () -> Unit = {
         if (speechListening) {
-            speechInputProvider.stop()
-            speechListening = false
-            speechError = null
+            invalidateComposerSpeech()
+        } else if (pendingSpeechPermissionEpoch != null || selectedScreenName != AppScreen.Chat.name ||
+            conversationLoadPending || conversationMutationPending || conversationRecoveryRequired || detachedDraft ||
+            isSending || localSaveInFlight || isRestoring) {
+            reportConversationPending()
         } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
-        ) startSpeechInput() else speechPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        ) startSpeechInput() else {
+            pendingSpeechPermissionEpoch = speechComposerEpoch
+            try {
+                speechPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            } catch (_: Exception) {
+                pendingSpeechPermissionEpoch = null
+                speechError = copyFor(language).speechInputUnavailable
+            }
+        }
     }
 
     LaunchedEffect(apiKeyStore) {
@@ -1442,7 +1624,17 @@ fun MissMinutesApp(
 
     val submitMessage: (String?) -> Unit = { voiceCommand ->
         val value = (voiceCommand ?: draft).trim()
-        if (value.isNotEmpty() && value.length <= 8_000 && !isSending && !localSaveInFlight && !isRestoring && currentOwnerId != null) {
+        if (value.isNotEmpty() && speechListening) {
+            speechError = when (language) {
+                AppLanguage.English -> "Cancel dictation or wait for it to finish before sending. Your text was not sent."
+                AppLanguage.Russian -> "Отмените диктовку или дождитесь её завершения. Текст не отправлен."
+                AppLanguage.Tajik -> "Диктаро бекор кунед ё то анҷомаш интизор шавед. Матн фиристода нашуд."
+            }
+        } else if (value.isNotEmpty() && (conversationRecoveryRequired || detachedDraft)) {
+            reportConversationMutationFailure()
+        } else if (value.isNotEmpty() && (conversationLoadPending || conversationMutationPending)) {
+            reportConversationPending()
+        } else if (value.isNotEmpty() && value.length <= 8_000 && !isSending && !localSaveInFlight && !isRestoring && currentOwnerId != null) {
             val requestMessages = buildAiContextMessages(
                 history = messages.map { message ->
                     AiMessage(
@@ -1501,6 +1693,9 @@ fun MissMinutesApp(
             }
 
             if (request != null) {
+                // A pending permission callback may return after a typed send.
+                // Invalidate its epoch without releasing the one-flight ticket.
+                invalidateComposerSpeech()
                 isSending = true
                 chatError = null
                 val requestGeneration = conversationGeneration
@@ -1832,7 +2027,8 @@ fun MissMinutesApp(
         val command = pendingVoiceCommand
         val deviceUnlocked = !(context.getSystemService(android.content.Context.KEYGUARD_SERVICE) as KeyguardManager).isDeviceLocked
         if (!command.isNullOrBlank() && isAppResumed && deviceUnlocked &&
-            !isRestoring && !isSending && currentOwnerId != null
+            !isRestoring && !isSending && !localSaveInFlight && !speechListening && currentOwnerId != null &&
+            !conversationLoadPending && !conversationMutationPending && !conversationRecoveryRequired && !detachedDraft
         ) {
             pendingVoiceCommand = null
             selectedScreenName = AppScreen.Chat.name
@@ -1844,31 +2040,79 @@ fun MissMinutesApp(
 
     val openConversation: (String) -> Unit = { id ->
         currentOwnerId?.let { owner ->
-            scope.launch {
-                loadConversation(owner, id)
+            if (localSaveInFlight || isRestoring || conversationMutationPending) {
+                reportConversationPending()
+            } else if (detachedDraft && draft.isNotEmpty()) {
+                invalidateConversationLoad()
                 selectedScreenName = AppScreen.Chat.name
+            } else {
+                val ticket = beginConversationLoad()
+                cancelAiRequest()
+                scope.launch {
+                    if (loadConversation(owner, id, ticket, reportFailure = true)) {
+                        selectedScreenName = AppScreen.Chat.name
+                    }
+                }
             }
         }
     }
     val startNewConversation: () -> Unit = {
         currentOwnerId?.let { owner ->
-            scope.launch {
-                val id = withContext(Dispatchers.IO) { conversationStore.createConversation(owner) }
-                loadConversation(owner, id)
-                selectedScreenName = AppScreen.Chat.name
+            if (localSaveInFlight || isRestoring || conversationMutationPending) {
+                reportConversationPending()
+            } else {
+                val recoverDetached = detachedDraft && draftOwnerId == owner
+                val ticket = beginConversationLoad()
+                cancelAiRequest()
+                scope.launch {
+                    try {
+                        if (!conversationLoadGate.isCurrent(ticket)) return@launch
+                        val id = withContext(Dispatchers.IO) { conversationStore.createConversation(owner) }
+                        if (loadConversation(owner, id, ticket, reportFailure = true,
+                                recoverDetachedInNewConversation = recoverDetached)) {
+                            selectedScreenName = AppScreen.Chat.name
+                        }
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (_: Exception) {
+                        if (conversationLoadGate.isCurrent(ticket)) reportConversationLoadFailure()
+                    } finally {
+                        finishConversationLoad(ticket)
+                    }
+                }
             }
         }
     }
     val deleteConversation: (String) -> Unit = { id ->
         currentOwnerId?.let { owner ->
-            scope.launch {
-                withContext(Dispatchers.IO) { conversationStore.deleteConversation(owner, id) }
-                otherDrafts.remove(id)
-                if (draftOwnerId == owner && draftConversationId == id) replaceComposerDraft("")
-                pendingDeleteConversationId = null
-                if (activeConversationId == id) loadConversation(owner)
-                else conversationSummaries = withContext(Dispatchers.IO) {
-                    conversationStore.listConversations(owner)
+            if (localSaveInFlight || isRestoring || conversationLoadPending || conversationMutationPending) {
+                reportConversationPending()
+            } else {
+                val ticket = beginConversationMutation()
+                if (activeConversationId == id) cancelAiRequest()
+                scope.launch {
+                    try {
+                        withContext(Dispatchers.IO) { conversationStore.deleteConversation(owner, id) }
+                        if (!conversationLoadGate.isCurrent(ticket) || currentOwnerId != owner) return@launch
+                        otherDrafts.remove(id)
+                        if (draftOwnerId == owner && draftConversationId == id) detachComposerDraft(owner)
+                        pendingDeleteConversationId = null
+                        if (activeConversationId == id) {
+                            // The delete has committed: never leave its former ID
+                            // eligible for another send if the follow-up load fails.
+                            conversationRecoveryRequired = true
+                            activeConversationId = null
+                            messages = emptyList()
+                            if (!loadConversation(owner, ticket = ticket, reportFailure = true)) reportConversationMutationFailure()
+                        } else {
+                            val latest = withContext(Dispatchers.IO) { conversationStore.listConversations(owner) }
+                            if (conversationLoadGate.isCurrent(ticket) && currentOwnerId == owner) conversationSummaries = latest
+                        }
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (_: Exception) {
+                        if (conversationLoadGate.isCurrent(ticket)) reportConversationMutationFailure()
+                    } finally { finishConversationMutation(ticket) }
                 }
             }
         }
@@ -1893,22 +2137,36 @@ fun MissMinutesApp(
         }
     }
     val deleteAllLocalData: () -> Unit = {
-        cancelAiRequest()
         currentOwnerId?.let { owner ->
-            scope.launch {
-                withContext(Dispatchers.IO) { conversationStore.deleteAll(owner) }
-                confirmDeleteAll = false
-                otherDrafts.clear()
-                replaceComposerDraft("")
-                draftConversationId = null
-                activeConversationId = null
-                messages = emptyList()
-                conversationSummaries = emptyList()
-                memoryItems = emptyList()
-                memoryDraft = ""
-                exportPayload = null
-                exportError = null
-                pendingDeleteConversationId = null
+            if (localSaveInFlight || isRestoring || conversationLoadPending || conversationMutationPending) {
+                reportConversationPending()
+            } else {
+                val ticket = beginConversationMutation()
+                cancelAiRequest()
+                scope.launch {
+                    try {
+                        withContext(Dispatchers.IO) { conversationStore.deleteAll(owner) }
+                        if (!conversationLoadGate.isCurrent(ticket) || currentOwnerId != owner) return@launch
+                        confirmDeleteAll = false
+                        conversationRecoveryRequired = false
+                        otherDrafts.clear()
+                        replaceComposerDraft("")
+                        draftConversationId = null
+                        detachedDraft = false
+                        activeConversationId = null
+                        messages = emptyList()
+                        conversationSummaries = emptyList()
+                        memoryItems = emptyList()
+                        memoryDraft = ""
+                        exportPayload = null
+                        pendingDeleteConversationId = null
+                        exportError = null
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (_: Exception) {
+                        if (conversationLoadGate.isCurrent(ticket)) reportConversationMutationFailure()
+                    } finally { finishConversationMutation(ticket) }
+                }
             }
         }
     }
@@ -1944,25 +2202,42 @@ fun MissMinutesApp(
     }
     val changeRetention: (Int) -> Unit = { days ->
         currentOwnerId?.let { owner ->
-            scope.launch {
-                withContext(Dispatchers.IO) {
-                    conversationStore.setRetentionDays(owner, days)
-                    conversationStore.pruneExpired(owner)
-                }
-                retentionDays = days
-                conversationSummaries = withContext(Dispatchers.IO) {
-                    conversationStore.listConversations(owner)
-                }
-                memoryItems = withContext(Dispatchers.IO) { conversationStore.listMemory(owner) }
-                if (activeConversationId == null || conversationSummaries.none { it.id == activeConversationId }) {
-                    loadConversation(owner)
+            if (localSaveInFlight || isRestoring || conversationLoadPending || conversationMutationPending) {
+                reportConversationPending()
+            } else {
+                val ticket = beginConversationMutation()
+                cancelAiRequest()
+                scope.launch {
+                    try {
+                        val refreshed = withContext(Dispatchers.IO) {
+                            conversationStore.setRetentionDays(owner, days)
+                            conversationStore.pruneExpired(owner)
+                            Pair(conversationStore.listConversations(owner), conversationStore.listMemory(owner))
+                        }
+                        if (!conversationLoadGate.isCurrent(ticket) || currentOwnerId != owner) return@launch
+                        retentionDays = days
+                        conversationSummaries = refreshed.first
+                        memoryItems = refreshed.second
+                        if (activeConversationId == null || conversationSummaries.none { it.id == activeConversationId }) {
+                            // Confirmed absence: detach the draft before any attempted refresh.
+                            detachComposerDraft(owner)
+                            conversationRecoveryRequired = true
+                            activeConversationId = null
+                            messages = emptyList()
+                            if (!loadConversation(owner, ticket = ticket, reportFailure = true)) reportConversationMutationFailure()
+                        }
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (_: Exception) {
+                        if (conversationLoadGate.isCurrent(ticket)) reportConversationMutationFailure()
+                    } finally { finishConversationMutation(ticket) }
                 }
             }
         }
     }
 
     val speakMessage: (ChatMessage) -> Unit = { message ->
-        if (!message.isUser) {
+        if (!message.isUser && !conversationLoadPending && !conversationMutationPending && !conversationRecoveryRequired) {
             if (speakingMessageId == message.id) {
                 ttsProvider.stop()
                 speakingMessageId = null
@@ -2079,6 +2354,7 @@ fun MissMinutesApp(
                                     label = { Text(copy.chat) },
                                     selected = screen == AppScreen.Chat,
                                     onClick = {
+                                        invalidateConversationLoad()
                                         selectedScreenName = AppScreen.Chat.name
                                         scope.launch { drawerState.close() }
                                     },
@@ -2111,6 +2387,7 @@ fun MissMinutesApp(
                                     label = { Text(copy.history) },
                                     selected = screen == AppScreen.History,
                                     onClick = {
+                                        invalidateConversationLoad()
                                         selectedScreenName = AppScreen.History.name
                                         scope.launch { drawerState.close() }
                                     },
@@ -2151,6 +2428,7 @@ fun MissMinutesApp(
                                     if (conversationSummaries.size > 5) {
                                         TextButton(
                                             onClick = {
+                                                invalidateConversationLoad()
                                                 selectedScreenName = AppScreen.History.name
                                                 scope.launch { drawerState.close() }
                                             },
@@ -2172,6 +2450,7 @@ fun MissMinutesApp(
                                     label = { Text(copy.settings) },
                                     selected = screen == AppScreen.Settings,
                                     onClick = {
+                                        invalidateConversationLoad()
                                         selectedScreenName = AppScreen.Settings.name
                                         scope.launch { drawerState.close() }
                                     },
@@ -2214,7 +2493,11 @@ fun MissMinutesApp(
                                     ) {
                                         Icon(
                                             Icons.Filled.Add,
-                                            contentDescription = when (language) {
+                                            contentDescription = if (detachedDraft && draft.isNotEmpty()) when (language) {
+                                                AppLanguage.English -> "Recover draft in new chat"
+                                                AppLanguage.Russian -> "Восстановить черновик в новом чате"
+                                                AppLanguage.Tajik -> "Барқарор кардани пешнавис дар чати нав"
+                                            } else when (language) {
                                                 AppLanguage.Tajik -> "Чати нав"
                                                 AppLanguage.Russian -> "Новый чат"
                                                 AppLanguage.English -> "New chat"
@@ -2237,6 +2520,10 @@ fun MissMinutesApp(
                                 messages = messages,
                                 draft = draft,
                                 isSending = isSending,
+                                conversationLoadPending = conversationLoadPending || conversationMutationPending,
+                                conversationMutationPending = conversationMutationPending,
+                                conversationRecoveryRequired = conversationRecoveryRequired || detachedDraft,
+                                detachedDraft = detachedDraft,
                                 pendingPhase = ChatPendingStatus.phase(isSending, localSaveInFlight, aiRequestJob != null),
                                 error = chatError,
                                 onDraftChange = { replaceComposerDraft(it) },
@@ -2474,6 +2761,10 @@ private fun ChatScreen(
     messages: List<ChatMessage>,
     draft: String,
     isSending: Boolean,
+    conversationLoadPending: Boolean,
+    conversationMutationPending: Boolean,
+    conversationRecoveryRequired: Boolean,
+    detachedDraft: Boolean,
     pendingPhase: ChatPendingStatus.Phase,
     error: String?,
     onDraftChange: (String) -> Unit,
@@ -2553,6 +2844,7 @@ private fun ChatScreen(
                         suggestions.forEachIndexed { index, suggestion ->
                             AssistChip(
                                 onClick = { onDraftChange(suggestion) },
+                                enabled = !conversationLoadPending && !conversationRecoveryRequired,
                                 label = { Text(suggestion, maxLines = 1) },
                                 modifier = Modifier.testTag("chat_suggestion_$index")
                             )
@@ -2623,11 +2915,18 @@ private fun ChatScreen(
             }
         }
 
-        val voiceMessage = voiceError ?: speechError
-        if (voiceMessage != null) {
+        if (voiceError != null) {
             Text(
-                text = voiceMessage,
-                modifier = Modifier.fillMaxWidth().testTag("voice_error"),
+                text = voiceError,
+                modifier = Modifier.fillMaxWidth().testTag("voice_error").semantics { liveRegion = LiveRegionMode.Polite },
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+        if (speechError != null) {
+            Text(
+                text = speechError,
+                modifier = Modifier.fillMaxWidth().testTag("speech_error").semantics { liveRegion = LiveRegionMode.Polite },
                 color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.bodySmall
             )
@@ -2645,6 +2944,29 @@ private fun ChatScreen(
             )
         }
 
+        if (conversationLoadPending || conversationRecoveryRequired) {
+            Text(
+                text = if (detachedDraft && !conversationLoadPending) when (language) {
+                    AppLanguage.English -> "Your unsent text has no chat. Choose New chat to recover it, or erase the draft before opening another chat."
+                    AppLanguage.Russian -> "Неотправленный текст не связан с чатом. Выберите новый чат для восстановления или сотрите черновик перед открытием другого чата."
+                    AppLanguage.Tajik -> "Матни фиристоданашуда ба чат вобаста нест. Барои барқарор кардан чати нав интихоб кунед ё пеш аз кушодани чати дигар пешнависро пок кунед."
+                } else if (conversationRecoveryRequired && !conversationLoadPending) when (language) {
+                    AppLanguage.English -> "Select a conversation again before sending. Your unsent text stays here."
+                    AppLanguage.Russian -> "Снова выберите диалог перед отправкой. Неотправленный текст останется здесь."
+                    AppLanguage.Tajik -> "Пеш аз фиристодан гуфтугӯро боз интихоб кунед. Матни фиристоданашуда мемонад."
+                } else if (conversationMutationPending) when (language) {
+                    AppLanguage.English -> "Updating local conversation data…"
+                    AppLanguage.Russian -> "Обновление локальных данных диалога…"
+                    AppLanguage.Tajik -> "Маълумоти маҳаллии гуфтугӯ нав мешавад…"
+                } else when (language) {
+                    AppLanguage.English -> "Loading selected conversation…"
+                    AppLanguage.Russian -> "Загрузка выбранного диалога…"
+                    AppLanguage.Tajik -> "Гуфтугӯи интихобшуда бор мешавад…"
+                },
+                modifier = Modifier.fillMaxWidth().testTag("conversation_load_status").semantics { liveRegion = LiveRegionMode.Polite },
+                style = MaterialTheme.typography.labelMedium
+            )
+        }
         if (pendingPhase != ChatPendingStatus.Phase.IDLE) {
             val pendingText = when (pendingPhase) {
                 ChatPendingStatus.Phase.SAVING_LOCAL -> when (language) {
@@ -2687,12 +3009,16 @@ private fun ChatScreen(
             ) {
                 IconButton(
                     onClick = onSpeechInput,
-                    enabled = !isSending && pendingPhase == ChatPendingStatus.Phase.IDLE,
+                    enabled = !conversationLoadPending && !conversationRecoveryRequired && !isSending && pendingPhase == ChatPendingStatus.Phase.IDLE,
                     modifier = Modifier.testTag("speech_input")
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.Mic,
-                        contentDescription = copy.dictate,
+                        imageVector = if (speechListening) Icons.Filled.Stop else Icons.Filled.Mic,
+                        contentDescription = if (speechListening) when (language) {
+                            AppLanguage.English -> "Cancel dictation"
+                            AppLanguage.Russian -> "Отменить диктовку"
+                            AppLanguage.Tajik -> "Бекор кардани дикта"
+                        } else copy.dictate,
                         tint = if (speechListening) MaterialTheme.colorScheme.primary
                         else MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -2708,14 +3034,14 @@ private fun ChatScreen(
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                     keyboardActions = KeyboardActions(onSend = {
                         focusManager.clearFocus()
-                        if (!isSending && pendingPhase == ChatPendingStatus.Phase.IDLE && draft.isNotBlank()) onSend()
+                        if (!conversationLoadPending && !conversationRecoveryRequired && !isSending && !speechListening && pendingPhase == ChatPendingStatus.Phase.IDLE && draft.isNotBlank()) onSend()
                     }),
                     shape = RoundedCornerShape(22.dp)
                 )
                 Surface(
                     shape = CircleShape,
                     color = if (ChatPendingStatus.canCancel(pendingPhase) ||
-                        (pendingPhase == ChatPendingStatus.Phase.IDLE && draft.isNotBlank())) {
+                        (!conversationLoadPending && !conversationRecoveryRequired && !speechListening && pendingPhase == ChatPendingStatus.Phase.IDLE && draft.isNotBlank())) {
                         MaterialTheme.colorScheme.primary
                     } else {
                         MaterialTheme.colorScheme.surfaceContainerHigh
@@ -2725,10 +3051,10 @@ private fun ChatScreen(
                         onClick = {
                             focusManager.clearFocus()
                             if (ChatPendingStatus.canCancel(pendingPhase)) onCancel()
-                            else if (pendingPhase == ChatPendingStatus.Phase.IDLE && !isSending) onSend()
+                            else if (!conversationLoadPending && !conversationRecoveryRequired && !speechListening && pendingPhase == ChatPendingStatus.Phase.IDLE && !isSending) onSend()
                         },
                         enabled = ChatPendingStatus.canCancel(pendingPhase) ||
-                            (pendingPhase == ChatPendingStatus.Phase.IDLE && !isSending && draft.isNotBlank()),
+                            (!conversationLoadPending && !conversationRecoveryRequired && !speechListening && pendingPhase == ChatPendingStatus.Phase.IDLE && !isSending && draft.isNotBlank()),
                         modifier = Modifier
                             .size(46.dp)
                             .testTag(if (pendingPhase != ChatPendingStatus.Phase.IDLE) "chat_cancel" else "chat_send")
@@ -2978,6 +3304,7 @@ private fun HistoryScreen(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(16.dp))
                             .clickable { onOpenConversation(conversation.id) }
+                            .testTag("history_open_${conversation.id}")
                             .padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {

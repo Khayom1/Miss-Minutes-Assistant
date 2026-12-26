@@ -84,6 +84,8 @@ class ChatComposerAccessibilityTest {
     private class FailingOnceCipher(private val delegate: ConversationCipher) : ConversationCipher {
         val failPlaintext = AtomicReference<String?>(null)
         val failures = AtomicInteger()
+        val failDecryptPlaintext = AtomicReference<String?>(null)
+        val decryptFailures = AtomicInteger()
         val blockPlaintext = AtomicReference<String?>(null)
         val blockStarted = CompletableDeferred<Unit>()
         val blockRelease = CountDownLatch(1)
@@ -102,7 +104,15 @@ class ChatComposerAccessibilityTest {
             return delegate.encrypt(ownerId, plaintext)
         }
 
-        override fun decrypt(ownerId: String, ciphertext: String): String = delegate.decrypt(ownerId, ciphertext)
+        override fun decrypt(ownerId: String, ciphertext: String): String {
+            val plaintext = delegate.decrypt(ownerId, ciphertext)
+            val requested = failDecryptPlaintext.get()
+            if (requested != null && plaintext == requested && failDecryptPlaintext.compareAndSet(requested, null)) {
+                decryptFailures.incrementAndGet()
+                throw IllegalStateException("Synthetic post-delete read failure")
+            }
+            return plaintext
+        }
     }
 
     private class MemoryApiKeyStore : DeepSeekApiKeyStore {
@@ -309,6 +319,84 @@ class ChatComposerAccessibilityTest {
         assertEquals(first, conversationStore.getMessages("guest-local", id).single().content)
         assertEquals(newer, input.fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
         assertEquals(0, aiProvider.requestCount.get())
+    }
+
+
+    @Test
+    fun committedActiveDeleteThenReloadFailureFencesSendUntilExplicitSelection() {
+        assertChatReady()
+        val owner = "guest-local"
+        val firstText = "Synthetic surviving chat"
+        val secondText = "Synthetic chat to delete"
+        fun sendSeed(text: String) {
+            composeRule.onNodeWithTag("chat_input").performTextInput(text)
+            composeRule.onNodeWithTag("chat_send").performClick()
+            composeRule.waitUntil(timeoutMillis = 5_000) {
+                composeRule.onAllNodesWithText("Mock AI response").fetchSemanticsNodes().isNotEmpty() &&
+                    composeRule.onAllNodesWithTag("chat_pending_status").fetchSemanticsNodes().isEmpty()
+            }
+        }
+        sendSeed(firstText)
+        val first = conversationStore.listConversations(owner).single().id
+        composeRule.onNodeWithTag("new_chat_action").performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            conversationStore.listConversations(owner).size == 2 &&
+                composeRule.onAllNodesWithText("How can I help?").fetchSemanticsNodes().isNotEmpty()
+        }
+        val second = conversationStore.listConversations(owner).single { it.id != first }.id
+        sendSeed(secondText)
+        val sent = aiProvider.requestCount.get()
+        val originalUnsent = "Unsent before deletion 😀"
+        composeRule.onNodeWithTag("chat_input").performTextReplacement(originalUnsent)
+        composeRule.onNodeWithTag("app_menu").performClick()
+        composeRule.onNodeWithTag("main_nav_history").performClick()
+        composeRule.onNodeWithTag("history_more_$second").performClick()
+        composeRule.onNodeWithText("Delete").performClick()
+        // Fail exactly one decrypted value from the surviving conversation;
+        // no provider, microphone, permission or real user data.
+        cipher.failDecryptPlaintext.set(firstText)
+        composeRule.onNodeWithText("Delete").performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) { cipher.decryptFailures.get() == 1 }
+        assertTrue(conversationStore.listConversations(owner).none { it.id == second })
+        composeRule.onNodeWithTag("app_menu").performClick()
+        composeRule.onNodeWithTag("main_nav_chat").performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText("Your unsent text has no chat. Choose New chat to recover it, or erase the draft before opening another chat.")
+                .fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
+        }
+        fun assertExactDraft(expected: String) {
+            assertEquals(expected, composeRule.onNodeWithTag("chat_input")
+                .fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
+        }
+        assertExactDraft(originalUnsent)
+        val recoveryText = "Unsent recovery draft  😀 "
+        composeRule.onNodeWithTag("chat_input").performTextReplacement(recoveryText)
+        assertExactDraft(recoveryText)
+        composeRule.onNodeWithTag("chat_send").assertIsNotEnabled()
+        composeRule.onNodeWithTag("speech_input").assertIsNotEnabled()
+        assertEquals(sent, aiProvider.requestCount.get())
+        // Existing conversation must never consume an unbound recovery draft.
+        composeRule.onNodeWithTag("app_menu").performClick()
+        composeRule.onNodeWithTag("main_nav_history").performClick()
+        composeRule.onNodeWithTag("history_open_$first").performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag("chat_input").fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
+        }
+        assertExactDraft(recoveryText)
+        composeRule.onNodeWithTag("chat_send").assertIsNotEnabled()
+        assertEquals(sent, aiProvider.requestCount.get())
+        composeRule.onNodeWithContentDescription("Recover draft in new chat").assertIsDisplayed()
+        composeRule.onNodeWithTag("new_chat_action").performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag("conversation_load_status")
+                .fetchSemanticsNodes(atLeastOneRootRequired = false).isEmpty()
+        }
+        assertExactDraft(recoveryText)
+        assertTrue(conversationStore.listConversations(owner).any { it.id == first })
+        val recovered = conversationStore.listConversations(owner).single { it.id != first }.id
+        assertTrue(conversationStore.getMessages(owner, recovered).isEmpty())
+        assertTrue(conversationStore.getMessages(owner, first).any { it.content == firstText })
+        assertEquals(sent, aiProvider.requestCount.get())
     }
 
 }
