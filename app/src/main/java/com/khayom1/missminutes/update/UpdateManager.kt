@@ -324,6 +324,12 @@ internal object UpdateInstaller {
         require(apkFile.isFile && apkFile.length() > 0L) {
             "The verified update file is no longer available."
         }
+        val updateVersionCode = UpdateCache.versionCodeOf(apkFile)
+            ?: throw IllegalArgumentException("The verified update file name is invalid.")
+        val updateDirectory = File(context.cacheDir, "updates").canonicalFile
+        require(apkFile.canonicalFile.parentFile == updateDirectory) {
+            "The verified update file is outside the private update cache."
+        }
 
         val packageInstaller = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
@@ -350,6 +356,12 @@ internal object UpdateInstaller {
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
                 )
                 session.commit(pendingIntent.intentSender)
+                // PackageInstaller now owns the fsynced session copy. Remove the
+                // app-private APK staging file so each update does not accumulate
+                // another large archive in the cache.
+                runCatching {
+                    UpdateCache.removeVerifiedApk(updateDirectory, updateVersionCode)
+                }
             }
         } catch (error: Exception) {
             runCatching { packageInstaller.abandonSession(sessionId) }
