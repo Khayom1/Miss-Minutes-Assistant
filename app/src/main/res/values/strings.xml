@@ -11,6 +11,7 @@
     <string name="miss_minutes_assistant_role_unavailable">The Android Assistant role is unavailable on this device or Android version.</string>
     <string name="miss_minutes_assistant_role_request">Set as default Assistant</string>
     <string name="miss_minutes_assistant_role_not_granted">Android did not grant the Assistant role. No system setting was changed.</string>
+    <string name="miss_minutes_assistant_role_request_unavailable">Android could not open the Assistant role request or confirm its status. Check Android settings.</string>
     <string name="miss_minutes_voice_session_title">Miss Minutes is ready</string>
     <string name="miss_minutes_voice_session_body">The system Assistant session is active. Screen content is not shared unless you explicitly enable that feature.</string>
     <string name="miss_minutes_voice_session_open">Open Miss Minutes</string>
