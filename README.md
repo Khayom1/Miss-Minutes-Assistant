@@ -18,6 +18,26 @@ A native Android assistant project built around a single application and a share
 
 When you deliberately request an AI reply, the selected conversation context and any selected memory context, when enabled, are sent to the configured API. Check permission and memory settings before use. Tajik recognition quality and performance on a physical Galaxy A35 have not been verified.
 
+## Moving to another phone
+
+Use **Settings → Backup and restore** on a build that provides this panel. Choose
+what to export, set a backup password (at least 10 characters), and save the
+encrypted file to a location you can access on the destination. Keep the password
+separately. On the destination, choose the file, inspect the preview and conflict
+policy, then deliberately confirm Restore. Keep the old app and its data until
+an actual test restore is confirmed. Exports are bounded; verify the expected
+records on the destination before removing the old installation.
+
+This is a backup of selected stored data, not a copy of the entire current screen.
+Unsent composer text and detached recovery drafts are not included. If needed,
+preserve them separately by deliberate copying to a location you control; do not
+send them to an AI provider just to save them. API keys, Android permissions and
+plugin consent are excluded. Check restored app settings and destination consent
+before using the assistant. See [draft and backup boundaries](docs/CHAT_DRAFT_DURABILITY.md#manual-backup-and-phone-transfer).
+Do not rely on the phone migration tool to transfer app-private data. The manual
+path is present in source; cross-phone, Smart Switch and physical Galaxy A35
+round-trip results, and parity with any installed APK, are not established here.
+
 ## Overview
 
 Miss Minutes is designed as an Android-native personal assistant with a modular architecture:

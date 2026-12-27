@@ -120,3 +120,39 @@ clear; inactive entries are not durable tombstones. This configuration-only
 retainer does not reconcile that preexisting active-snapshot/receipt gap.
 Lease activation is one-shot and monotonically ordered across compositions;
 a released or older unactivated lease can never reclaim the map.
+
+## Manual backup and phone transfer
+
+The encrypted Export in Settings → Backup and restore is separate from activity
+recreation and same-app updates. The Chats and memory category exports the
+stored conversation titles/messages and memory items for the current local owner.
+It does not include the active unsent composer, inactive in-memory drafts or
+unbound recovery text from a detached conversation. Deliberately preserve any
+needed unsent text separately, without using Send or an AI provider. The optional
+App settings category includes allowlisted options (language, appearance,
+retention days and memory-context setting); the optional Plugins category contains
+manifests, not executable code or plugin consent. API credentials and Android
+permissions are not exported. Imported plugins require destination approval;
+check the restored memory-context and retention settings before requesting an AI
+reply, because selecting App settings can restore those values.
+
+The system document picker lets the user choose the encrypted backup location;
+it may offer local or cloud-backed storage. Choose a location you control and
+can access on the destination. This application does not imply automatic cloud
+transfer. Retain the password separately, and keep the old installation and
+its data until the destination has actually opened the file, shown the expected
+preview, and completed the intentional restore with the desired conflict policy.
+Exports are bounded. Verify the expected stored conversations, messages and
+memory items on the destination before removing the old installation.
+A saved-file banner or preview alone is not evidence of a complete round trip.
+
+The current manifest sets `allowBackup=false`. Android's
+[Auto Backup guidance](https://developer.android.com/identity/data/autobackup)
+notes manufacturer-dependent device-to-device behavior, and Samsung's
+[Smart Switch guidance](https://www.samsung.com/us/support/answer/ANS10001412/)
+excludes app-private storage from backups. Do not rely on either migration path
+for Miss Minutes. Android's [document picker guidance](https://developer.android.com/training/data-storage/shared/documents-files)
+explains the user-selected storage boundary. There is no actual phone-to-phone,
+Smart Switch or physical Galaxy A35 acceptance here, and a repository feature
+is not proof of parity with an installed APK.
+
