@@ -49,6 +49,25 @@ public class TtsTextPlanTest {
         assertEquals("y", chunks.get(2));
     }
 
+
+    @Test public void keepsRemainingCustomUnicodeClustersTogetherWhenTheyFit() {
+        assertClusterRemainsTogether("\uD83D\uDC68\u200D\uD83D\uDC69\u200D\uD83D\uDC67");
+        assertClusterRemainsTogether("#\uFE0F\u20E3");
+        assertClusterRemainsTogether("\uD83D\uDC4D\uD83C\uDFFD");
+        assertClusterRemainsTogether("e\u0301\u0327");
+        assertClusterRemainsTogether("\r\n");
+    }
+
+    private static void assertClusterRemainsTogether(String cluster) {
+        String text = "x" + cluster + "y";
+        List<String> chunks = TtsTextPlan.plan(text, cluster.length(), Locale.ROOT);
+        assertEquals(text, String.join("", chunks));
+        assertEquals(3, chunks.size());
+        assertEquals("x", chunks.get(0));
+        assertEquals(cluster, chunks.get(1));
+        assertEquals("y", chunks.get(2));
+    }
+
     @Test public void failsClosedForInvalidOrExcessiveInput() {
         assertThrows(IllegalArgumentException.class, () -> TtsTextPlan.plan("x".repeat(64001), 4000, Locale.ROOT));
         assertThrows(IllegalArgumentException.class, () -> TtsTextPlan.plan("x".repeat(257), 1, Locale.ROOT));
