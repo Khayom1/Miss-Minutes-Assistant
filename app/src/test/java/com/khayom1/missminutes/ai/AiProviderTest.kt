@@ -1,5 +1,9 @@
 package com.khayom1.missminutes.ai
 
+import java.io.IOException
+import java.io.InterruptedIOException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -28,4 +32,16 @@ class AiProviderTest {
         assertTrue(LocalInferenceStatus.reason.isNotBlank())
     }
 
+    @Test
+    fun transportTimeoutsAreDistinguishedFromConnectivityFailures() {
+        val socketTimeout = mapAiTransportIOException(SocketTimeoutException("read timed out"))
+        val interruptedTimeout = mapAiTransportIOException(InterruptedIOException("timeout"))
+        val dnsFailure = mapAiTransportIOException(UnknownHostException("provider.example"))
+        val genericIoFailure = mapAiTransportIOException(IOException("connection reset"))
+
+        assertTrue(socketTimeout is AiProviderException.Timeout)
+        assertTrue(interruptedTimeout is AiProviderException.Timeout)
+        assertTrue(dnsFailure is AiProviderException.Unavailable)
+        assertTrue(genericIoFailure is AiProviderException.Unavailable)
+    }
 }
