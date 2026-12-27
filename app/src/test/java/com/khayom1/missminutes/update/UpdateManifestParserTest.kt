@@ -65,4 +65,20 @@ class UpdateManifestParserTest {
             )
         }
     }
+    @Test
+    fun acceptsApkVersionMetadataOnlyWhenBothFieldsMatchManifest() {
+        val parsed = UpdateManifestParser.parse(manifest(), "com.khayom1.missminutes")
+
+        validateApkVersionMetadata(parsed, apkVersionCode = 4L, apkVersionName = "0.4.0")
+
+        assertThrows(IllegalArgumentException::class.java) {
+            validateApkVersionMetadata(parsed, apkVersionCode = 5L, apkVersionName = "0.4.0")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            validateApkVersionMetadata(parsed, apkVersionCode = 4L, apkVersionName = "0.3.9")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            validateApkVersionMetadata(parsed, apkVersionCode = 4L, apkVersionName = null)
+        }
+    }
 }
