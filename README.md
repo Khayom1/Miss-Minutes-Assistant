@@ -38,6 +38,11 @@ Do not rely on the phone migration tool to transfer app-private data. The manual
 path is present in source; cross-phone, Smart Switch and physical Galaxy A35
 round-trip results, and parity with any installed APK, are not established here.
 
+The local conversation store also requires a standalone restore transaction; a
+nested transaction on the same database and thread is rejected before mutation.
+This check does not guarantee cross-device migration or whole-application
+rollback.
+
 ## Overview
 
 Miss Minutes is designed as an Android-native personal assistant with a modular architecture:
@@ -76,9 +81,11 @@ Dependency versions and locks are maintained in the Gradle build files. Consult 
 ## Response and speech reliability
 
 - The shared AI loop reserves result capacity before executing tool calls and rejects blank or oversized final replies. Oversized tool results are shortened without splitting UTF-16 surrogate pairs. These checks do not grant additional tool permissions or retry a failed action.
-- The assistant-role panel refreshes its status when returning from Android settings. The internal speech-capability query adapter remains query-only and is not a user-facing automatic capture, download or cloud fallback feature.
+- **Assistant-role status:** The assistant-role panel refreshes when returning from Android settings. The internal speech-capability query adapter remains query-only; it does not start capture, download a speech model or enable cloud fallback.
+- **Bounded Android assistant-role recognition:** Before forwarding recognition results, the role adapter validates the complete transcript-alternatives field: one to 32 alternatives, each no longer than 16,384 UTF-16 code units, with well-formed UTF-16. Invalid partial observations are ignored; invalid final observations report no match. A synchronous stop failure retires only the observed recognition session, without retiring its replacement. These checks validate callback data; they do not cap platform Bundle or IPC allocation, add permissions, or establish speech-recognition accuracy.
 - [AI response reliability](docs/AI_RESPONSE_RELIABILITY.md) and [speech capability validation](docs/SPEECH_CAPABILITY.md) explain the bounded fixtures and remaining device-validation limits.
-- **Chat draft and accessibility:** localized Cancel and polite pending status, draft retention across configuration-style recreation, explicit recovery of a detached draft, and scoped dictation admission. [Chat draft durability](docs/CHAT_DRAFT_DURABILITY.md) explains the limits. [Android CI](https://github.com/Khayom1/Miss-Minutes-Assistant/actions/runs/51883612137) passed 139/139 API 34 emulator cases, with separate typed-chat and role diagnostics at the source merged on December 26. This is not process-death, physical-phone or live-provider validation.
+- **Chat draft and accessibility:** Localized Cancel and polite pending status, draft retention across configuration-style recreation, explicit recovery of a detached draft, and scoped dictation admission. [Chat draft durability](docs/CHAT_DRAFT_DURABILITY.md) explains the limits. The [December 26 Android CI](https://github.com/Khayom1/Miss-Minutes-Assistant/actions/runs/51883612137) passed 139/139 API 34 emulator cases, with separate typed-chat and role diagnostics. This is not proof of process-death recovery, physical-phone operation or live-provider behavior.
+- **December 28 validation:** On merged main commit `a788acd`, [Android CI](https://github.com/Khayom1/Miss-Minutes-Assistant/actions/runs/52281822557) passed all 159 API 34 emulator instrumentation cases, together with unit tests, builds, lint and dependency checks. Emulator results do not establish physical Galaxy A35 performance, Tajik speech-recognition accuracy, actual microphone/provider operation or screen-reader behavior.
 - **Calendar outcome reliability:** reminder insertion failures now remain failures in device and plugin results and outcome audit entries; incomplete cleanup is reported explicitly. No additional permission, action or retry is introduced. [Calendar outcome validation](docs/CALENDAR_OUTCOME.md) records the synthetic Android 14 emulator evidence and its limits.
 
 ## Architecture
