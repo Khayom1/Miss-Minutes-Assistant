@@ -42,4 +42,15 @@ internal class RecognitionSession<T : Any> {
 
     @Synchronized
     fun current(): T? = activeResource
+
+    @Synchronized
+    fun currentTicket(): Pair<Long, T>? {
+        val id = activeId ?: return null
+        val resource = activeResource ?: return null
+        return id to resource
+    }
+
+    @Synchronized
+    fun isRetiredGeneration(sessionId: Long): Boolean =
+        generation == sessionId && activeId == null && activeResource == null
 }
