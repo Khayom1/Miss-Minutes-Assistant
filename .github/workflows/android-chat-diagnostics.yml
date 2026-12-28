@@ -17,7 +17,7 @@ concurrency:
 jobs:
   typed-chat:
     name: Isolated typed chat (API 34, no permission grant)
-    if: ${{ github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'jarvis/m1-chat-crash-diagnostic-20261228' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -50,7 +50,21 @@ jobs:
           profile: pixel_2
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
-          script: ./gradlew --no-daemon connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.khayom1.missminutes.ChatComposerAccessibilityTest
+          # Diagnostic-only: collect scoped synthetic crash records while the emulator is still alive.
+          script: >-
+            bash -c 'set -o pipefail;
+            status=0;
+            ./gradlew --no-daemon connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.khayom1.missminutes.ChatComposerAccessibilityTest || status=$?;
+            out=app/build/outputs/androidTest-results/chat-crash-diagnostic;
+            mkdir -p "$out" || { if [ "$status" -ne 0 ]; then exit "$status"; fi; exit 1; };
+            capture=0;
+            timeout 20s adb logcat -d -b crash -v threadtime AndroidRuntime:E DEBUG:F libc:F "*:S" |
+            awk "\$3 ~ /^[0-9]+$/ { lines[NR]=\$0; ids[NR]=\$3;
+            if (\$0 ~ /(Process:|Cmdline:|>>>) com[.]khayom1[.]missminutes([.]test)?([, :<]|\$)/) target[\$3]=1 }
+            END { for (i=1; i<=NR; i++) if (ids[i] in target) print lines[i] }" > "$out/scoped-crash.log" || capture=$?;
+            printf "gradle_exit=%s\ncrash_capture_exit=%s\n" "$status" "$capture" > "$out/status.txt" || { if [ "$status" -ne 0 ]; then exit "$status"; fi; exit 1; };
+            if [ "$status" -ne 0 ]; then exit "$status"; fi;
+            exit "$capture"'
       - name: Require all named typed-chat tests
         if: always()
         run: |
@@ -88,6 +102,9 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: typed-chat-api34-result
-          path: app/build/outputs/androidTest-results/**/TEST-*.xml
+          path: |
+            app/build/outputs/androidTest-results/**/TEST-*.xml
+            app/build/outputs/androidTest-results/chat-crash-diagnostic/scoped-crash.log
+            app/build/outputs/androidTest-results/chat-crash-diagnostic/status.txt
           if-no-files-found: ignore
           retention-days: 7
