@@ -15,11 +15,13 @@ class AndroidSpeechInputProviderTest {
             InstrumentationRegistry.getInstrumentation().targetContext
         )
 
-        provider.stop()
-        provider.stop()
-        provider.close()
-        provider.close()
-        provider.stop()
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            provider.stop()
+            provider.stop()
+            provider.close()
+            provider.close()
+            provider.stop()
+        }
     }
 
     @Test
@@ -30,12 +32,14 @@ class AndroidSpeechInputProviderTest {
         var results = 0
         var errors = 0
 
-        provider.close()
-        provider.start(
-            locale = Locale.US,
-            onResult = { results++ },
-            onError = { errors++ }
-        )
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            provider.close()
+            provider.start(
+                locale = Locale.US,
+                onResult = { results++ },
+                onError = { errors++ }
+            )
+        }
 
         assertEquals(0, results)
         assertEquals(1, errors)

@@ -6,10 +6,11 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
-import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import java.util.Locale
 
@@ -47,6 +48,9 @@ internal class SpeechInputSession {
     }
 
     @Synchronized
+    fun isCurrent(sessionId: Long): Boolean = activeGeneration == sessionId
+
+    @Synchronized
     fun finish(sessionId: Long): Boolean {
         if (activeGeneration != sessionId) return false
         activeGeneration = null
@@ -60,43 +64,115 @@ internal class SpeechInputSession {
     }
 }
 
-class AndroidSpeechInputProvider(
-    context: Context
+// Internal test seams. Production still checks the actual permission and platform
+// capability and constructs only an on-device recognizer. No fake is reachable
+// from the public Context constructor.
+internal interface SpeechRecognizerHandle {
+    fun setRecognitionListener(listener: RecognitionListener)
+    fun startListening(intent: Intent)
+    fun cancel()
+    fun destroy()
+}
+
+internal interface SpeechCaptureBackend {
+    fun canStart(): Boolean
+    fun create(): SpeechRecognizerHandle
+}
+
+internal interface SpeechDeadlineScheduler {
+    // Accepted callbacks are queued on main, never invoked inline.
+    fun postDelayed(task: Runnable, delayMillis: Long): Boolean
+    fun removeCallbacks(task: Runnable)
+}
+
+private class AndroidMainSpeechScheduler : SpeechDeadlineScheduler {
+    private val main = Handler(Looper.getMainLooper())
+    override fun postDelayed(task: Runnable, delayMillis: Long) = main.postDelayed(task, delayMillis)
+    override fun removeCallbacks(task: Runnable) = main.removeCallbacks(task)
+}
+
+private class AndroidSpeechCaptureBackend(private val context: Context) : SpeechCaptureBackend {
+    override fun canStart(): Boolean =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            runCatching { SpeechRecognizer.isOnDeviceRecognitionAvailable(context) }.getOrDefault(false)
+
+    override fun create(): SpeechRecognizerHandle {
+        check(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+        val instance = SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+        return object : SpeechRecognizerHandle {
+            override fun setRecognitionListener(listener: RecognitionListener) =
+                instance.setRecognitionListener(listener)
+            override fun startListening(intent: Intent) = instance.startListening(intent)
+            override fun cancel() = instance.cancel()
+            override fun destroy() = instance.destroy()
+        }
+    }
+}
+
+class AndroidSpeechInputProvider internal constructor(
+    private val backend: SpeechCaptureBackend,
+    private val scheduler: SpeechDeadlineScheduler
 ) : SpeechInputProvider {
-    private val appContext = context.applicationContext
+    constructor(context: Context) : this(
+        AndroidSpeechCaptureBackend(context.applicationContext),
+        AndroidMainSpeechScheduler()
+    )
+
     private val session = SpeechInputSession()
-    private var recognizer: SpeechRecognizer? = null
+    private val deadlines = SpeechCallbackDeadline()
+    private var deadlineTask: Runnable? = null
+    private val startupWaitMillis = 15_000L
+    private val finalWaitMillis = 10_000L
+    private var recognizer: SpeechRecognizerHandle? = null
     private var closed = false
 
     override fun start(locale: Locale, onResult: (String) -> Unit, onError: () -> Unit) {
+        // SpeechRecognizer creation, listening and callback transitions are
+        // main-thread-only. Reject an invalid caller before touching capture.
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            onError()
+            return
+        }
         stop()
-        if (closed ||
-            ContextCompat.checkSelfPermission(appContext, Manifest.permission.RECORD_AUDIO) !=
-            PackageManager.PERMISSION_GRANTED ||
-            Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
-            !isOnDeviceAvailable()
-        ) {
+        if (closed || !backend.canStart()) {
             onError()
             return
         }
 
         val sessionId = session.begin()
-        var created: SpeechRecognizer? = null
+        var created: SpeechRecognizerHandle? = null
         try {
-            val instance = createRecognizer()
+            val instance = backend.create()
             created = instance
             recognizer = instance
+            val ticket = deadlines.begin(sessionId)
+            if (!armDeadline(ticket, startupWaitMillis, sessionId, instance, onError)) {
+                finishError(sessionId, instance, onError)
+                return
+            }
             instance.setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) = Unit
-                override fun onBeginningOfSpeech() = Unit
+                override fun onReadyForSpeech(params: Bundle?) {
+                    if (deadlines.readyOrBegan(sessionId)) cancelDeadlineTask()
+                }
+                override fun onBeginningOfSpeech() {
+                    if (deadlines.readyOrBegan(sessionId)) cancelDeadlineTask()
+                }
                 override fun onRmsChanged(rmsdB: Float) = Unit
                 override fun onBufferReceived(buffer: ByteArray?) = Unit
-                override fun onEndOfSpeech() = Unit
+                override fun onEndOfSpeech() {
+                    val ticket = deadlines.ended(sessionId) ?: return
+                    if (!armDeadline(ticket, finalWaitMillis, sessionId, instance, onError)) {
+                        finishError(sessionId, instance, onError)
+                    }
+                }
                 override fun onPartialResults(partialResults: Bundle?) = Unit
                 override fun onEvent(eventType: Int, params: Bundle?) = Unit
 
                 override fun onResults(results: Bundle?) {
                     if (!session.finish(sessionId)) return
+                    clearDeadline()
                     val transcript = results
                         ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                         ?.firstOrNull { it.isNotBlank() }
@@ -106,35 +182,65 @@ class AndroidSpeechInputProvider(
                 }
 
                 override fun onError(error: Int) {
-                    if (!session.finish(sessionId)) return
-                    releaseRecognizer(instance)
-                    onError()
+                    finishError(sessionId, instance, onError)
                 }
             })
+            if (!session.isCurrent(sessionId)) return
             instance.startListening(onDeviceSpeechIntent(locale))
         } catch (_: SecurityException) {
             if (session.finish(sessionId)) {
+                clearDeadline()
                 created?.let(::releaseRecognizer)
                 onError()
             }
         } catch (_: RuntimeException) {
             if (session.finish(sessionId)) {
+                clearDeadline()
                 created?.let(::releaseRecognizer)
                 onError()
             }
         }
     }
 
-    @RequiresApi(Build.VERSION_CODES.S)
-    private fun isOnDeviceAvailable(): Boolean =
-        runCatching { SpeechRecognizer.isOnDeviceRecognitionAvailable(appContext) }.getOrDefault(false)
+    // This bounds missing startup/final callbacks, not speech duration. Android's
+    // recognizer continues to own the ongoing listening endpoint after readiness.
+    // Calls that operate an active SpeechRecognizer remain main-thread confined.
+    private fun cancelDeadlineTask() {
+        val old = deadlineTask
+        deadlineTask = null
+        if (old != null) scheduler.removeCallbacks(old)
+    }
 
-    @RequiresApi(Build.VERSION_CODES.S)
-    private fun createRecognizer(): SpeechRecognizer =
-        SpeechRecognizer.createOnDeviceSpeechRecognizer(appContext)
+    private fun clearDeadline() {
+        deadlines.clear()
+        cancelDeadlineTask()
+    }
+
+    private fun armDeadline(
+        ticket: SpeechCallbackDeadline.Ticket,
+        delayMillis: Long,
+        sessionId: Long,
+        instance: SpeechRecognizerHandle,
+        onError: () -> Unit
+    ): Boolean {
+        cancelDeadlineTask()
+        val timeout = Runnable {
+            if (deadlines.expire(ticket)) finishError(sessionId, instance, onError)
+        }
+        deadlineTask = timeout
+        return runCatching { scheduler.postDelayed(timeout, delayMillis) }.getOrDefault(false)
+    }
+
+    private fun finishError(sessionId: Long, instance: SpeechRecognizerHandle, onError: () -> Unit) {
+        if (!session.finish(sessionId)) return
+        clearDeadline()
+        releaseRecognizer(instance)
+        onError()
+    }
 
     override fun stop() {
         session.cancel()
+        clearDeadline()
         releaseRecognizer()
     }
 
@@ -144,7 +250,7 @@ class AndroidSpeechInputProvider(
         stop()
     }
 
-    private fun releaseRecognizer(expected: SpeechRecognizer? = null) {
+    private fun releaseRecognizer(expected: SpeechRecognizerHandle? = null) {
         val current = expected ?: recognizer ?: return
         if (recognizer === current) recognizer = null
         runCatching { current.cancel() }
