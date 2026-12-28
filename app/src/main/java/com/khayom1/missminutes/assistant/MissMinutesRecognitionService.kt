@@ -65,15 +65,12 @@ class MissMinutesRecognitionService : RecognitionService() {
     }
 
     override fun onStopListening(callback: Callback) {
-        val recognizer = sessions.current()
-        if (recognizer == null) {
-            callback.error(SpeechRecognizer.ERROR_CLIENT)
-            return
-        }
-        runCatching { recognizer.stopListening() }
-            .onFailure {
-                callback.error(SpeechRecognizer.ERROR_CLIENT)
-            }
+        stopRoleRecognition(
+            sessions,
+            stop = { it.stopListening() },
+            release = ::destroyRecognizer,
+            error = { callback.error(SpeechRecognizer.ERROR_CLIENT) }
+        )
     }
 
     override fun onCancel(callback: Callback) {
@@ -202,5 +199,28 @@ internal fun <T : Any> forwardRoleFinal(
     finish {
         if (accepted == null) noMatch()
         else send(accepted)
+    }
+}
+
+/** A synchronous stop failure is terminal for the exact observed recognizer.
+ * A normal stop still waits for its eventual result/error. */
+internal fun <T : Any> stopRoleRecognition(
+    sessions: RecognitionSession<T>,
+    stop: (T) -> Unit,
+    release: (T) -> Unit,
+    error: () -> Unit
+) {
+    val ticket = sessions.currentTicket()
+    if (ticket == null) {
+        error()
+        return
+    }
+    val (sessionId, delegate) = ticket
+    runCatching { stop(delegate) }.onFailure {
+        // Stop may already have delivered a terminal callback or been replaced.
+        if (!sessions.finish(sessionId, delegate)) return
+        runCatching { release(delegate) }
+        // Cleanup may itself reenter and start another generation.
+        if (sessions.isRetiredGeneration(sessionId)) runCatching(error)
     }
 }
