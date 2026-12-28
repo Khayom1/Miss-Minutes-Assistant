@@ -2,6 +2,8 @@ package com.khayom1.missminutes
 
 import android.content.ActivityNotFoundException
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -45,7 +47,9 @@ class AssistantRoleRequestFailureTest {
         val before = reads.get()
         assertEquals(0, attempts.get())
         composeRule.onNodeWithText(request).performClick()
-        composeRule.onNodeWithText(failure).assertIsDisplayed()
+        val failureNotice = composeRule.onNodeWithText(failure)
+        failureNotice.assertIsDisplayed()
+        assertEquals(LiveRegionMode.Polite, failureNotice.fetchSemanticsNode().config[SemanticsProperties.LiveRegion])
         composeRule.onNodeWithText(denied).assertDoesNotExist()
         composeRule.onNodeWithText(request).assertIsEnabled()
         composeRule.waitForIdle()
