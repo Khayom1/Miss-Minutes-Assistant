@@ -159,6 +159,11 @@ internal fun AgentTaskPanel(
                 modifier = Modifier.testTag("agent_task_status"),
                 style = MaterialTheme.typography.bodyMedium
             )
+            AgentTaskRecoveryNotice(
+                taskStatus = current.status,
+                nodeStatuses = current.nodes.values.map { it.status },
+                language = language
+            )
             current.plan.nodes.forEach { node ->
                 val nodeState = current.nodes.getValue(node.id)
                 Text(
