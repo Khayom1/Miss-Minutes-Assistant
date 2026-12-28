@@ -9,6 +9,7 @@ import android.speech.RecognitionListener
 import android.speech.RecognitionService
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import com.khayom1.missminutes.ai.hasBoundedRoleTranscripts
 
 /**
  * Speech adapter for the Android Assistant role.
@@ -64,15 +65,12 @@ class MissMinutesRecognitionService : RecognitionService() {
     }
 
     override fun onStopListening(callback: Callback) {
-        val recognizer = sessions.current()
-        if (recognizer == null) {
-            callback.error(SpeechRecognizer.ERROR_CLIENT)
-            return
-        }
-        runCatching { recognizer.stopListening() }
-            .onFailure {
-                callback.error(SpeechRecognizer.ERROR_CLIENT)
-            }
+        stopRoleRecognition(
+            sessions,
+            stop = { it.stopListening() },
+            release = ::destroyRecognizer,
+            error = { callback.error(SpeechRecognizer.ERROR_CLIENT) }
+        )
     }
 
     override fun onCancel(callback: Callback) {
@@ -118,15 +116,15 @@ class MissMinutesRecognitionService : RecognitionService() {
         }
 
         override fun onResults(results: Bundle?) {
-            finishSession(sessionId, delegate) {
-                if (results == null) callback.error(SpeechRecognizer.ERROR_NO_MATCH)
-                else callback.results(results)
-            }
+            forwardRoleFinal(sessions, sessionId, delegate, results,
+                finish = { deliver -> finishSession(sessionId, delegate, deliver) },
+                send = { callback.results(it) },
+                noMatch = { callback.error(SpeechRecognizer.ERROR_NO_MATCH) })
         }
 
         override fun onPartialResults(partialResults: Bundle?) {
-            if (partialResults != null) {
-                deliverIfCurrent(sessionId, delegate) { callback.partialResults(partialResults) }
+            forwardRolePartial(sessions, sessionId, delegate, partialResults) {
+                callback.partialResults(it)
             }
         }
 
@@ -168,5 +166,61 @@ class MissMinutesRecognitionService : RecognitionService() {
     private fun destroyRecognizer(recognizer: SpeechRecognizer) {
         runCatching { recognizer.cancel() }
         runCatching { recognizer.destroy() }
+    }
+}
+
+/** Existing role callback path only. Validate the complete transcript field
+ * before forwarding the original observation to the exact current client. */
+internal fun <T : Any> forwardRolePartial(
+    sessions: RecognitionSession<T>,
+    sessionId: Long,
+    delegate: T,
+    results: Bundle?,
+    send: (Bundle) -> Unit
+) {
+    if (!sessions.isCurrent(sessionId, delegate) || results == null ||
+        !hasBoundedRoleTranscripts(results)) return
+    if (sessions.isCurrent(sessionId, delegate)) runCatching { send(results) }
+}
+
+internal fun <T : Any> forwardRoleFinal(
+    sessions: RecognitionSession<T>,
+    sessionId: Long,
+    delegate: T,
+    results: Bundle?,
+    finish: (() -> Unit) -> Unit,
+    send: (Bundle) -> Unit,
+    noMatch: () -> Unit
+) {
+    if (!sessions.isCurrent(sessionId, delegate)) return
+    val accepted = results?.takeIf(::hasBoundedRoleTranscripts)
+    if (!sessions.isCurrent(sessionId, delegate)) return
+    // Preserve the existing exact terminal cleanup and callback behavior.
+    finish {
+        if (accepted == null) noMatch()
+        else send(accepted)
+    }
+}
+
+/** A synchronous stop failure is terminal for the exact observed recognizer.
+ * A normal stop still waits for its eventual result/error. */
+internal fun <T : Any> stopRoleRecognition(
+    sessions: RecognitionSession<T>,
+    stop: (T) -> Unit,
+    release: (T) -> Unit,
+    error: () -> Unit
+) {
+    val ticket = sessions.currentTicket()
+    if (ticket == null) {
+        error()
+        return
+    }
+    val (sessionId, delegate) = ticket
+    runCatching { stop(delegate) }.onFailure {
+        // Stop may already have delivered a terminal callback or been replaced.
+        if (!sessions.finish(sessionId, delegate)) return
+        runCatching { release(delegate) }
+        // Cleanup may itself reenter and start another generation.
+        if (sessions.isRetiredGeneration(sessionId)) runCatching(error)
     }
 }
