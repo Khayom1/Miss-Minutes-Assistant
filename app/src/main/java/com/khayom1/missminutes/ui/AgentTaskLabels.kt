@@ -70,3 +70,20 @@ internal fun nodeStatusLabel(status: AgentNodeStatus, language: AppLanguage): St
             AgentNodeStatus.RECOVERY_REQUIRED -> "Санҷиши дастӣ лозим"
         }
     }
+
+/** Presentation only: a recovery status may describe an external action whose
+ * effect is unknown. Keep the underlying diagnostic message unchanged. */
+internal fun agentTaskRecoveryNotice(
+    taskStatus: AgentTaskStatus?,
+    nodeStatuses: Collection<AgentNodeStatus>,
+    language: AppLanguage
+): String? {
+    if (taskStatus != AgentTaskStatus.RECOVERY_REQUIRED &&
+        AgentNodeStatus.RECOVERY_REQUIRED !in nodeStatuses
+    ) return null
+    return when (language) {
+        AppLanguage.English -> "A previous external action may already have taken effect. Verify its actual effect before any manual retry."
+        AppLanguage.Russian -> "Предыдущее внешнее действие могло уже иметь последствия. Проверьте его фактический результат перед любой ручной повторной попыткой."
+        AppLanguage.Tajik -> "Амали берунии пешина шояд аллакай таъсир расонда бошад. Пеш аз ҳар кӯшиши такрории дастӣ натиҷаи воқеии онро санҷед."
+    }
+}
