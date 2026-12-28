@@ -604,6 +604,7 @@ class LocalConversationStore(
         }
 
         val db = writableDatabase
+        check(!db.inTransaction()) { "Restore requires a standalone database transaction." }
         db.beginTransaction()
         try {
             if (conflictPolicy == RestoreConflictPolicy.REPLACE) {
