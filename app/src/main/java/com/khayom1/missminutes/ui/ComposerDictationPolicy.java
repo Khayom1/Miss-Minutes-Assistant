@@ -19,7 +19,10 @@ final class ComposerDictationPolicy {
         }
         if (!wellFormed(draft) || !wellFormed(transcript)) return new Admission(Status.INVALID, draft);
         if (transcript.codePoints().allMatch(ComposerDictationPolicy::space)) return new Admission(Status.EMPTY, draft);
-        String separator = draft.codePoints().allMatch(ComposerDictationPolicy::space) ? "" : " ";
+        // Preserve both exact strings. Add a separator only if the join
+        // does not already contain whitespace by the existing policy.
+        String separator = draft.isEmpty() || space(draft.codePointBefore(draft.length()))
+                || space(transcript.codePointAt(0)) ? "" : " ";
         if (transcript.length() > MAX_DRAFT_UNITS - draft.length() - separator.length()) {
             return new Admission(Status.TOO_LONG, draft);
         }
