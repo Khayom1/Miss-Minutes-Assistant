@@ -1,5 +1,6 @@
 package com.khayom1.missminutes.ui
 
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -14,6 +15,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -21,9 +23,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.khayom1.missminutes.R
 import com.khayom1.missminutes.assistant.AndroidAssistantRole
 
@@ -41,6 +47,14 @@ internal fun AssistantRoleSettingsPanel(
     val (available, held) = role
     var resultMessage by remember { mutableStateOf<String?>(null) }
     val roleNotGrantedMessage = stringResource(R.string.miss_minutes_assistant_role_not_granted)
+    val roleRequestUnavailableMessage = stringResource(R.string.miss_minutes_assistant_role_request_unavailable)
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val requestScope = remember(context, lifecycleOwner) { AssistantRoleRequestScope() }
+    DisposableEffect(requestScope) {
+        onDispose { requestScope.retire() }
+    }
+    fun requestCurrent(): Boolean =
+        requestScope.isCurrent && lifecycleOwner.lifecycle.currentState == Lifecycle.State.RESUMED
 
     fun refreshRoleState(): AssistantRolePanelState {
         val latest = readRole(context)
@@ -88,16 +102,43 @@ internal fun AssistantRoleSettingsPanel(
                 style = MaterialTheme.typography.bodySmall
             )
             resultMessage?.let {
-                Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall)
+                Text(
+                    it,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                )
             }
             Button(
                 onClick = {
-                    val requestIntent = createRequest(context)
-                    if (requestIntent == null) {
-                        if (!refreshRoleState().held) resultMessage = roleNotGrantedMessage
-                    } else {
-                        roleLauncher.launch(requestIntent)
+                    val outcome = submitAssistantRoleRequest(
+                        current = ::requestCurrent,
+                        create = { createRequest(context) },
+                        launch = { roleLauncher.launch(it) }
+                    )
+                    if ((outcome == AssistantRoleRequestOutcome.NO_REQUEST ||
+                            outcome == AssistantRoleRequestOutcome.UNAVAILABLE) && requestCurrent()) {
+                        // The old null-intent path already performed one read;
+                        // a platform launch failure may also refresh read-only.
+                        val latest = try {
+                            readRole(context)
+                        } catch (_: ActivityNotFoundException) {
+                            null
+                        } catch (_: SecurityException) {
+                            null
+                        }
+                        if (requestCurrent()) {
+                            if (latest != null) {
+                                if (role != latest) resultMessage = null
+                                role = latest
+                            }
+                            resultMessage = when {
+                                latest?.held == true -> null
+                                latest == null || outcome == AssistantRoleRequestOutcome.UNAVAILABLE ->
+                                    roleRequestUnavailableMessage
+                                else -> roleNotGrantedMessage
+                            }
+                        }
                     }
                 },
                 enabled = available && !held,

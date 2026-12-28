@@ -11,6 +11,7 @@
     <string name="miss_minutes_assistant_role_unavailable">Роль помощника Android недоступна на этом устройстве или версии Android.</string>
     <string name="miss_minutes_assistant_role_request">Выбрать помощником по умолчанию</string>
     <string name="miss_minutes_assistant_role_not_granted">Android не предоставил роль помощника. Настройки системы не изменены.</string>
+    <string name="miss_minutes_assistant_role_request_unavailable">Android не смог открыть запрос роли помощника или подтвердить её состояние. Проверьте настройки Android.</string>
     <string name="miss_minutes_voice_session_title">Miss Minutes готова</string>
     <string name="miss_minutes_voice_session_body">Системная сессия помощника активна. Содержимое экрана не передаётся, пока вы явно не включите эту функцию.</string>
     <string name="miss_minutes_voice_session_open">Открыть Miss Minutes</string>

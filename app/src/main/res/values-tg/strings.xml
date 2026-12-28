@@ -11,6 +11,7 @@
     <string name="miss_minutes_assistant_role_unavailable">Нақши Assistant-и Android дар ин дастгоҳ ё версия дастрас нест.</string>
     <string name="miss_minutes_assistant_role_request">Ҳамчун ёвари пешфарз интихоб кардан</string>
     <string name="miss_minutes_assistant_role_not_granted">Android нақши ёварро надод. Танзимоти система тағйир наёфт.</string>
+    <string name="miss_minutes_assistant_role_request_unavailable">Android натавонист дархости нақши ёварро кушояд ё ҳолати онро тасдиқ кунад. Танзимоти Android-ро санҷед.</string>
     <string name="miss_minutes_voice_session_title">Miss Minutes омода аст</string>
     <string name="miss_minutes_voice_session_body">Сессияи ёвари системавӣ фаъол аст. Мундариҷаи экран то иҷозати махсуси шумо мубодила намешавад.</string>
     <string name="miss_minutes_voice_session_open">Кушодани Miss Minutes</string>
