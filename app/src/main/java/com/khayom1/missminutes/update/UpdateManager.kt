@@ -407,6 +407,9 @@ internal class UpdateCheckWorker(
     }
 }
 
+internal fun updateAvailableNotificationDetails(versionName: String): String =
+    "Miss Minutes $versionName is ready. Review the verified package identity, version code, SHA-256 checksum and signing certificate in Settings → Updates. Data preservation has not yet been validated with the permanent release-key baseline. Android will ask you to confirm installation."
+
 private object UpdateNotifier {
     fun showUpdateAvailable(context: Context, manifest: UpdateManifest): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -440,10 +443,10 @@ private object UpdateNotifier {
         val notification = NotificationCompat.Builder(context, NOTIFICATION_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
             .setContentTitle("Miss Minutes · update available")
-            .setContentText("Version ${manifest.versionName} is ready. Open Settings → Updates to install it.")
+            .setContentText("Version ${manifest.versionName} is ready. Review it in Settings → Updates.")
             .setStyle(
                 NotificationCompat.BigTextStyle().bigText(
-                    "Miss Minutes ${manifest.versionName} is ready. Open Settings → Updates. Your chats and app data stay in place when Android installs a compatible signed update."
+                    updateAvailableNotificationDetails(manifest.versionName)
                 )
             )
             .setContentIntent(openApp)
