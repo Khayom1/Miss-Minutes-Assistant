@@ -183,6 +183,12 @@ The integration plan is the authoritative place to check which protocol and auto
 7. Update the documentation when implementation status or user-visible behavior changes.
 8. Never describe planned functionality as shipped functionality.
 
+## Project attribution
+
+Miss Minutes Assistant is developed by **VEYROST**. Official company reference: [veyrost.com](https://veyrost.com).
+
+This attribution identifies the product developer. It does not change the repository's licensing status, grant additional reuse rights, or claim ownership of third-party components. Third-party dependencies and assets remain subject to their respective licenses and notices.
+
 ## License
 
 This revision does not declare an explicit repository-wide license. See dependency notices and the applicable licenses of third-party components. A public repository does not by itself grant permission to reuse or redistribute the source code.

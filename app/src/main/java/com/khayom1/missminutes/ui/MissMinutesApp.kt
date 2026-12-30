@@ -92,6 +92,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
@@ -3573,6 +3574,7 @@ private fun SettingsScreen(
     onDismissBackupPreview: () -> Unit
 ) {
     val settingsScope = rememberCoroutineScope()
+    val uriHandler = LocalUriHandler.current
     val sectionDescriptions = when (language) {
         AppLanguage.Tajik -> listOf(
             "Забон ва намуди зоҳирии Miss Minutes-ро танзим кунед.",
@@ -4391,6 +4393,18 @@ private fun SettingsScreen(
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(copy.about, fontWeight = FontWeight.SemiBold)
             Text("${ProductIdentity.NAME} · ${copy.version} ${ProductIdentity.VERSION_NAME}")
+            Text(
+                text = when (language) {
+                    AppLanguage.Tajik -> "Таҳиягар: VEYROST · veyrost.com"
+                    AppLanguage.Russian -> "Разработчик: VEYROST · veyrost.com"
+                    AppLanguage.English -> "Developed by VEYROST · veyrost.com"
+                },
+                modifier = Modifier
+                    .clickable { uriHandler.openUri("https://veyrost.com") }
+                    .testTag("about_veyrost_attribution"),
+                color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.bodyMedium
+            )
         }
         SettingsSectionHeader(if (language == AppLanguage.Tajik) "Нусхаи эҳтиётӣ ва маълумот" else if (language == AppLanguage.Russian) "Резервная копия и данные" else "Backup & data", sectionDescriptions[6], Modifier.testTag("settings_section_backup"))
         BackupRestorePanel(
