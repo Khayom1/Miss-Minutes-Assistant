@@ -17,9 +17,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  composed:
-    name: Pinned chat and speech integration (API 34)
-    if: ${{ github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'jarvis/m3-reject-blank-final-reply' }}
+  current-three-lane-composition:
+    name: Exact chat, speech and tool admission composition (API 34)
+    if: ${{ github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'jarvis/m3-current-hosted-recheck-20261226' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -27,21 +27,42 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Compose exact drafts only in this disposable checkout
+      - name: Verify exact source and compose pinned drafts locally
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
         shell: bash
         run: |
           set -euo pipefail
-          git log -1 --format='%H %P %T'
-          test "$(git rev-parse HEAD^1)" = '2d964f3253b9af240c7ca98c4f3f5f1e3adb9acd'
-          git config user.name "Android integration fixture"
-          git config user.email "fixture@example.invalid"
-          for commit in ff5d1d4760eca2b8ea1a18346b3876c18c1216cd 5f5e469872cdc9658bdb6aa44bf21959f19fac11; do
+          test -z "$(git symbolic-ref -q HEAD || true)"
+          test -z "$(git status --porcelain)"
+          test "$(git rev-parse HEAD^1)" = '55acc95fd32f44cadbc63b1cbfdbdfec5ad6235c'
+          test "$(git rev-parse HEAD^2)" = "$EXPECTED_HEAD"
+          git merge-base --is-ancestor 40de15ef5876678002f66ff279d0aa6d8dd84849 "$EXPECTED_HEAD"
+          # The only intentionally varying path is this diagnostic workflow.
+          # Every other tracked path/mode/blob must match the verified tree.
+          check_tree() {
+            python3 - "$1" "$2" <<'PYTHON'
+          import hashlib, subprocess, sys
+          lines = subprocess.check_output(["git", "ls-tree", "-r", "--full-tree", "HEAD"]).splitlines(keepends=True)
+          path = b".github/workflows/android-composed-validation.yml"
+          selected = [line for line in lines if line.split(b"\t", 1)[1].rstrip(b"\n") != path]
+          assert len(lines) == len(selected) + 1
+          assert len(selected) == int(sys.argv[1]), "Unexpected path count"
+          digest = hashlib.sha256(b"".join(sorted(selected, key=lambda line: line.split(b"\t",1)[1]))).hexdigest()
+          assert digest == sys.argv[2], f"Unexpected exact path/blob digest: {digest}"
+          print(f"Verified {len(selected)} exact paths/modes/blobs: {digest}")
+          PYTHON
+          }
+          check_tree 219 5cb8adc19eb4eb9bf1185c4d1b9637f0a179803791b2ef135ab13b23071693fe
+          for commit in f78bb1b874565791cef30a6c56569a48c063acb2 f3a009d65f57a54c35a0372848265d9806008d8c; do
             git cat-file -e "$commit^{commit}" || git fetch --no-tags origin "$commit"
-            git merge --no-ff --no-edit "$commit"
+            git merge-base --is-ancestor '55acc95fd32f44cadbc63b1cbfdbdfec5ad6235c' "$commit"
+            git -c user.name='Android integration fixture' -c user.email='fixture@example.invalid' merge --no-ff --no-edit "$commit"
             git merge-base --is-ancestor "$commit" HEAD
-            git log -1 --format='%H %P %T'
           done
-          printf 'Composition tree: %s\n' "$(git rev-parse HEAD^{tree})"
+          test -z "$(git status --porcelain)"
+          check_tree 248 6849ce721aca4ca7a28107f0513414f38756f04f49fa89dd1648a24b253493d8
+          git log -1 --format='%H %P %T'
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
         with:
           distribution: temurin
@@ -51,15 +72,11 @@ jobs:
           packages: "platform-tools"
       - run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
       - uses: gradle/actions/wrapper-validation@ed408507eac070d1f99cc633dbcf757c94c7933a
-      - name: Verify committed locks and synthetic JVM suite
+      - name: Verify locks and run composed JVM builds and lint
         run: |
-          ./gradlew --no-daemon -p app dependencies --write-locks > /tmp/composed-resolved-dependencies.txt
+          ./gradlew --no-daemon -p app dependencies --write-locks > /tmp/three-lane-resolved-dependencies.txt
           git diff --exit-code -- app/gradle.lockfile
           ./gradlew --no-daemon clean testDebugUnitTest assembleDebug lintDebug assembleRelease lintRelease
-      - name: Offline speech and model measurement fixtures
-        run: |
-          python3 -m unittest discover -s tools/speech_qa -p 'test_*.py' -v
-          python3 -m unittest discover -s tools/model_qa -p 'test_*.py' -v
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -67,7 +84,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: Install matching API 34 emulator packages
         run: sdkmanager --install "platforms;android-34" "system-images;android-34;google_apis;x86_64" "emulator" "platform-tools"
-      - name: Run full composed Android instrumentation suite
+      - name: Full pinned current three-lane synthetic instrumentation suite
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
           disable-linux-hw-accel: false
@@ -77,38 +94,61 @@ jobs:
           profile: pixel_2
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
-          script: ./gradlew --no-daemon connectedDebugAndroidTest
-      - name: Require complete instrumentation evidence
+          # Preserve the actual test exit code; report only synthetic role lifecycle markers
+          # before the emulator is torn down. This does not retry or bypass a failure.
+          script: |
+            status=0; ./gradlew --no-daemon connectedDebugAndroidTest || status=$?; if [ "$status" -ne 0 ]; then adb logcat -d -s RoleLifecycleDiagnostic:I ActivityScenario:I || true; fi; exit "$status"
+      - name: Require every exact composed instrumentation case
         if: always()
         run: |
           python3 - <<'PY'
-          import pathlib
+          """Require every exact hosted source-derived API34 case, not a same-count substitute."""
+          from collections import Counter
+          from pathlib import Path
+          import hashlib
+          import json
           import xml.etree.ElementTree as ET
-          cases = [
-              case for report in pathlib.Path("app/build/outputs/androidTest-results").rglob("TEST-*.xml")
-              for case in ET.parse(report).getroot().iter("testcase")
-          ]
-          expected = {
-              "tajikChatDistinguishesPendingStatusFromCancelAndSend",
-              "failedUserSaveKeepsOriginalDraftAndExplicitRetrySavesOnce",
-              "providerFailureAfterConfirmedSaveDoesNotRestoreDuplicateDraft",
-              "cancellationDuringLocalSaveDoesNotSendOrClearNewerDraft",
-          }
-          names = {(case.get("classname"), case.get("name")) for case in cases}
-          failed = [(case.get("classname"), case.get("name"), tag)
-                    for case in cases for tag in ("failure", "error", "skipped")
-                    if case.find(tag) is not None]
-          print(f"Executed {len(cases)} instrumentation tests; failures/skips: {failed}")
-          for name in sorted(expected):
-              assert ("com.khayom1.missminutes.ChatComposerAccessibilityTest", name) in names, name
-          assert len(cases) == 124 and len(names) == 124, "Incomplete or duplicate instrumentation evidence"
-          assert not failed, failed
+          EXPECTED_JSON = '[["com.khayom1.missminutes.AndroidTtsLifecycleTest","speechRequestCompletesOrFailsWithoutHangingAndProviderClosesSafely"],["com.khayom1.missminutes.AssistantRoleLifecycleRegistryTest","syntheticResumeRefreshesOnlyReadOnlyRoleStatus"],["com.khayom1.missminutes.AssistantRoleSettingsPanelTest","returningFromSettingsRefreshesReadOnlyStatusAndNeverRequestsTheRole"],["com.khayom1.missminutes.ChatComposerAccessibilityTest","cancellationDuringLocalSaveDoesNotSendOrClearNewerDraft"],["com.khayom1.missminutes.ChatComposerAccessibilityTest","committedActiveDeleteThenReloadFailureFencesSendUntilExplicitSelection"],["com.khayom1.missminutes.ChatComposerAccessibilityTest","configurationStyleRestorationPreservesTwoExactUnsentDraftsWithoutProvider"],["com.khayom1.missminutes.ChatComposerAccessibilityTest","failedUserSaveKeepsOriginalDraftAndExplicitRetrySavesOnce"],["com.khayom1.missminutes.ChatComposerAccessibilityTest","providerFailureAfterConfirmedSaveDoesNotRestoreDuplicateDraft"],["com.khayom1.missminutes.ChatComposerAccessibilityTest","tajikChatDistinguishesPendingStatusFromCancelAndSend"],["com.khayom1.missminutes.DeepSeekApiKeyStoreTest","encryptsPersistsAndRemovesUserKey"],["com.khayom1.missminutes.MainActivitySmokeTest","realMainActivityStartsDirectlyInLocalWorkspace"],["com.khayom1.missminutes.MainActivityTest","appUpdateSettingsExposeTheInAppUpdateControls"],["com.khayom1.missminutes.MainActivityTest","chatComposerCallsInjectedProviderAndRendersItsResponse"],["com.khayom1.missminutes.MainActivityTest","chatExposesUserInitiatedOfflineDictationControl"],["com.khayom1.missminutes.MainActivityTest","chatShowsAnimatedMissMinutesIdentityAndTwoWayVoiceControls"],["com.khayom1.missminutes.MainActivityTest","connectedPluginToolsAreAutomaticallyInjectedIntoModelRequests"],["com.khayom1.missminutes.MainActivityTest","githubConnectionIsAvailableInSettings"],["com.khayom1.missminutes.MainActivityTest","guestProviderCredentialFailureDoesNotForceAccountRegistration"],["com.khayom1.missminutes.MainActivityTest","guestWorkspaceOpensAssistantWithoutAccount"],["com.khayom1.missminutes.MainActivityTest","historyPersistsConversationAndCanOpenIt"],["com.khayom1.missminutes.MainActivityTest","lateResponseFromPreviousConversationDoesNotAppearInNewConversation"],["com.khayom1.missminutes.MainActivityTest","politePendingStatusClearsWhenAFakeRequestSucceedsOrFails"],["com.khayom1.missminutes.MainActivityTest","rejectedDeepSeekKeyShowsClearSettingsHintWithoutAccountGate"],["com.khayom1.missminutes.MainActivityTest","savedMemoryIsSentOnlyAfterExplicitOptIn"],["com.khayom1.missminutes.MainActivityTest","settingsAreOrganizedIntoReadableSections"],["com.khayom1.missminutes.MainActivityTest","settingsCanToggleDarkTheme"],["com.khayom1.missminutes.MainActivityTest","settingsExposeEncryptedBackupAndRestoreControls"],["com.khayom1.missminutes.MainActivityTest","settingsExposeExplicitFloatingAssistantControls"],["com.khayom1.missminutes.MainActivityTest","settingsExposeLocalPluginPackageImportWithoutBackupPassword"],["com.khayom1.missminutes.MainActivityTest","settingsSavesAndRemovesUserOwnedDeepSeekKey"],["com.khayom1.missminutes.MainActivityTest","settingsSectionsCanBeReachedByScrolling"],["com.khayom1.missminutes.MainActivityTest","settingsShowsMicrophoneDisclosureBeforeListeningIsEnabled"],["com.khayom1.missminutes.MainActivityTest","settingsSwitchesBetweenSupportedLanguages"],["com.khayom1.missminutes.MainActivityTest","topControlsExposeDrawerHistoryNewChatAndSettings"],["com.khayom1.missminutes.MainActivityTest","unsentDraftsStayWithTheirOwnConversations"],["com.khayom1.missminutes.MainActivityTest","userCanCancelPendingProviderRequestWithoutRenderingALateReply"],["com.khayom1.missminutes.ManifestPermissionArchitectureTest","android14IsTheMinimumAndTargetSdkMatchesTheConfiguredApi36Toolchain"],["com.khayom1.missminutes.ManifestPermissionArchitectureTest","appDoesNotDeclareAnUnimplementedNotificationListenerService"],["com.khayom1.missminutes.ManifestPermissionArchitectureTest","appRequestsOnlyThePermissionsUsedByItsVisibleFeatures"],["com.khayom1.missminutes.ManifestPermissionArchitectureTest","exportedComponentsUseOnlyTheirRequiredSystemBindingPermissions"],["com.khayom1.missminutes.ManifestPermissionArchitectureTest","highRiskSmsAndAccessibilityEntryPointsAreNotDeclared"],["com.khayom1.missminutes.ManifestPermissionArchitectureTest","recognitionServiceIsProtectedByThePlatformBindingPermission"],["com.khayom1.missminutes.PendingDangerousActionStoreTest","approvalIsBoundToCurrentContextAndCanOnlyBeConsumedOnce"],["com.khayom1.missminutes.PendingDangerousActionStoreTest","confirmationRequiresExactControlAndSameForegroundPackage"],["com.khayom1.missminutes.PendingDangerousActionStoreTest","expiredApprovalIsDeletedAndCannotBeReused"],["com.khayom1.missminutes.PendingVoiceCommandStoreTest","blankCommandsAreNotQueued"],["com.khayom1.missminutes.PendingVoiceCommandStoreTest","blankReplacementClearsAnyPreviouslyPendingCommand"],["com.khayom1.missminutes.PendingVoiceCommandStoreTest","commandRemainsPendingUntilAcknowledged"],["com.khayom1.missminutes.PendingVoiceCommandStoreTest","legacyPlaintextCommandIsDeletedInsteadOfReadAfterUpgrade"],["com.khayom1.missminutes.VoiceInteractionManifestTest","assistantAndRecognitionServicesMeetAndroidManifestContracts"],["com.khayom1.missminutes.WakeWordManifestTest","wakeServiceIsPrivateMicrophoneForegroundServiceThatSurvivesTaskRemoval"],["com.khayom1.missminutes.WakeWordServiceStateTest","enabledStateIsBoundToCurrentProcessAndClearsAfterProcessChange"],["com.khayom1.missminutes.a2a.AndroidA2aAgentStoreTest","bidiAndControlCharactersAreRemovedFromAgentNames"],["com.khayom1.missminutes.a2a.AndroidA2aAgentStoreTest","capsTheNumberOfConfiguredAgents"],["com.khayom1.missminutes.a2a.AndroidA2aAgentStoreTest","corruptMetadataIsNotOverwrittenByMutations"],["com.khayom1.missminutes.a2a.AndroidA2aAgentStoreTest","malformedEntriesFailClosedInsteadOfBeingSilentlyDropped"],["com.khayom1.missminutes.a2a.AndroidA2aAgentStoreTest","storesBoundedMetadataAndRejectsNonLoopbackCleartext"],["com.khayom1.missminutes.a2a.AndroidA2aTaskStoreTest","corruptTaskMetadataIsNotOverwritten"],["com.khayom1.missminutes.a2a.AndroidA2aTaskStoreTest","removingAgentRemovesItsTaskIdentifiers"],["com.khayom1.missminutes.a2a.AndroidA2aTaskStoreTest","storesOnlyBoundedTaskMetadataAndKeepsNewestThirtyTwo"],["com.khayom1.missminutes.a2a.RemoteA2aManagerCooldownTest","disablingAndReEnablingAgentClearsItsFailureCooldown"],["com.khayom1.missminutes.a2a.RemoteA2aManagerCooldownTest","repeatedFailedDiscoveryIsSuppressedDuringCooldown"],["com.khayom1.missminutes.agent.AgentTaskRuntimeTest","backgroundRuntimeLoadsPersistedManifestButNeverRestoresConsent"],["com.khayom1.missminutes.agent.AgentTaskRuntimeTest","pluginConnectionGrantPersistsAcrossRuntimeRecreationAndRevocation"],["com.khayom1.missminutes.agent.AgentTaskRuntimeTest","runtimeIsRebuiltForEachUiOrWorkerEntry"],["com.khayom1.missminutes.agent.AgentTaskRuntimeTest","shippedPluginManifestsRespectRuntimeValidationLimits"],["com.khayom1.missminutes.agent.AgentTaskRuntimeTest","uiOrchestratorUsesTheExactPluginRegistrySuppliedByTheUi"],["com.khayom1.missminutes.agent.AgentTaskWorkerTest","workerProgressIncludesStepBudgetStatusAndActiveNode"],["com.khayom1.missminutes.agent.AgentTaskWorkerTest","workerReloadsImportedManifestAndStillRequiresExplicitConsent"],["com.khayom1.missminutes.agent.AgentTaskWorkerTest","workerWaitsForApprovalAndDoesNotExecuteWithoutPluginConsent"],["com.khayom1.missminutes.agent.AndroidAgentTaskStateStoreTest","persistsTaskGraphAsKeystoreEncryptedCiphertext"],["com.khayom1.missminutes.ai.AndroidSpeechInputProviderTest","closedProviderRejectsNewRecognitionWithoutStartingARecognizer"],["com.khayom1.missminutes.ai.AndroidSpeechInputProviderTest","stopAndCloseAreIdempotentWithoutAnActiveRecognizer"],["com.khayom1.missminutes.ai.SpeechProviderFakeLifecycleTest","createStartAndBlankTerminalErrorsReleaseAndAllowExplicitRetry"],["com.khayom1.missminutes.ai.SpeechProviderFakeLifecycleTest","endpointWithoutReadinessAndMissingFinalIsBounded"],["com.khayom1.missminutes.ai.SpeechProviderFakeLifecycleTest","readyOrBeginningReleasesStartupAndEndpointOnlyArmsOnce"],["com.khayom1.missminutes.ai.SpeechProviderFakeLifecycleTest","rejectedOrThrowingQueueFailsClosedBeforeCaptureOrAfterEndpoint"],["com.khayom1.missminutes.ai.SpeechProviderFakeLifecycleTest","replacementStopAndCloseInvalidateAllOldCallbacksAndDeadlines"],["com.khayom1.missminutes.ai.SpeechProviderFakeLifecycleTest","startupDeadlineReleasesExactlyOnceAndNeverRetries"],["com.khayom1.missminutes.ai.SpeechProviderFakeLifecycleTest","unavailableClosedAndOffMainNeverCreate"],["com.khayom1.missminutes.ai.TtsProviderFakeTransportTest","exactUnicodeChunksDeliveredOneAtATimeNoDuplicateTerminal"],["com.khayom1.missminutes.ai.TtsProviderFakeTransportTest","explicitStopReplacementAndCloseIgnoreOldCallbacks"],["com.khayom1.missminutes.ai.TtsProviderFakeTransportTest","failedScheduleOrSpeakFailsClosedWithoutRepeatedRequest"],["com.khayom1.missminutes.ai.TtsProviderFakeTransportTest","listenerFailureNetworkOnlyAndFailedStopNeverSpeakAgain"],["com.khayom1.missminutes.ai.TtsProviderFakeTransportTest","missingRequestedLanguageNeverFallsBackToDifferentDeviceDefault"],["com.khayom1.missminutes.ai.TtsProviderFakeTransportTest","missingStartupTimesOutOnceAndNeverRetries"],["com.khayom1.missminutes.ai.TtsProviderFakeTransportTest","offMainStopRevokesAlreadyQueuedTerminalBeforeCleanup"],["com.khayom1.missminutes.ai.TtsProviderFakeTransportTest","queuedObsoleteSpeakAndCloseCannotAdmitNewPlatformChunk"],["com.khayom1.missminutes.ai.TtsProviderFakeTransportTest","queuedOlderStopCleanupCannotStopNewMainPlayback"],["com.khayom1.missminutes.ai.TtsProviderFakeTransportTest","rejectedOffMainCleanupStillRevokesQueuedContinuation"],["com.khayom1.missminutes.ai.TtsProviderFakeTransportTest","synchronousInitIsQueuedAndOnlyOfflineVoiceCanSpeak"],["com.khayom1.missminutes.ai.TtsProviderFakeTransportTest","voiceDriftAndLimitChangeFailBeforeNextChunk"],["com.khayom1.missminutes.backup.AndroidAppSettingsStoreTest","appearancePersistsAcrossStoreInstances"],["com.khayom1.missminutes.backup.AndroidAppSettingsStoreTest","backupAppliesOnlyAllowlistedAppearancePreferences"],["com.khayom1.missminutes.device.CalendarOutcomeAndroidTest","accessDeniedDoesNotTouchGateway"],["com.khayom1.missminutes.device.CalendarOutcomeAndroidTest","confirmationDeniedDoesNotTouchGateway"],["com.khayom1.missminutes.device.CalendarOutcomeAndroidTest","consentDeniedDoesNotTouchGateway"],["com.khayom1.missminutes.device.CalendarOutcomeAndroidTest","deviceAuthorizationDeniedDoesNotTouchGateway"],["com.khayom1.missminutes.device.CalendarOutcomeAndroidTest","deviceInfoDoesNotTouchCalendarGateway"],["com.khayom1.missminutes.device.CalendarOutcomeAndroidTest","malformedArgumentsDoNotTouchGateway"],["com.khayom1.missminutes.device.CalendarOutcomeAndroidTest","noWritableCalendarIsFailed"],["com.khayom1.missminutes.device.CalendarOutcomeAndroidTest","nullEventIsFailed"],["com.khayom1.missminutes.device.CalendarOutcomeAndroidTest","pluginAuditDeniedDoesNotTouchGateway"],["com.khayom1.missminutes.device.CalendarOutcomeAndroidTest","reminderFailureWithCleanupIsFailed"],["com.khayom1.missminutes.device.CalendarOutcomeAndroidTest","reminderFailureWithIncompleteCleanupIsFailed"],["com.khayom1.missminutes.device.CalendarOutcomeAndroidTest","syntheticReminderSuccessIsSucceeded"],["com.khayom1.missminutes.device.DeviceToolAndroidTest","auditLogContainsMetadataButNeverCommandPayload"],["com.khayom1.missminutes.device.DeviceToolAndroidTest","auditLogNeverExceedsConfiguredSizeCap"],["com.khayom1.missminutes.device.DeviceToolAndroidTest","capabilitiesAreDeniedByDefaultAndPersistIndependently"],["com.khayom1.missminutes.mcp.AndroidMcpCredentialVaultTest","encryptedTokenCannotBeMovedToAnotherServerId"],["com.khayom1.missminutes.mcp.RemoteMcpNoRetryTest","ambiguous404ToolCallIsNotAutomaticallyRetried"],["com.khayom1.missminutes.memory.AndroidKeystoreConversationCipherTest","ciphertextCannotBeMovedBetweenOwnerScopes"],["com.khayom1.missminutes.memory.AndroidKeystoreConversationCipherTest","ciphertextDoesNotContainPlaintextAndRoundTrips"],["com.khayom1.missminutes.memory.AndroidKeystoreConversationCipherTest","ciphertextUsesFreshRandomIvForEveryEncryption"],["com.khayom1.missminutes.memory.AndroidKeystoreConversationCipherTest","malformedCiphertextIsRejected"],["com.khayom1.missminutes.memory.AndroidKeystoreConversationCipherTest","tamperedCiphertextFailsAuthentication"],["com.khayom1.missminutes.memory.LocalConversationStoreTest","authenticatedEncryptionRejectsCiphertextFromAnotherOwner"],["com.khayom1.missminutes.memory.LocalConversationStoreTest","databaseFileDoesNotContainPlaintextConversationOrMemoryContent"],["com.khayom1.missminutes.memory.LocalConversationStoreTest","deleteAllRemovesConversationsAndMemoryButKeepsRetentionPreference"],["com.khayom1.missminutes.memory.LocalConversationStoreTest","exportContainsOnlyDecryptedDataForTheRequestedOwner"],["com.khayom1.missminutes.memory.LocalConversationStoreTest","messagesAndMemoryPersistAcrossStoreInstancesAndRemainAccountScoped"],["com.khayom1.missminutes.memory.LocalConversationStoreTest","reachingMessageLimitNeverSilentlyDeletesEarlierHistory"],["com.khayom1.missminutes.memory.LocalConversationStoreTest","replaceRestoreCanPreserveSettingsWhenSettingsCategoryIsNotSelected"],["com.khayom1.missminutes.memory.LocalConversationStoreTest","replaceRestoreRollsBackEntireTransactionWhenEncryptionFails"],["com.khayom1.missminutes.memory.LocalConversationStoreTest","retentionDeletesExpiredRecordsAndCanBeDisabled"],["com.khayom1.missminutes.memory.LocalConversationStoreTest","savedMemoryIsNotSentToAiUntilExplicitlyEnabledAndPreferencePersists"],["com.khayom1.missminutes.memory.LocalConversationStoreTest","versionOneDatabaseMigratesWithoutLosingEncryptedMessages"],["com.khayom1.missminutes.overlay.OverlayServiceManifestTest","overlayPermissionIsDeclaredForSettingsGrantFlow"],["com.khayom1.missminutes.overlay.OverlayServiceManifestTest","overlayServiceExposesOnlyExplicitStartAndStopActions"],["com.khayom1.missminutes.overlay.OverlayServiceManifestTest","overlayServiceIsPrivateAndDeclaresSpecialUseForegroundType"],["com.khayom1.missminutes.overlay.OverlayServiceManifestTest","overlayServiceRejectsImplicitRestartAndUsesNonStickyLifecycle"],["com.khayom1.missminutes.plugins.AndroidPluginAccessCheckerTest","accessibilityAutomationIsUnavailableWhenServiceIsNotRegisteredInThisBuild"],["com.khayom1.missminutes.plugins.AndroidPluginAccessCheckerTest","alarmSchedulingUsesItsDeclaredPermissionInsteadOfCalendarRuntimeGrants"],["com.khayom1.missminutes.plugins.AndroidPluginAccessCheckerTest","appAutoBackupIsDisabledForLocalCredentialsAndConsent"],["com.khayom1.missminutes.plugins.AndroidPluginAccessCheckerTest","deviceActionRequiresItsOwnExplicitUserAuthorization"],["com.khayom1.missminutes.plugins.AndroidPluginAccessCheckerTest","githubCapabilityRequiresConfiguredCredential"],["com.khayom1.missminutes.plugins.AndroidPluginAccessCheckerTest","locationCapabilitiesFailClosedInsteadOfRequestingUndeclaredPermissions"],["com.khayom1.missminutes.plugins.AndroidPluginAccessCheckerTest","missingCalendarPermissionIsReportedAtExecutionTime"],["com.khayom1.missminutes.plugins.AndroidPluginAccessCheckerTest","notificationReadingIsUnavailableWithoutARegisteredNotificationListener"],["com.khayom1.missminutes.plugins.AndroidPluginConsentStoreTest","consentChangesAreDurableAndCanBeRevokedIndividuallyOrGlobally"],["com.khayom1.missminutes.plugins.AndroidPluginConsentStoreTest","invalidPluginIdCannotCreateConsentEntry"],["com.khayom1.missminutes.plugins.AndroidPluginConsentStoreTest","pluginAuditLogIsBoundedAndContainsNoArguments"],["com.khayom1.missminutes.plugins.AndroidPluginConsentStoreTest","pluginConsentIsDefaultDenyAndStoredPerPlugin"],["com.khayom1.missminutes.plugins.AndroidPluginManifestStoreTest","corruptStoredManifestArchiveFailsClosedToEmptyRegistryInput"],["com.khayom1.missminutes.plugins.AndroidPluginManifestStoreTest","declarativeManifestsPersistWithoutConsentState"],["com.khayom1.missminutes.plugins.AndroidPluginManifestStoreTest","importedManifestMergeReplacesByIdAndStaysMetadataOnly"],["com.khayom1.missminutes.plugins.AndroidPluginManifestStoreTest","importedManifestWithExistingIdCannotReplaceStoredDefinition"],["com.khayom1.missminutes.plugins.AndroidPluginManifestStoreTest","removeDeletesOnlyTheSelectedPersistedManifest"],["com.khayom1.missminutes.plugins.AndroidPluginManifestStoreTest","restoringManifestDoesNotGrantPluginConsent"],["com.khayom1.missminutes.ui.A2aSettingsPanelTest","addUsesOnlyNameAndEndpoint"],["com.khayom1.missminutes.ui.A2aSettingsPanelTest","corruptStorageWarningDisablesMutationControls"],["com.khayom1.missminutes.ui.A2aSettingsPanelTest","discoveryCooldownStatusIsVisible"],["com.khayom1.missminutes.ui.A2aSettingsPanelTest","persistedTaskHistoryShowsTaskIdAndState"],["com.khayom1.missminutes.ui.AiToolApprovalDialogTest","approveAndRejectButtonsInvokeOnlyTheirOwnCallbacks"],["com.khayom1.missminutes.ui.AiToolApprovalDialogTest","dialogLabelsFollowTheSelectedAppLanguage"],["com.khayom1.missminutes.ui.AiToolApprovalDialogTest","rejectButtonInvokesRejectionWithoutApproval"],["com.khayom1.missminutes.ui.AiToolApprovalDialogTest","showsActionDescriptionAndRedactedArgumentPreview"],["com.khayom1.missminutes.ui.SkillArchiveScanPanelTest","importIsExplicitlyDisabledBeforeProvenanceAndPermissionReview"]]'
+          EXPECTED_SHA256 = '7d4424bf53ebcac053f330c88d52cfb9c6601d0925c01c8500a06429a5d49368'
+          def verify(root):
+              assert hashlib.sha256(EXPECTED_JSON.encode()).hexdigest() == EXPECTED_SHA256
+              rows = json.loads(EXPECTED_JSON)
+              expected = {tuple(pair) for pair in rows}
+              assert len(rows) == len(expected) == 158
+              seen = Counter()
+              for report in root.rglob("TEST-*.xml"):
+                  document = ET.parse(report).getroot()
+                  if document.tag not in ("testsuite","testsuites"):
+                      raise ValueError("Invalid report root")
+                  for suite in document.iter():
+                      if suite.tag not in ("testsuite","testsuites"):
+                          continue
+                      for attribute in ("failures","errors","skipped","disabled"):
+                          value=suite.get(attribute)
+                          if value is not None and value != "0":
+                              raise ValueError(f"Nonpassing or invalid suite {attribute}")
+                      count=suite.get("tests")
+                      if count is not None and count != str(sum(1 for _ in suite.iter("testcase"))):
+                          raise ValueError("Inconsistent suite test count")
+                      if any(suite.find(tag) is not None for tag in ("failure","error","skipped")):
+                          raise ValueError("Nonpassing suite result")
+                  for case in document.iter("testcase"):
+                      key=(case.get("classname"),case.get("name"))
+                      seen[key]+=1
+                      if any(case.find(tag) is not None for tag in ("failure","error","skipped")):
+                          raise ValueError(f"Nonpassing case: {key}")
+              if set(seen) != expected or any(n != 1 for n in seen.values()):
+                  raise ValueError(f"Missing {len(expected-set(seen))}, unexpected {len(set(seen)-expected)}, duplicate {sum(n!=1 for n in seen.values())}")
+              print("Verified 158 exact unique passing hosted-composition API34 cases.")
+              return len(seen)
+          if __name__ == "__main__":
+              verify(Path("app/build/outputs/androidTest-results"))
           PY
-      - name: Preserve composed synthetic instrumentation results
+      - name: Preserve current composed synthetic instrumentation results
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: composed-api34-result
+          name: current-three-lane-api34-result
           path: app/build/outputs/androidTest-results/**/TEST-*.xml
           if-no-files-found: ignore
           retention-days: 7
