@@ -3575,6 +3575,7 @@ private fun SettingsScreen(
 ) {
     val settingsScope = rememberCoroutineScope()
     val uriHandler = LocalUriHandler.current
+    var attributionOpenError by remember { mutableStateOf(false) }
     val sectionDescriptions = when (language) {
         AppLanguage.Tajik -> listOf(
             "Забон ва намуди зоҳирии Miss Minutes-ро танзим кунед.",
@@ -4400,11 +4401,30 @@ private fun SettingsScreen(
                     AppLanguage.English -> "Developed by VEYROST · veyrost.com"
                 },
                 modifier = Modifier
-                    .clickable { uriHandler.openUri("https://veyrost.com") }
+                    .clickable {
+                        attributionOpenError = try {
+                            uriHandler.openUri("https://veyrost.com")
+                            false
+                        } catch (_: Exception) {
+                            true
+                        }
+                    }
                     .testTag("about_veyrost_attribution"),
                 color = MaterialTheme.colorScheme.primary,
                 style = MaterialTheme.typography.bodyMedium
             )
+            if (attributionOpenError) {
+                Text(
+                    text = when (language) {
+                        AppLanguage.Tajik -> "Сомонаи VEYROST кушода нашуд. Браузер ё пайвасти худро санҷед."
+                        AppLanguage.Russian -> "Не удалось открыть сайт VEYROST. Проверьте браузер или подключение."
+                        AppLanguage.English -> "Couldn't open the VEYROST website. Check your browser or connection."
+                    },
+                    modifier = Modifier.testTag("about_veyrost_link_error"),
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
         }
         SettingsSectionHeader(if (language == AppLanguage.Tajik) "Нусхаи эҳтиётӣ ва маълумот" else if (language == AppLanguage.Russian) "Резервная копия и данные" else "Backup & data", sectionDescriptions[6], Modifier.testTag("settings_section_backup"))
         BackupRestorePanel(

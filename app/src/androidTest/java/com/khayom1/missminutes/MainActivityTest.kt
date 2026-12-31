@@ -1,6 +1,9 @@
 package com.khayom1.missminutes
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsOn
@@ -53,6 +56,17 @@ class MainActivityTest {
     private val composeRule = createAndroidComposeRule<ComponentActivity>()
 
     private lateinit var aiProvider: FakeAiProvider
+    private lateinit var companyUriHandler: RecordingUriHandler
+
+    private class RecordingUriHandler : UriHandler {
+        val openedUris = mutableListOf<String>()
+        var shouldFail = false
+
+        override fun openUri(uri: String) {
+            if (shouldFail) throw IllegalArgumentException("No activity can handle URI")
+            openedUris += uri
+        }
+    }
     private lateinit var apiKeyStore: MemoryApiKeyStore
     private lateinit var conversationStore: LocalConversationStore
     private lateinit var conversationDatabaseName: String
@@ -116,7 +130,9 @@ class MainActivityTest {
 
     @Before
     fun setUp() {
+        companyUriHandler = RecordingUriHandler()
         composeRule.setContent {
+            CompositionLocalProvider(LocalUriHandler provides companyUriHandler) {
             com.khayom1.missminutes.ui.MissMinutesApp(
                 aiProvider = aiProvider,
                 apiKeyStore = apiKeyStore,
@@ -136,6 +152,7 @@ class MainActivityTest {
                 },
                 conversationStore = conversationStore
             )
+            }
         }
         waitForChatScreen()
     }
@@ -628,6 +645,50 @@ class MainActivityTest {
         composeRule.onNodeWithTag("settings_section_appearance").performScrollTo()
         composeRule.onNodeWithTag("settings_section_appearance").assertIsDisplayed()
         composeRule.onNodeWithText("Забон").assertIsDisplayed()
+    }
+
+    @Test
+    fun aboutAttributionUsesAllSupportedLanguagesAndOpensCompanyWebsite() {
+        assertChatReady()
+        openSettings()
+
+        composeRule.onNodeWithTag("about_veyrost_attribution")
+            .performScrollTo()
+            .assertTextContains("Developed by VEYROST · veyrost.com")
+            .performClick()
+        assertEquals(listOf("https://veyrost.com"), companyUriHandler.openedUris)
+
+        composeRule.onNodeWithTag("settings_section_appearance").performScrollTo()
+        composeRule.onNodeWithText("Русский").performClick()
+        composeRule.waitUntil(timeoutMillis = 2_000) {
+            composeRule.onAllNodesWithText("Настройки приложения").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("about_veyrost_attribution")
+            .performScrollTo()
+            .assertTextContains("Разработчик: VEYROST · veyrost.com")
+
+        composeRule.onNodeWithTag("settings_section_appearance").performScrollTo()
+        composeRule.onNodeWithText("Тоҷикӣ").performClick()
+        composeRule.waitUntil(timeoutMillis = 2_000) {
+            composeRule.onAllNodesWithText("Танзимоти барнома").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("about_veyrost_attribution")
+            .performScrollTo()
+            .assertTextContains("Таҳиягар: VEYROST · veyrost.com")
+    }
+
+    @Test
+    fun aboutAttributionShowsRecoveryMessageWhenWebsiteCannotBeOpened() {
+        assertChatReady()
+        companyUriHandler.shouldFail = true
+        openSettings()
+
+        composeRule.onNodeWithTag("about_veyrost_attribution")
+            .performScrollTo()
+            .performClick()
+        composeRule.onNodeWithTag("about_veyrost_link_error")
+            .performScrollTo()
+            .assertTextContains("Couldn't open the VEYROST website. Check your browser or connection.")
     }
 
     @Test
