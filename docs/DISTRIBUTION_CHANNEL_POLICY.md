@@ -8,6 +8,8 @@ The current application includes an in-app updater that downloads a signed APK f
 
 The app manifest and updater must be assessed together. A documentation-only statement does not make a Play-distributed build compliant.
 
+**Verified current build layout (2027-01-01):** `app/build.gradle.kts` declares one `defaultConfig` and the standard `debug`/`release` build types; it does not currently define `productFlavors` or channel-specific variants. The main manifest `app/src/main/AndroidManifest.xml` declares `android.permission.REQUEST_INSTALL_PACKAGES`, and `UpdateManager.kt` contains the GitHub Releases feed and `PackageInstaller` path. Therefore, the matrix above describes required future separation, not an existing dual-channel implementation. No channel-specific artifact can currently be treated as isolated.
+
 ## Channel decision matrix
 
 | Distribution channel | Update mechanism | Required product decision |
@@ -20,7 +22,7 @@ The app manifest and updater must be assessed together. A documentation-only sta
 
 Google Play's current policy says REQUEST_INSTALL_PACKAGES is restricted to apps whose core functionality includes sending or receiving app packages and enabling user-initiated installation. The policy explicitly disallows using this permission for app self-updates, except for the stated enterprise device-management case. Apps distributed through Google Play must use Google Play's update mechanism rather than modify, replace or update themselves through another mechanism.
 
-Official references (checked 2026-12-31):
+Official references (rechecked 2027-01-01):
 
 - [Use of the REQUEST_INSTALL_PACKAGES permission](https://support.google.com/googleplay/android-developer/answer/12085295)
 - [Developer Program Policy — Request Install Packages and Device and Network Abuse](https://support.google.com/googleplay/android-developer/answer/18977446)
