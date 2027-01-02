@@ -52,3 +52,26 @@ Record actual SHA-256 values for an authorized model, a fixed synthetic prompt s
 The report shows coverage, OOM/ANR/timeout/failure counts, sample denominators, median and nearest-rank p95, and declines comparative deltas for different or incomplete conditions. Each metric requires complete measurement on both runs for a reported delta. No synthetic measurements are real results, and lower latency alone does not prove better answer quality.
 
 Future targets for a controlled physical Galaxy A35 test: zero OOM/ANR in 20 completed trials, then establish a baseline before judging the proposed warm first-visible p95 of 2 seconds and decode rate of 10 tokens/second. Measure startup, energy, thermal and user-visible responsiveness separately. A genuine offline test requires an explicitly authorized isolated device test and no provider call, external tool, background model download or new permission. The Python unit suite validates reporting logic only.
+
+
+## Integration status and acceptance gate (2027-01-02)
+
+The current `main` baseline is `ed0576065dedd6c10f99bb5490e9130214c831aa`. Local model inference is **not enabled in this baseline**. Do not describe the candidate implementation as a shipped capability until it is integrated and verified on the current base.
+
+The open AI implementation candidates require reconciliation before acceptance:
+
+- [PR #94](https://github.com/Khayom1/Miss-Minutes-Assistant/pull/94) targets an older base (`a4e0359e11c2f5881564d1185084cd596fb9b1`); GitHub currently reports it as not mergeable. Its latest recorded Android CI run (#46808435936) failed.
+- [PR #95](https://github.com/Khayom1/Miss-Minutes-Assistant/pull/95) also targets that older base and is currently reported as not mergeable. Its recorded Android CI run (#50272431676) passed for its own head, but that result does not validate a rebase onto current `main`.
+
+These are candidate-branch results, not evidence that local inference works in the current app. In particular, the PR #95 description proposes two distinct runtimes (LiteRT-LM for `.litertlm` and llama.cpp for GGUF); neither format should be advertised as supported by the baseline until the corresponding runtime is present in the merged app and verified.
+
+### Required integration gates
+
+1. Rebase or reconstruct the candidate on the current `main` and resolve dependency-lock, Gradle, manifest, native submodule and ABI conflicts explicitly. Do not merge the stale branch wholesale.
+2. Run fresh exact-head Android CI: JVM tests, debug/release builds, lint, dependency-lock checks, security scan and API 34 instrumentation. Record the exact tested SHA and all job outcomes.
+3. Verify LiteRT-LM and GGUF independently. For each format, test a known compatible model, reject an unsupported architecture/tokenizer with a clear user-facing error, and verify import, selection, load, inference, cancellation, unload and removal.
+4. Verify offline behavior with network disabled after model acquisition. Confirm that text chat does not call a cloud provider, and that model import does not imply model compatibility.
+5. Keep local inference text-only unless a separately reviewed capability is implemented. Local mode must not silently route device-control or remote plugin actions through a cloud provider.
+6. Run the controlled physical-device protocol above on the target Galaxy A35. Emulator CI and file-size/RAM heuristics do not establish thermal stability, actual memory headroom or sustained inference performance.
+
+**Acceptance rule:** no “Local AI available”, GGUF/LiteRT compatibility claim, or offline-ready release statement until the exact current-main integration passes the relevant gates. The existing Python scorer tests validate reporting logic only; they do not validate an inference engine.
