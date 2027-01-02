@@ -187,6 +187,53 @@ class DeviceToolEngineTest {
         assertTrue(result.message.contains("execution budget"))
     }
 
+    @Test
+    fun typedHostFailureIsReturnedAndRecordedAsFailed() {
+        val audit = mutableListOf<DeviceToolAuditEntry>()
+        val host = object : DeviceToolHost {
+            override fun execute(command: DeviceToolCommand): String = "legacy message"
+            override fun executeOutcome(command: DeviceToolCommand) =
+                DeviceToolHostOutcome(false, "Calendar reminder could not be scheduled.")
+        }
+        val engine = DeviceToolEngine(
+            authorization = DeviceToolAuthorization { true },
+            host = host,
+            auditLog = DeviceToolAuditLog { audit += it }
+        )
+
+        val result = engine.execute(
+            DeviceToolRequest(
+                DeviceToolCommand.CreateReminder("Test", startEpochMillis = System.currentTimeMillis() + 60_000),
+                userConfirmed = true
+            )
+        )
+
+        assertFalse(result.success)
+        assertEquals("Calendar reminder could not be scheduled.", result.message)
+        assertEquals(listOf("requested", "failed"), audit.map { it.outcome })
+    }
+
+    @Test
+    fun legacyStringHostRemainsSuccessfulThroughDefaultOutcomeAdapter() {
+        val audit = mutableListOf<DeviceToolAuditEntry>()
+        val engine = DeviceToolEngine(
+            authorization = DeviceToolAuthorization { true },
+            host = DeviceToolHost { "Reminder created: Legacy" },
+            auditLog = DeviceToolAuditLog { audit += it }
+        )
+
+        val result = engine.execute(
+            DeviceToolRequest(
+                DeviceToolCommand.CreateReminder("Legacy", startEpochMillis = System.currentTimeMillis() + 60_000),
+                userConfirmed = true
+            )
+        )
+
+        assertTrue(result.success)
+        assertEquals("Reminder created: Legacy", result.message)
+        assertEquals(listOf("requested", "success"), audit.map { it.outcome })
+    }
+
     private fun engine(granted: Boolean) = DeviceToolEngine(
         authorization = DeviceToolAuthorization { granted },
         host = DeviceToolHost { "ok" },
